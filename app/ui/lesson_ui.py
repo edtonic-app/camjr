@@ -70,6 +70,14 @@ class LessonPanel(QWidget):
                                 "Your chat is saved on this computer. Open it again from Home > Unfinished sessions.")
         v.addLayout(hrow(self.later_btn, None, self.end_btn, self.send_btn))
         self.input.installEventFilter(self)
+        self.view.send.connect(self._web_send)
+        self.view.end.connect(self._end)
+        self.view.later.connect(self._later)
+        if self.view.web is not None:      # 0.19.4: the page has its own title, answer box and buttons
+            v.setContentsMargins(0, 0, 0, 0)
+            v.setSpacing(0)
+            for w in (self.head, self.sub, self.input, self.send_btn, self.end_btn, self.later_btn):
+                w.hide()
 
     # ------------------------------------------------------------ events
     def eventFilter(self, obj, ev):
@@ -87,6 +95,7 @@ class LessonPanel(QWidget):
         self.session = s
         title, wording = web_api.lesson_title(db, s)
         self.head.setText(f"{s['subject_name']}: {title}")
+        self.view.title = f"{s['subject_name']} · {title}"
         self.sub.setText(wording)
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
@@ -161,7 +170,11 @@ class LessonPanel(QWidget):
     def _enable(self, on: bool) -> None:
         for w in (self.input, self.send_btn, self.level):
             w.setEnabled(on)
-        self.end_btn.setEnabled(bool(self.chat and self.chat.started) and not self.busy)
+        self._enable_end(bool(self.chat and self.chat.started) and not self.busy)
+
+    def _enable_end(self, on: bool) -> None:
+        self.end_btn.setEnabled(on)
+        self.view.set_controls(self.input.isEnabled(), on)
 
     def _show_balance(self, charge: int | None = None) -> None:
         if not self.account:
@@ -202,6 +215,11 @@ class LessonPanel(QWidget):
             self._exchange(lambda: self.chat.begin(self._net()), "Your tutor is getting ready...")
 
     # ------------------------------------------------------------ sending
+    def _web_send(self, text: str) -> None:
+        if self.input.isEnabled() and not self.busy:
+            self.input.setPlainText(text)
+            self._send_clicked()
+
     def _send_clicked(self) -> None:
         text = self.input.toPlainText().strip()
         if not text or self.busy:
@@ -211,6 +229,7 @@ class LessonPanel(QWidget):
             self.input.clear()
         else:
             self.input.setPlainText(text)                  # kept, so nothing typed is lost
+            self.view.restore(text)
 
     def _exchange(self, fn, busy_text: str, said: str | None = None) -> bool:
         """One message to the tutor and its reply. True when it worked. Handles the sign-in gate, no credit and offline."""
@@ -252,7 +271,7 @@ class LessonPanel(QWidget):
             self.busy = False
             on = bool(self.account and self.account.balance_paise > 0 and not self.account.blocked and self.level.count())
             self._enable(on)
-            self.end_btn.setEnabled(bool(self.chat and self.chat.started))
+            self._enable_end(bool(self.chat and self.chat.started))
             self.input.setFocus()
 
     # ------------------------------------------------------------ ending

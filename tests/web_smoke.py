@@ -216,40 +216,85 @@ check(until(lambda: sp.session_id == first_sid and win._right.isVisible()) and c
       "Start on the same objective carries on the paused session")
 shot("07-session-light")
 
-# The lesson conversation, in both themes (sample words; the tutor is not called)
+# The lesson screen: spoken line, notebook, answer box (sample words; the tutor is not called)
 from app.ui.lesson_view import ChatView  # noqa: E402
 
-sample = [{"role": "assistant", "content": "What do we call the model with the Earth at the centre?"},
-          {"role": "user", "content": "geocentric <b>x</b>"},
-          {"role": "assistant", "content": "Yes, that is right.\n---\nNow the next one: what is the **Sun-centred** model called?"}]
-for theme in ("dark", "light"):
-    settings.set("ui_theme", theme)
-    view = ChatView(settings)
-    view.resize(900, 460)
-    view.show()
-    box = {}
+PASSAGE = "\n".join(f"The old clock in the hall kept its slow time, line {n}." for n in range(1, 19))
+EVIL = '<svg viewBox="0 0 200 100" onload="window.pwned=1"><script>window.pwned=1</script>' \
+       '<polygon points="20,10 20,90 170,90" fill="none" stroke="#8bd8f5"/><text x="90" y="45" fill="#f0b663">x</text></svg>'
+first = [{"role": "user", "content": "Hello, I am ready to start."}, {"role": "assistant", "content":
+         "<say>Here is our first triangle. Look at the two sides you know.</say>\n<notebook action=\"new\">\n"
+         "# Right-angled triangles\n" + EVIL + "\n? Find the length of x. The other sides are 6 cm and 8 cm.\n</notebook>\n"
+         "<state>open</state>"}]
+solved = first + [{"role": "user", "content": "10"}, {"role": "assistant", "content":
+                  "<say>Yes, ten.</say><notebook action=\"add\">\n1. 6² + 8² = 100\n2. x = √100\n= x = 10 cm <b>t</b>\n"
+                  "</notebook><state>solved</state>"}]
+reading = [{"role": "assistant", "content": "<say>Read this first.</say><notebook action=\"new\">\n# Reading\n"
+            f"[passage]\n{PASSAGE}\n[/passage]\n? Which word shows the clock is slow?\n</notebook><state>open</state>"}]
+view = ChatView(settings)
+view.title = "Maths · Pythagoras"
+view.resize(1090, 600)
+view.show()
+box, sent = {}, []
+view.send.connect(sent.append)
 
 
-    def run_js(code):
-        box.clear()
-        view.web.page().runJavaScript(code, 0, lambda v: box.setdefault("v", v))
-        until(lambda: "v" in box, 10)
-        return box.get("v")
+def run_js(code):
+    box.clear()
+    view.web.page().runJavaScript(code, 0, lambda v: box.setdefault("v", v))
+    until(lambda: "v" in box, 10)
+    return box.get("v")
 
 
-    view.show_chat(sample, animate=True)
-    check(until(lambda: run_js("!!document.querySelector('.verdict')")), theme + ": the verdict is typed first")
-    check(until(lambda: run_js("!document.querySelector('.verdict') && document.body.innerText.includes('model called?')")),
-          theme + ": it fades and the next question is typed")
-    check(run_js("document.querySelectorAll('.you b').length === 0 && !!document.querySelector('.said strong')"),
-          theme + ": the learner's text stays plain, the tutor's bold shows")
-    wait(500)
-    view.grab().save(str(out / f"08-lesson-{theme}.png"))
-    view.show_chat(sample[:2], waiting=True)
-    check(until(lambda: run_js("!!document.querySelector('.dots')")), theme + ": thinking dots while waiting")
-    errs2 = getattr(view.web.page(), "errors", [])
-    check(not errs2, theme + ": no lesson script errors " + "; ".join(errs2[:3]))
-    view.close()
+def lesson_shot(name):
+    wait(900)
+    view.grab().save(str(out / f"{name}.png"))
+
+
+check(until(lambda: view._ready), "the lesson page loads")
+view.show_chat([], "Hello, I am ready to start.", waiting=True)
+check(until(lambda: run_js("document.getElementById('app').classList.contains('opening')")), "lesson opens with no notebook")
+wait(1500)
+lesson_shot("08-lesson-opening")
+view.show_chat(first, animate=True)
+view.set_controls(True, True)
+check(until(lambda: run_js("!!document.querySelector('.b-question') && !document.getElementById('send').disabled")),
+      "the notebook appears with the question")
+check(until(lambda: run_js("document.querySelectorAll('.voice-text span.shown').length > 3")), "the spoken line is typed")
+check(run_js("!document.querySelector('.b-question').innerText.includes('Here is our first')"), "talk is not in the notebook")
+wait(3000)
+lesson_shot("09-lesson-question")
+check(run_js("window.pwned === undefined && !document.querySelector('#board script, #board svg')"),
+      "a drawing is only a picture")
+check(until(lambda: run_js("document.querySelector('.b-diagram img').naturalWidth > 0"), 10), "the drawing shows")
+check(until(lambda: run_js("document.getElementById('voice').classList.contains('drifting')"), 25), "the spoken line fades")
+check(run_js("!!document.querySelector('.b-question')"), "the question stays")
+run_js("var a=document.getElementById('answer'); a.value='10'; document.getElementById('send').click()")
+check(until(lambda: sent == ["10"]), "what is typed reaches the app")
+check(run_js("document.getElementById('answer').value === ''"), "the answer box clears")
+view.show_chat(solved, animate=True)
+view.set_controls(True, True)
+check(until(lambda: run_js("!!document.querySelector('.b-result') && !document.getElementById('next').hidden")),
+      "working is added and Next shows")
+check(run_js("!document.querySelector('#board b')"), "markup from the tutor stays text")
+check(until(lambda: run_js("document.querySelector('.b-result').getBoundingClientRect().bottom <= "
+                           "document.getElementById('board').getBoundingClientRect().bottom + 1"), 10), "the new working is in view")
+lesson_shot("10-lesson-solved")
+view.show_chat(solved, "why?", waiting=True)
+check(until(lambda: run_js("document.getElementById('ringLabel').textContent === 'Thinking' && !!document.querySelector('.b-result')")),
+      "thinking keeps the notebook")
+lesson_shot("11-lesson-thinking")
+view.show_chat(reading, animate=True)
+view.set_controls(True, True)
+check(until(lambda: run_js("document.querySelectorAll('.b-passage .line').length === 18")), "the passage has numbered lines")
+lesson_shot("12-lesson-reading")
+check(run_js("document.getElementById('send').getBoundingClientRect().bottom <= innerHeight"), "the answer box is on screen")
+view.handle({"type": "ready"})
+run_js("Lesson.set({title: 'n', turns: 9, speak: true, waiting: false, say: 'It is 1.25 metres. Good.'})")
+check(until(lambda: run_js("document.getElementById('voice').innerText.includes('1.25 metres')"), 15), "a decimal stays whole")
+errs2 = getattr(view.web.page(), "errors", [])
+check(not errs2, "no lesson script errors " + "; ".join(errs2[:3]))
+view.close()
 
 errs = getattr(win.web.page(), "errors", [])
 check(not errs, "no script errors" + (": " + "; ".join(errs[:3]) if errs else ""))

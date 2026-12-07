@@ -650,7 +650,10 @@ class SessionPage(Page):
             full = i != LESSON_PAGE
             for w in [self.title_label, self.subtitle_label, *self.step_labels]:
                 w.setVisible(full)
-            self.body.setContentsMargins(32, 26 if full else 10, 32, 26 if full else 12)
+            edge = full or self.lesson.view.web is None          # the lesson page fills the whole area
+            self.body.setContentsMargins(32 if edge else 0, 26 if full else (10 if edge else 0),
+                                         32 if edge else 0, 26 if full else (12 if edge else 0))
+            self.body.setSpacing(16 if edge else 0)
             # a stack is as tall as its tallest page; only the page on show may decide, or the answer box of the
             # lesson ends up below the bottom of the window
             for n in range(self.stack.count()):

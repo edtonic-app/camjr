@@ -207,6 +207,22 @@ def _web_self_test(win, out: str) -> None:
     QTimer.singleShot(250, poll)
 
 
+def _voice_self_test(out: str) -> int:
+    """CAMJR_SELFTEST_VOICE=<file>: the build check proves the packaged app can load a Windows voice engine."""
+    from PySide6.QtWidgets import QApplication as _A
+    app = _A.instance() or _A([])
+    try:
+        from app.ui import voice
+        names = voice.engines()
+        speaker = voice.Speaker()
+        status = f"ok: engines {names}, voice ready: {speaker.available()}" if names else "fail: no voice engine"
+    except Exception as exc:  # noqa: BLE001
+        status = f"fail: {exc}"
+    Path(out).write_text(status, encoding="utf-8")
+    app.quit()
+    return 0
+
+
 def offer_handover(paths) -> bool:
     """v0.11.0: CamJr Studio's first start on a computer that has CamJr's library: offer to copy it.
     Returns True when the library was copied."""
@@ -321,6 +337,8 @@ def main() -> int:
         return _delivery_self_test(os.environ["CAMJR_SELFTEST_DELIVERY"])
     _prepare_web_engine()
     app = QApplication(sys.argv)
+    if os.environ.get("CAMJR_SELFTEST_VOICE"):
+        return _voice_self_test(os.environ["CAMJR_SELFTEST_VOICE"])
     if os.environ.get("CAMJR_SELFTEST_OCR"):
         return _ocr_self_test(os.environ["CAMJR_SELFTEST_OCR"])
     app.setApplicationName(APP_NAME)

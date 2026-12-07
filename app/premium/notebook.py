@@ -1,0 +1,150 @@
+"""Reads a tutor reply into what the lesson screen shows (0.19.4).
+
+The server asks the tutor to answer in three marked parts:
+    <say>what the tutor says aloud</say>
+    <notebook action="new|next|add|keep">what the learner studies, one item a line</notebook>
+    <state>open|solved|shown|finished</state>
+A model does not always follow a format, so everything here is forgiving: text without the marks still reaches the
+notebook, and nothing the tutor wrote is thrown away. Pure functions, no screens.
+"""
+from __future__ import annotations
+
+import re
+
+REPORT = re.compile(r"<session_report>.*?(</session_report>|\Z)", re.S)
+SAY = re.compile(r"<say>(.*?)(?:</say>|(?=<notebook)|(?=<state>)|\Z)", re.S | re.I)
+BOARD = re.compile(r"<notebook([^>]*)>(.*?)(?:</notebook>|(?=<state>)|(?=<say>)|\Z)", re.S | re.I)
+STATE = re.compile(r"<state>\s*(\w+)\s*(?:</state>)?", re.I)
+SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
+ACTIONS = ("new", "next", "add", "keep")
+STATES = ("open", "solved", "shown", "finished")
+
+
+def _plain(s: str) -> str:
+    """The screen shows plain text: drop the markdown marks a model adds out of habit."""
+    return re.sub(r"(?<!\w)\*\*(?!\s)([^*]+?)\*\*(?!\w)", r"\1", s).replace("`", "").strip()
+
+
+def blocks(text: str) -> list[dict]:
+    """The notebook's lines as blocks."""
+    drawings: list[str] = []
+
+    def keep(m):
+        drawings.append(m.group(0))
+        return f"\n\x00{len(drawings) - 1}\n"
+
+    out: list[dict] = []
+    passage: list[str] | None = None
+    for raw in SVG.sub(keep, text or "").split("\n"):
+        line = raw.strip()
+        if passage is not None:
+            if line.lower().startswith("[/passage"):
+                out.append({"type": "passage", "lines": passage})
+                passage = None
+            elif line:
+                passage.append(_plain(re.sub(r"^\d{1,3}\s*[|:.)]?\s+", "", line)))   # the screen numbers the lines
+            continue
+        if not line or line.startswith("```") or re.fullmatch(r"-{3,}", line):
+            continue
+        if line.lower().startswith("[passage"):
+            passage = []
+        elif line.startswith("\x00"):
+            out.append({"type": "diagram", "svg": drawings[int(line[1:])]})
+        elif line.startswith("#"):
+            out.append({"type": "title", "text": _plain(line.lstrip("#"))})
+        elif line.startswith("?"):
+            out.append({"type": "question", "text": _plain(line[1:])})
+        elif line.startswith("="):
+            out.append({"type": "result", "text": _plain(line[1:])})
+        elif line.startswith("|") and line.endswith("|") and line.count("|") >= 3:
+            cells = [_plain(c) for c in line.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c or "") for c in cells):
+                continue
+            if out and out[-1]["type"] == "table":
+                out[-1]["rows"].append(cells)
+            else:
+                out.append({"type": "table", "rows": [cells]})
+        elif line.startswith("( )"):
+            if out and out[-1]["type"] == "choices":
+                out[-1]["options"].append(_plain(line[3:]))
+            else:
+                out.append({"type": "choices", "options": [_plain(line[3:])]})
+        elif re.match(r"\d{1,2}[.)]\s+", line):
+            out.append({"type": "step", "text": _plain(line)})
+        else:
+            out.append({"type": "text", "text": _plain(line)})
+    if passage:
+        out.append({"type": "passage", "lines": passage})
+    return out
+
+
+def parse(content: str) -> dict:
+    """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
+    text = REPORT.sub("", content or "").strip()
+    say, board, state = SAY.search(text), BOARD.search(text), STATE.search(text)
+    state_word = state.group(1).lower() if state and state.group(1).lower() in STATES else None
+    if say or board:
+        action = "keep"
+        if board:
+            m = re.search(r"action\s*=\s*[\"']?(\w+)", board.group(1))
+            action = m.group(1).lower() if m and m.group(1).lower() in ACTIONS else "next"
+        rest = STATE.sub("", BOARD.sub("", SAY.sub("", text))).strip()
+        extra = blocks(rest)                         # anything written outside the marks still reaches the learner
+        found = blocks(board.group(2)) if board else []
+        if extra and action == "keep":
+            action = "add"
+        return {"say": _plain(say.group(1)) if say else "", "action": action, "blocks": found + extra,
+                "state": state_word}
+    # no marks at all (an older reply, or the model ignored the format)
+    m = re.match(r"([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$", text)
+    if m and 0 < len(m.group(1).strip()) <= 220 and m.group(2).strip():
+        return {"say": _plain(m.group(1)), "action": "next", "blocks": blocks(m.group(2)), "state": state_word}
+    found = blocks(text)
+    return {"say": "", "action": "next" if found else "keep", "blocks": found, "state": state_word}
+
+
+def screen(messages: list[dict]) -> dict:
+    """What the lesson screen shows after these messages. The notebook is rebuilt by replaying every reply, so a
+    lesson that was left for later comes back with the same page."""
+    board: list[dict] = []
+    say, state, finished, fresh, turns = "", "open", False, 0, 0
+    for m in messages:
+        if m.get("role") != "assistant":
+            continue
+        p = parse(m.get("content", ""))
+        if not p["say"] and not p["blocks"] and not p["state"]:
+            continue                                  # only the report
+        turns += 1
+        say = p["say"]
+        fresh = len(board)
+        if p["blocks"] and p["action"] != "keep":
+            if p["action"] == "new":
+                board = []
+            elif p["action"] == "next":               # a reading passage stays while its questions change
+                kept = [b for b in board if b["type"] == "passage"]
+                if any(b["type"] == "passage" for b in p["blocks"]):
+                    kept = []
+                board = kept
+            fresh = len(board)
+            board = board + p["blocks"]
+        state = p["state"] or "open"
+        finished = finished or state == "finished"
+    return {"say": say, "board": board, "state": state, "finished": finished, "fresh": fresh, "turns": turns}
+
+
+def as_text(content: str) -> str:
+    """The same reply as plain words (for the screen without the web engine)."""
+    p = parse(content)
+    lines = [p["say"]] if p["say"] else []
+    for b in p["blocks"]:
+        if b["type"] == "passage":
+            lines += [f"{n}  {t}" for n, t in enumerate(b["lines"], 1)]
+        elif b["type"] == "table":
+            lines += [" | ".join(r) for r in b["rows"]]
+        elif b["type"] == "choices":
+            lines += [f"- {o}" for o in b["options"]]
+        elif b["type"] == "diagram":
+            lines.append("[diagram]")
+        else:
+            lines.append(b["text"])
+    return "\n".join(lines).strip()

@@ -20,6 +20,7 @@ from app.premium.client import PremiumClient, PremiumError, Reply
 LESSON_PROVIDER = "claude"        # lessons use the report wrapper of this workflow: <session_report> ... </session_report>
 START_TEXT = "Hello, I am ready to start."
 END_TEXT = "END SESSION"
+SCREEN = "notebook1"              # tells the server this app shows spoken line + notebook (app/premium/notebook.py)
 
 
 class LessonError(Exception):
@@ -63,7 +64,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     body = {"level": level, "subject": s["subject_code"], "lo_codes": [o["lo_code"] for o in s["objectives"]],
             "session_type": s["session_type"], "session_ref": s["session_ref"],
             "plan": [{"id": a["id"], "skip": bool(a.get("skip"))} for a in s["plan"]],
-            "snapshot": snapshot(db, session_id), "messages": messages}
+            "snapshot": snapshot(db, session_id), "messages": messages, "screen": SCREEN}
     if s.get("english_spec_json"):
         body["english_spec"] = json.loads(s["english_spec_json"])
     return body
