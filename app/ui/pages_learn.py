@@ -644,8 +644,14 @@ class SessionPage(Page):
         self.go(0)
 
     # ----------------------------------------------------------- navigation
+    def in_lesson(self) -> bool:
+        return self.lessons and self.stack.currentIndex() == LESSON_PAGE
+
     def go(self, i: int):
         self.stack.setCurrentIndex(i)
+        group = getattr(self.window(), "groups", {}).get("learn")
+        if group is not None:
+            group.refresh_bar()
         if self.lessons:                                 # during the lesson the screen belongs to the conversation
             full = i != LESSON_PAGE
             for w in [self.title_label, self.subtitle_label, *self.step_labels]:

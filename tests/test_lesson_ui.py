@@ -156,6 +156,15 @@ def test_an_open_lesson_comes_back_with_its_chat(env, qapp, monkeypatch):
     assert "first question" in again.lesson.view.toPlainText()
 
 
+def test_there_are_no_tabs_over_a_lesson(env, qapp, monkeypatch):
+    page, fake, sid, _ = _page(env, qapp, monkeypatch)
+    assert not page.in_lesson()
+    page._open_lesson()
+    assert page.in_lesson()
+    page.go(0)
+    assert not page.in_lesson()
+
+
 def db_status(ctx, sid):
     return ctx.db.student.execute("SELECT status FROM learning_sessions WHERE session_id=?", (sid,)).fetchone()[0]
 

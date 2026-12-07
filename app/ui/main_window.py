@@ -62,7 +62,7 @@ class GroupPage(QWidget):
             self.tabs.addTab(label)
         if len(tabs) <= 1:      # v0.9.3: hide only - see Page; showing it here flashed a window at start-up
             self.tabs.hide()
-        bar = QWidget()
+        bar = self.bar = QWidget()
         bar.setObjectName("GroupTabBar")
         bl = QHBoxLayout(bar)
         bl.setContentsMargins(32, 8, 32, 0)
@@ -96,6 +96,13 @@ class GroupPage(QWidget):
         self.tabs.setCurrentIndex(i)
         self._switching = False
         self.stack.setCurrentIndex(i)
+        self.refresh_bar()
+
+    def refresh_bar(self):
+        """0.19.5: no tabs over a lesson - a click on another tab made the lesson seem to disappear."""
+        if len(self.keys) > 1:
+            page = self.window_.pages.get(self.keys[self.stack.currentIndex()])
+            self.bar.setVisible(not getattr(page, "in_lesson", lambda: False)())
 
     def set_count(self, page_key: str, n: int):
         i = self.keys.index(page_key)
