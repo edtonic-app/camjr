@@ -320,7 +320,7 @@ run_js("document.querySelector('[data-tool=type]').click(); document.getElementB
        "var n=document.querySelector('.note'); n.textContent='note'; n.dispatchEvent(new Event('input'))")
 check(until(lambda: len(view.marks.get("1", [])) == 2), "typing on the notebook is saved")
 for sum_, want in (("√(13²−5²)", 12), ("2+3×4", 14), ("sin(30)", 0.5), ("2π", 6.283185307), ("−2²", -4)):
-    check(run_js(f"Tools.evaluate({json.dumps(sum_)})") == want, f"calculator: {sum_}")
+    check(run_js(f"Tools.evaluate({json.dumps(sum_)})") == want, f"calculator: {ascii(sum_)}")
 run_js("document.getElementById('calcBtn').click(); document.getElementById('expr').value='√144'; "
        "document.querySelector('.keys .eq').click()")
 check(until(lambda: run_js("document.getElementById('value').textContent === '12'")), "the calculator shows the answer")
