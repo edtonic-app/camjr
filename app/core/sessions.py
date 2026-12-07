@@ -762,6 +762,7 @@ def session_summary(db: Database, session_id: int) -> dict:
     issues = [dict(r) for r in db.student.execute("SELECT * FROM report_issues WHERE session_id=?", (session_id,))]
     return {"session_ref": s["session_ref"], "status": s["status"], "practised": rep.get("practised"),
             "strengths": rep.get("strengths"), "gaps": rep.get("gaps"), "next_step_ai": rep.get("next_step"),
+            "student_well": rep.get("student_well"), "student_next": rep.get("student_next"),
             "objectives": per_lo, "items": len(rows), "issues": issues,
             "minutes": round((s["total_time_seconds"] or 0) / 60), "time_basis": s["time_basis"]}
 

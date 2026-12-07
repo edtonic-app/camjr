@@ -2,6 +2,8 @@
 sees the report or is asked to fix it."""
 from __future__ import annotations
 
+import re
+
 from app.core import sessions
 from app.logging_setup import get_logger
 
@@ -13,6 +15,11 @@ def saving(step: int = 0) -> dict:
             "note": "Nothing to do. This happens by itself."}
 
 
+def _for_student(text) -> str:
+    """The tutor's words to the student, without internal labels such as (T2) or (9Rv.03)."""
+    return re.sub(r"\s*\((?:[TQP]\d+|\d[A-Z][a-z]?\.\d+)(?:,\s*(?:[TQP]\d+|\d[A-Z][a-z]?\.\d+))*\)", "", str(text or "")).strip()
+
+
 def done(summary: dict, topic: str) -> dict:
     marked = [o for o in summary.get("objectives") or [] if o.get("available")]
     got, out_of = sum(o["awarded"] for o in marked), sum(o["available"] for o in marked)
@@ -22,18 +29,20 @@ def done(summary: dict, topic: str) -> dict:
         parts.append(f"{summary['minutes']} minutes")
     note = ""
     if waiting:
-        note = f"{waiting} answer(s) are waiting to be checked and don't count yet."
+        note = ("One answer is still to be checked, so it doesn't count yet." if waiting == 1 else
+                f"{waiting} answers are still to be checked, so they don't count yet.")
     return {"kind": "done", "title": ("Nice work." if out_of and got / out_of >= 0.6 else "Lesson done."),
             "topic": topic, "score": f"{got:g} / {out_of:g}" if out_of else "",
             "meta": " \u00b7 ".join((["marks"] if out_of else []) + parts),
-            "good": str(summary.get("strengths") or ""), "practise": str(summary.get("gaps") or ""), "note": note,
+            "good": _for_student(summary.get("student_well")), "practise": _for_student(summary.get("student_next")),
+            "note": note,   # never "strengths"/"gaps": those are notes about the student, for the adult
             "buttons": [{"id": "again", "label": "Start another lesson", "primary": True},
                         {"id": "home", "label": "Back to Home"}]}
 
 
 def pending(held: bool) -> dict:
-    note = ("Your results aren't ready yet. They won't count until they've been checked. You don't need to do anything."
-            if held else "Your results aren't ready yet and nothing has been counted. You'll find this lesson on Home.")
+    note = ("I couldn't mark this lesson, so it hasn't counted yet." if held else
+            "I couldn't mark this lesson, so nothing has been counted. You'll find it on Home.")
     return {"kind": "pending", "title": "Your lesson is saved.", "note": note,
             "buttons": [{"id": "home", "label": "Back to Home", "primary": True}]}
 

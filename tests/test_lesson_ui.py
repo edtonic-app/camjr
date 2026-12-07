@@ -172,10 +172,22 @@ def test_a_connection_problem_at_the_end_keeps_the_lesson_open(env, qapp, monkey
 def test_the_end_screens_never_show_the_report():
     from app.premium import ending
     done = ending.done({"objectives": [{"awarded": 6, "available": 8, "pending": 1}], "minutes": 20,
-                        "strengths": "Squaring", "gaps": "Subtracting"}, "Maths")
-    assert done["title"] == "Nice work." and done["score"] == "6 / 8" and "don't count" in done["note"]
+                        "strengths": "Squaring", "gaps": "disengaged later", "student_well": "You squared well (T2).",
+                        "student_next": ""}, "Maths")
+    assert done["good"] == "You squared well." and done["practise"] == "" and "disengaged" not in str(done)
+    assert done["title"] == "Nice work." and done["score"] == "6 / 8" and "count yet" in done["note"]
     assert ending.done({"objectives": []}, "Maths")["score"] == ""
-    assert "won't count" in ending.pending(True)["note"] and "Home" in ending.pending(False)["note"]
+    assert "hasn't counted" in ending.pending(True)["note"] and "Home" in ending.pending(False)["note"]
+
+
+def test_a_cut_off_report_is_not_paid_for_again(env, qapp, monkeypatch):
+    page, fake, sid, ctx = _page(env, qapp, monkeypatch)
+    page._open_lesson()
+    fake.reports = ['<session_report>\n{"items": [\n    {\n      "a": 1\n    }'] * 5
+    sent = len(fake.bodies)
+    page.lesson._end()
+    assert len(fake.bodies) == sent + 1 and fake.bodies[-1]["report"] is True
+    assert db_status(ctx, sid) == "partial" and page.stack.currentIndex() == 4
 
 
 def test_an_open_lesson_comes_back_with_its_chat(env, qapp, monkeypatch):
