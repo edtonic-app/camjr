@@ -160,3 +160,29 @@ button:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
 @media (max-height: 680px) { .keys button { height: 24px; } .calc { gap: 5px; padding: 7px; } .screen output { font-size: 17px; min-height: 22px; } }
 @media (max-width: 860px) { .side { display: none !important; } }
 .keys button.eq { grid-column: 1 / -1; }
+
+/* the end of the lesson (0.24.0) */
+.ending { position: fixed; inset: 0; z-index: 20; background: var(--bg); overflow-y: auto; display: flex; padding: 28px; }
+.end-box { margin: auto; width: min(820px, 100%); display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+.end-box p:empty, .end-box ul:empty, .end-cards:empty { display: none; }
+.end-ring { width: 84px; height: 84px; flex: none; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--cyan);
+  background: radial-gradient(circle, var(--cyan) 0 5px, var(--tint) 6px 20px, transparent 21px); }
+.ending[data-kind="saving"] .end-ring { border-top-color: var(--amber); animation: endSpin 1.1s linear infinite; }
+.ending[data-kind="done"] .end-ring { border-color: var(--good); }
+@keyframes endSpin { to { transform: rotate(360deg); } }
+.end-box h1 { font: 400 32px/1.3 var(--serif); }
+.end-topic, .end-note { color: var(--text2); font-size: 15px; line-height: 1.6; max-width: 560px; }
+.end-steps { list-style: none; text-align: left; display: flex; flex-direction: column; gap: 12px; font-size: 15px; color: var(--muted); }
+.end-steps li::before { content: "○"; display: inline-block; width: 26px; }
+.end-steps li.now { color: var(--amber); } .end-steps li.now::before { content: "●"; }
+.end-steps li.done { color: var(--good); } .end-steps li.done::before { content: "✓"; }
+.end-score b { font-size: 44px; font-weight: 600; margin-right: 10px; }
+.end-score span { color: var(--text2); font-size: 15px; }
+.end-cards { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; text-align: left; }
+.end-cards section { flex: 1 1 280px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+.end-cards h2 { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--good); margin-bottom: 8px; }
+.end-cards .practise h2 { color: var(--amber); }
+.end-cards p { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.end-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 6px; }
+.end-buttons button { min-height: 46px; padding: 0 24px; border-radius: 23px; border: 1px solid var(--line2); color: var(--text); font-size: 15px; }
+.end-buttons button.primary { background: var(--cyan); border-color: var(--cyan); color: var(--bg); font-weight: 600; }

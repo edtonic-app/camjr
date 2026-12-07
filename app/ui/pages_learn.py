@@ -14,8 +14,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
 from app.core import chapters, curriculum, demo, pathway, planner, repository, scoring, sessions
 from app.core.prompts import ENGLISH_SPEC_DEFAULT, SESSION_TYPES, default_plan
+from app.premium import ending
 from app.premium.lesson import LESSON_PROVIDER, lesson_mode
-from app.ui import theme
+from app.ui import theme, web_api
 from app.ui.guided_form import GuidedReportDialog
 from app.ui.widgets import (AppContext, ChoiceCard, Page, ProgressRing, SegmentBar, SlideArea, Table, empty_state,
                             fade_in, panel, subject_dot, ask, banner, button, card, chip, clear_layout,
@@ -590,7 +591,7 @@ class ObjectiveDialog(QDialog):
 
 # ================================================================= SESSION
 STEPS = ["1  Choose", "2  Plan", "3  Prompt", "4  Report", "5  Summary"]
-STEPS_LESSON = ["1  Choose", "2  Plan", "3  Lesson", "4  Check", "5  Summary"]      # 0.18.0: the tutor is inside CamJr
+STEPS_LESSON = ["1  Choose", "2  Plan", "3  Lesson", "", "4  Summary"]      # 0.18.0: the tutor is inside CamJr
 LESSON_PAGE = 5                                                                    # stack index of the lesson screen
 
 
@@ -655,7 +656,7 @@ class SessionPage(Page):
         if self.lessons:                                 # during the lesson the screen belongs to the conversation
             full = i != LESSON_PAGE
             for w in [self.title_label, self.subtitle_label, *self.step_labels]:
-                w.setVisible(full)
+                w.setVisible(full and not (w in self.step_labels and not w.text()))
             edge = full or self.lesson.view.web is None          # the lesson page fills the whole area
             self.body.setContentsMargins(32 if edge else 0, 26 if full else (10 if edge else 0),
                                          32 if edge else 0, 26 if full else (12 if edge else 0))
@@ -674,6 +675,8 @@ class SessionPage(Page):
             lab.style().polish(lab)
 
     def open_with(self, args: dict | None):
+        if self._lesson_busy():
+            return
         args = args or {}
         if args.get("resume"):
             self.resume(args["resume"])
@@ -1172,14 +1175,36 @@ class SessionPage(Page):
         self.ctx.notify("session")
 
     def _lesson_finished(self, res):
-        """The tutor wrote the report and the app's checker has answered: summary when accepted, otherwise the report
-        step shows what needs fixing (and the provisional route once the retries are used up)."""
-        draft = sessions.get_draft(self.ctx.db, self.session_id)        # an accepted report clears its draft
-        self.report_text.setPlainText((draft or {}).get("report_text") or "")
-        self._handle(res)
-        if not res.accepted and not res.already:
-            self._prep_report()
-            self.go(3)
+        """The app's checker has answered. Accepted: the summary. Otherwise the report is filed for review and the
+        student is told the results are pending - never the copy-and-paste report step (0.24.0)."""
+        self.report_text.clear()
+        held, summary = False, res.session_summary
+        if res.already:
+            summary = sessions.session_summary(self.ctx.db, self.session_id)
+        elif not res.accepted:
+            held = ending.hold(self.ctx.db, self.session_id, res)
+        self.ctx.notify("evidence" if (summary or held) else "session")
+        if self.lesson.view.web is not None:
+            self.lesson.view.ending(ending.done(summary, self._topic()) if summary else ending.pending(held))
+            return
+        if summary:
+            self._show_summary(summary)
+            return
+        clear_layout(self.sum_dyn)
+        screen = ending.pending(held)
+        self.sum_dyn.addWidget(label(screen["title"], "H2"))
+        self.sum_dyn.addWidget(banner(screen["note"], "info"))
+        self.go(4)
+
+    def _topic(self) -> str:
+        s = sessions.get_session(self.ctx.db, self.session_id)
+        return f"{s['subject_name']} \u00b7 {web_api.lesson_title(self.ctx.db, s)[0]}"
+
+    def _lesson_busy(self) -> bool:
+        if self.lessons and self.lesson.busy:
+            self.go(LESSON_PAGE)
+            return True
+        return False
 
     # ------------------------------------------------------------- step 3
     def _build_prompt(self):
@@ -1564,6 +1589,8 @@ class SessionPage(Page):
 
     # --------------------------------------------------------------- resume
     def resume(self, session_id: int):
+        if self._lesson_busy():
+            return
         s = sessions.get_session(self.ctx.db, session_id)
         if s["status"] not in sessions.OPEN_STATUSES:
             info(self, "Session closed", "This session is no longer open.")

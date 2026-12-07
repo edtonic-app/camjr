@@ -18,7 +18,8 @@ from app.ui.lesson_view import ChatView
 from app.ui import web_api
 from app.premium.client import PremiumError, client_for
 from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly
-from app.ui.widgets import ask, banner, button, clear_layout, hrow, info, label, run_responsive, show_error, warn
+from app.premium import ending, notebook
+from app.ui.widgets import ask, banner, button, clear_layout, hrow, label, run_responsive, show_error, toast, warn
 
 
 class LessonPanel(QWidget):
@@ -73,6 +74,7 @@ class LessonPanel(QWidget):
         self.view.send.connect(self._web_send)
         self.view.end.connect(self._end)
         self.view.later.connect(self._later)
+        self.view.chosen.connect(self._chosen)
         self.view.theme.connect(lambda t: self.page.window().set_ui_theme(t))
         self.view.marked.connect(self._marked)
         if self.view.web is not None:      # 0.19.4: the page has its own title, answer box and buttons
@@ -97,9 +99,12 @@ class LessonPanel(QWidget):
 
     # ------------------------------------------------------------ opening
     def open(self, session_id: int) -> None:
+        if self.busy:                    # a lesson is still being saved or answered: leave it alone
+            return
         db = self.ctx.db
         s = sessions.get_session(db, session_id)
         self.session = s
+        self.view.ending(None)
         title, wording = web_api.lesson_title(db, s)
         self.head.setText(f"{s['subject_name']}: {title}")
         self.view.title = f"{s['subject_name']} · {title}"
@@ -124,7 +129,8 @@ class LessonPanel(QWidget):
         """Credits and levels. False when the lesson cannot go on yet (and says why on screen)."""
         c = client_for(self.ctx)
         try:
-            self.account = run_responsive(c.account, busy_text="Getting your lesson ready...", parent=self.page)
+            self.account = run_responsive(c.account, busy_text=None if self.view.web else "Getting your lesson ready...",
+                                          parent=self.page)
         except PremiumError as exc:
             if exc.code in GATE_CODES:
                 return self._through_gate()
@@ -287,34 +293,70 @@ class LessonPanel(QWidget):
     def _end(self) -> None:
         if not self.chat or not self.chat.started or self.busy:
             return
-        if not ask(self, "End the session", "The tutor will now write the report of this session and the app will record "
-                   "your progress. You can't go back to this chat afterwards. End the session?", "End session", "Not yet"):
+        # a real choice only when the student stops early; when the tutor has finished there is nothing to ask
+        if notebook.screen(self.chat.messages).get("state") != "finished" and not ask(
+                self, "Finish the lesson now?", "I'll save your results. You can't come back to this chat afterwards.",
+                "Finish lesson", "Keep learning"):
             return
+        self._finish()
+
+    def _finish(self) -> None:
         self.busy = True
         self._enable(False)
+        self.view.ending(ending.saving())
+        busy_text = None if self.view.web else "Saving your lesson..."
+        res = None
         try:
             for attempt in (1, 2):
                 try:
-                    res = self.chat.finish(self._net("Your tutor is writing the report..."))
+                    res = self.chat.finish(self._net(busy_text), lambda n: self.view.ending(ending.saving(n)))
                 except PremiumError as exc:
                     if exc.code in GATE_CODES and attempt == 1 and self._through_gate():
                         continue
-                    warn(self, "Session not ended", f"{friendly(exc)}\n\nNothing was lost: the chat is saved. Try again, or "
-                         "use 'Leave for later'.")
+                    self._failed(friendly(exc))
+                    return
+                except LessonError as exc:
+                    self._failed(str(exc))
                     return
                 except Exception as exc:  # noqa: BLE001 - shown to the person, chat stays saved
-                    show_error(self, "The session could not be ended. Your chat is saved.", exc)
+                    self.view.ending(None)
+                    show_error(self, "The lesson could not be finished. Your chat is saved.", exc)
                     return
                 break
         finally:
             self.busy = False
             self._enable(bool(self.account and self.account.balance_paise > 0))
+        if res is None:
+            return
         self._render()
+        self.view.ending(ending.saving(2))
         self.finished.emit(res)
+
+    def _failed(self, why: str) -> None:
+        if self.view.web is not None:
+            self.view.ending(ending.failed(why))
+        else:
+            warn(self, "Lesson not finished", f"{why}\n\nNothing was lost: the chat is saved.")
+
+    def _chosen(self, action: str) -> None:
+        """A button on the end-of-lesson screen."""
+        if self.busy:
+            return
+        self.view.ending(None)
+        if action == "retry":
+            self._finish()
+        elif action == "home":
+            self.page.go(0)
+            self.ctx.notify("session")
+            self.ctx.navigate.emit("home", None)
+        elif action == "again":
+            subject = self.session["subject_code"]
+            self.page.go(0)
+            self.page.open_with({"subject": subject})
 
     def _later(self) -> None:
         if self.chat:
             self.chat.save()                  # the session stays open: Home > Unfinished sessions brings the chat back
-        info(self, "Saved", "Your lesson is saved on this computer. Open it again from Home when you are ready.")
+        toast(self, "Your lesson is saved. Open it again from Home.")
         self.ctx.notify("session")
         self.ctx.navigate.emit("home", None)

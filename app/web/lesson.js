@@ -234,6 +234,35 @@ const Lesson = (() => {
     $("calcBtn").hidden = !data.maths;
     if (!data.maths) $("calc").hidden = true;
   }
+  /* ---------------------------------------------------------------- the end of the lesson (0.24.0) */
+  function ending(e) {
+    const box = $("ending");
+    app.inert = !!e;
+    if (!e) { box.hidden = true; return; }
+    Voice.stop(false);
+    box.hidden = false; box.dataset.kind = e.kind;
+    $("endTitle").textContent = e.title || "";
+    $("endTopic").textContent = e.topic || "";
+    $("endNote").textContent = e.note || "";
+    const steps = $("endSteps"); steps.textContent = "";
+    (e.steps || []).forEach((t, i) => steps.appendChild(el("li", i < e.step ? "done" : i === e.step ? "now" : "", t)));
+    $("endScore").hidden = !(e.score || e.meta);
+    $("endScore").querySelector("b").textContent = e.score || "";
+    $("endScore").querySelector("span").textContent = e.meta || "";
+    const cards = $("endCards"); cards.textContent = "";
+    [["good", "You did well", e.good], ["practise", "Practise next", e.practise]].forEach(([cls, head, text]) => {
+      if (!text) return;
+      const c = el("section", cls); c.append(el("h2", "", head), el("p", "", text)); cards.appendChild(c);
+    });
+    const row = $("endButtons"); row.textContent = "";
+    (e.buttons || []).forEach((b) => {
+      const btn = el("button", b.primary ? "primary" : "", b.label);
+      btn.addEventListener("click", () => post({ type: "ending", action: b.id }));
+      row.appendChild(btn);
+    });
+    const first = row.querySelector("button"); if (first) first.focus();
+  }
+
   /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, downloading, voiceNote, speak} */
   function set(d) {
     data = Object.assign({}, data, d);
@@ -257,7 +286,7 @@ const Lesson = (() => {
       } else if (!data.board.length) Voice.stop(false);
     }
     controls();
-    if (data.canType && !data.waiting && !boardEl.parentElement.classList.contains("typing")) answer.focus();
+    if (data.canType && !data.waiting && !app.inert && !boardEl.parentElement.classList.contains("typing")) answer.focus();
   }
   function send(text) {
     const t = String(text || "").trim();
@@ -300,7 +329,7 @@ const Lesson = (() => {
 
   Tools.init({ post, insert });
   return {
-    set, send,
+    set, send, ending,
     controls(d) {
       const was = !!data.voiceOn;
       data = Object.assign(data, d); controls();
