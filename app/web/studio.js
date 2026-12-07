@@ -115,6 +115,9 @@ function renderCockpit(d) {
           <span style="font-weight:500">${n(p.ai_done)} / ${n(p.ai_total)} documents done</span><span class="muted">${pct.toFixed(1)}%</span></div>
           <div class="prog"><div style="width:${pct.toFixed(1)}%"></div></div></div>
         <button class="bigbtn num" data-act="run-ai" ${left ? "" : "disabled"}>▶ ${left ? `Run next AI step (${n(left)} left)` : "Nothing waiting"}</button>
+        ${p.pagemap && (p.pagemap.books || p.pagemap.skipped) ? `<button class="btn num" data-act="map-pages" style="margin-top:6px" title="Record which textbook and workbook pages teach each syllabus point">Map book pages · ${n(p.pagemap.pages_done)} / ${n(p.pagemap.pages)} done</button>` : ""}
+        ${p.reportmap && p.reportmap.parts ? `<button class="btn num" data-act="link-reports" style="margin-top:6px" title="Record what examiner reports say students get wrong, for each syllabus point">Link examiner reports · ${n(p.reportmap.done)} / ${n(p.reportmap.parts)} done</button>` : ""}
+        ${p.lessonprompts && p.lessonprompts.objectives ? `<button class="btn num" data-act="lesson-prompts" style="margin-top:6px" title="One lesson prompt for each syllabus point, made from the linked material">Lesson prompts · ${n(p.lessonprompts.approved)} / ${n(p.lessonprompts.objectives)} approved</button>` : ""}
       </div>
       <div class="card radar">
         <div style="display:flex;justify-content:space-between;align-items:center"><span class="cap">System health</span><span class="faint" style="font-size:11px">Click to fix</span></div>
@@ -360,10 +363,11 @@ async function openInspector(id) {
     <div class="db scroll"><div><span class="mono faint" style="font-size:11px">${esc(d.key)}</span><div style="font-size:14px;font-weight:600;margin-top:2px;user-select:text">${esc(d.title)}</div>
       <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${badge("slate", esc(d.subject), false)}${badge("slate", esc(d.type), false)}${d.series ? badge("slate", esc(d.series), false) : ""}</div></div>
       <div class="kv"><div><div class="k">Pages with text</div><div class="v">${n(d.pages_text)} / ${n(d.pages)}</div></div><div><div class="k">Extracted items</div><div class="v">${n(d.items)}</div></div></div>
-      <div class="list"><span class="cap" style="font-size:10px">Pipeline</span><div class="li"><span class="muted">AI step</span><b>${esc(d.ai)}</b></div><div class="li"><span class="muted">Checking</span><b>${esc(d.verify)}</b></div></div>
+      <div class="list"><span class="cap" style="font-size:10px">Pipeline</span><div class="li"><span class="muted">AI step</span><b>${esc(d.ai)}</b></div><div class="li"><span class="muted">Checking</span><b>${esc(d.verify)}</b></div>${d.pagemap ? `<div class="li"><span class="muted">Page mapping</span><b>${esc(d.pagemap)}</b></div>` : ""}</div>
       <div class="list"><span class="cap" style="font-size:10px">Items by type</span>${types}</div>
       ${d.file ? `<div class="faint" style="font-size:11px;word-break:break-all">${esc(d.file)}</div>` : ""}</div>
     <div class="df"><button class="btn" data-open-src="${d.source_id}">Open original</button>
+      ${d.pagemap ? `<button class="btn" data-map-src="${d.source_id}">Map pages</button>` : ""}
       <button class="btn gold" data-ai-src="${d.source_id}" ${d.ai_state === "no_text" ? "disabled" : ""}>AI step</button></div>`;
   dr.classList.remove("hidden");
 }
@@ -375,7 +379,8 @@ async function loadCurriculum(code) {
   $("#curriculum").innerHTML = `
     <div class="bar"><div style="display:flex;align-items:center;gap:12px">${badge("emerald", `Stage 9 · ${n(d.total)} syllabus points`)}
       <div style="display:flex;gap:4px">${pill("", "All")}${Object.entries(SUBJ).map(([k, v]) => pill(k, v)).join("")}</div></div>
-      <button class="btn gold" data-legacy="curriculum">+ Import / update</button></div>
+      <span style="display:flex;gap:8px"><button class="btn" data-act="map-pages" title="Record which textbook and workbook pages teach each syllabus point">Map book pages</button>
+      <button class="btn gold" data-legacy="curriculum">+ Import / update</button></span></div>
     <div class="groups scroll" id="groups">${d.groups.map((g, i) => {
       const key = `${g.subject}|${g.strand}`, shut = !!S.collapsed[key];
       return `<div class="card grp"><button data-toggle="${esc(key)}"><span class="l"><span class="faint" style="width:12px">${shut ? "▸" : "▾"}</span>
@@ -419,6 +424,9 @@ async function openLink(key) {
       <div class="faint" style="font-size:11px">${esc(d.type)}${d.label ? ` ${esc(d.label)}` : ""} · ${d.page_ref ? `page ${esc(d.page_ref)}` : "no page recorded"} · ${esc(d.status)}${d.confidence ? ` · AI confidence ${esc(d.confidence)}` : ""} · <span class="mono">${esc(d.key)}</span></div></div>
       <div style="display:flex;gap:8px"><button class="btn" data-act="open-doc" data-sid="${d.source_id}">Open whole document</button><button class="iconbtn" data-act="close-viewer">✕</button></div></div>
     <div class="vb scroll"><div class="vside">
+      ${d.page_link ? `<div class="quote"><span class="cap">This page ${esc(d.page_link.role)} ${esc(d.page_link.code)}</span><div class="vtext" style="white-space:pre-line">${esc(d.page_link.note || "No teaching note recorded.")}</div>
+        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-pl="${d.page_link.id}" data-pd="accept">Right page</button><button class="btn" data-pl="${d.page_link.id}" data-pd="reject">Wrong page</button></div>
+        ${d.page_link.checked_by_you ? `<div class="faint" style="font-size:11px;margin-top:6px">Checked by you.</div>` : ""}</div>` : ""}
       ${block("Text the AI took from the page", d.text)}${block("Answer", d.answer)}
       ${d.ms ? block(`Linked mark scheme${d.ms.page ? ` (p. ${d.ms.page})` : ""}`, [d.ms.text, d.ms.answer].filter(Boolean).join("\n")) : ""}
       ${L ? `<div class="quote"><span class="cap">Why it is linked to ${esc(S.pcode || "")}</span><div class="vtext">${esc(L.rationale || "No reason recorded.")}</div>
@@ -456,6 +464,16 @@ document.addEventListener("click", async (e) => {
   if (ds.view) { show(ds.view); return; }
   if (ds.go) { show(ds.go, { filter: ds.filter, mode: ds.mode, subject: ds.subject, code: ds.code }); return; }
   if (ds.act === "run-ai") { api("studio_run_ai", {}); return; }
+  if (ds.act === "map-pages") { api("studio_map_pages", {}); return; }
+  if (ds.act === "link-reports") { api("studio_link_reports", {}); return; }
+  if (ds.act === "lesson-prompts") { api("studio_lesson_prompts", {}); return; }
+  if (ds.mapSrc) { api("studio_map_pages", { source_id: Number(ds.mapSrc) }); return; }
+  if (ds.pl) {
+    await api("studio_page_decide", { id: Number(ds.pl), decision: ds.pd });
+    $("#viewer").classList.add("hidden");
+    if (S.pcode && $("#pdrawer")) openPoint(S.pcode);
+    return;
+  }
   if (ds.act === "close-drawer") { $("#drawer").classList.add("hidden"); return; }
   if (ds.link) { openLink(ds.link); return; }
   if (ds.act === "close-viewer") { $("#viewer").classList.add("hidden"); return; }

@@ -237,6 +237,12 @@ def fingerprint(db: Database) -> str:
             parts.append(k)
     except sqlite3.OperationalError:
         pass
+    try:                       # 1b: page -> objective links, counted only once there are some
+        k = q("SELECT COUNT(*), COALESCE(MAX(updated_at),'') FROM kg_edges WHERE from_type IN ('page','teaching','report')").fetchone()
+        if k[0]:
+            parts.append(k)
+    except sqlite3.OperationalError:
+        pass
     return hashlib.sha1(json.dumps([list(p) for p in parts]).encode()).hexdigest()[:16]
 
 

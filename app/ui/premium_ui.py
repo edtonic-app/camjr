@@ -265,7 +265,7 @@ class LessonsDialog(QDialog):
         self.refresh()
 
     def _publish(self):
-        from app.core import charter, content, lesson_export
+        from app.core import charter, content, lesson_export, lessonprompt
         try:
             ch = charter.load(self._folder())
         except charter.CharterError as exc:
@@ -275,12 +275,14 @@ class LessonsDialog(QDialog):
         QApplication.setOverrideCursor(Qt.BusyCursor)
         try:
             exp = lesson_export.build_export(self.ctx.db, self.ctx.settings)
+            ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)     # charter.json may hold its own
         finally:
             QApplication.restoreOverrideCursor()
         c = exp["counts"]
         gaps = len(c["without_examples"])
         msg = (f"Send {c['objectives']} objectives to the server?\n\n{c['examples']} example questions ({c['mark_scheme_rows']} "
                f"mark-scheme rows), {c['scope_items']} book pages, {c['excerpts']} other excerpts.")
+        msg += f"\n\n{c['lesson_prompts']} objective(s) have an approved lesson prompt and are taught from it."
         if gaps:
             msg += f"\n\n{gaps} objectives have no example question yet (the tutor then writes its own in the Checkpoint style)."
         if c["questions_without_mark_scheme"]:

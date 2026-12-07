@@ -664,6 +664,7 @@ class RepositoryPage(Page):
         # v0.15.0: the AI and Verify steps are buttons on each card; the older tools stay available here
         menu.addAction("Find missing files...", lambda: self._import_folder(restore_only=True))   # v0.15.4
         menu.addAction("AI step for this document...", self._classify)
+        menu.addAction("Map textbook / workbook pages...", self._map_pages)
         menu.addAction("Verify this document...", self._verify_selected)
         older = menu.addMenu("Older AI tools")
         older.addAction("Extraction prompt for this source...", self._prompt)
@@ -878,6 +879,12 @@ class RepositoryPage(Page):
         from app.ui.cleanup_ui import EmptyCardsDialog
         EmptyCardsDialog(self, self.ctx).exec()
         self.ctx.notify("repository")
+
+    def _map_pages(self):
+        """1b: which book pages teach each objective (starts at the selected book when it is one)."""
+        from app.ui.pagemap_ui import open_pagemap
+        r = self.table.selected_payload()          # none selected: the first book still to do
+        open_pagemap(self, self.ctx, r["source_id"] if r else None)
 
     def _next_ai(self):
         from app.core import workflow

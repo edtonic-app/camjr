@@ -6,7 +6,8 @@ copy-paste prompt of earlier releases (sessions.gather_prompt_inputs), so nothin
 
   per objective  wording, plain words, source, strand, 2 objectives before and after, verified prerequisites,
                  example questions (<= 8) with EVERY mark-scheme row and their figure descriptions,
-                 textbook/workbook scope (<= 6), other excerpts.
+                 textbook/workbook scope (<= 6: which book pages cover the objective, with a short
+                 AI-written note each (app.core.pagemap), then text extracted from books), other excerpts.
 
 Never exported: original files, page texts, chunks, fingerprints, rules, decisions, notes, student records, file paths.
 Item keys ARE exported (the tutor's report names the examples it modelled a question on).
@@ -14,7 +15,7 @@ Item keys ARE exported (the tutor's report names the examples it modelled a ques
 from __future__ import annotations
 
 from app.config import Settings
-from app.core import curriculum, repository, scoring
+from app.core import content, curriculum, lessonprompt, pagemap, repository, scoring
 from app.core.sessions import BOOK_TYPES, MAX_SCOPE, _strand_position
 from app.db.connection import Database
 
@@ -65,6 +66,9 @@ def export_objective(db: Database, settings: Settings, o: dict) -> dict:
                              "source_title": e.get("source_title") or "", "edition": e.get("edition") or "",
                              "page_ref": e.get("page_ref") or "", "checked": e.get("review_status") == "verified",
                              "item_type": e.get("item_type") or "", "body_text": e.get("body_text") or ""})
+    scope = pagemap.merge_scope(pagemap.scope_entries(db, code), scope, MAX_SCOPE)
+    scope = [{k: e.get(k) or "" for k in ("item_key", "source_title", "source_type", "page_ref", "body_text")}
+             for e in scope]
     if subject == "ENG":
         excerpts = [e for e in excerpts if e["item_type"] == "passage"][:MAX_ENG_PASSAGES]
     else:
@@ -79,11 +83,17 @@ def build_export(db: Database, settings: Settings, progress=None) -> dict:
     """Every active objective with its lesson content, and counts for the Studio to show. Main thread (database)."""
     objs = curriculum.objectives(db)
     out, n = [], len(objs)
+    folder = content.config(settings).get("folder") or ""
     for i, o in enumerate(objs, start=1):
         if progress and i % 10 == 0:
             progress(f"Reading objective {i} of {n}")
-        out.append(export_objective(db, settings, o))
+        item = export_objective(db, settings, o)
+        approved = lessonprompt.approved(folder, item["lo_code"])
+        if approved:
+            item["lesson_prompt"] = approved
+        out.append(item)
     counts = {
+        "lesson_prompts": sum(1 for x in out if x.get("lesson_prompt")),
         "objectives": len(out),
         "examples": sum(len(x["examples"]) for x in out),
         "mark_scheme_rows": sum(len(e["mark_schemes"]) for x in out for e in x["examples"]),

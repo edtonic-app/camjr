@@ -343,6 +343,28 @@ class Bridge(QObject):
             page.open_ai(row)
         return {"done": True}
 
+    def api_studio_map_pages(self, source_id=None):
+        """1b: which textbook / workbook pages teach each objective - the same copy-paste window style."""
+        from app.ui.pagemap_ui import open_pagemap
+        open_pagemap(self.window, self.ctx, int(source_id) if source_id is not None else None)
+        return {"done": True}
+
+    def api_studio_link_reports(self):
+        from app.ui.lessonprompt_ui import open_reportmap
+        open_reportmap(self.window, self.ctx)
+        return {"done": True}
+
+    def api_studio_lesson_prompts(self):
+        from app.ui.lessonprompt_ui import open_lessonprompts
+        open_lessonprompts(self.window, self.ctx)
+        return {"done": True}
+
+    def api_studio_page_decide(self, id, decision):  # noqa: A002
+        from app.core import pagemap
+        pagemap.decide(self.ctx.db, int(id), decision)
+        self.ctx.notify("repository")
+        return {"done": True}
+
     def api_studio_read_text(self, source_id=None):
         k = getattr(self.ctx, "knowledge", None)
         ok, why = k.allowed() if k else (False, "Text reading isn't available here.")
