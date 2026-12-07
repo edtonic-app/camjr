@@ -124,3 +124,15 @@ def test_installer_keeps_app_identity():
     assert r"DefaultDirName={localappdata}\Programs\{#AppName}" in iss
     assert '#define Edition "student"' in iss
     assert "Check: WizardSilent" in iss          # reopens the app after an in-app update
+
+
+def test_a_release_without_this_apps_installer_does_not_hide_an_earlier_one(monkeypatch):
+    def release(v, *names):
+        return {"tag_name": "v" + v, "assets": [{"name": f"{n}-Setup-{v}.exe{x}", "browser_download_url": "https://x"}
+                                                for n in names for x in ("", ".sha256")]}
+    mine = updater._app_id()
+    other = "SomethingElse"
+    monkeypatch.setattr(updater, "_get", lambda url, timeout=20: json.dumps(
+        [release("9.0.2", other), release("9.0.1", mine, other), release("9.0.0", mine)]).encode())
+    assert updater.check_for_update("1.0.0").version == "9.0.1"
+    assert updater.check_for_update("9.0.1") is None

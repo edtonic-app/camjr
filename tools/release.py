@@ -19,7 +19,7 @@ def _config() -> dict:
     out = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and \
-                node.targets[0].id in ("APP_VERSION", "WHATS_NEW"):
+                node.targets[0].id in ("APP_VERSION", "WHATS_NEW", "STUDIO_RELEASE"):
             out[node.targets[0].id] = ast.literal_eval(node.value)
     return out
 
@@ -48,6 +48,11 @@ def problems() -> list[str]:
     return out
 
 
+def studio() -> bool:
+    """Whether this release publishes CamJr Studio's installer (STUDIO_RELEASE in app/config.py)."""
+    return bool(_config().get("STUDIO_RELEASE"))
+
+
 def notes() -> str:
     cfg = _config()
     items = cfg["WHATS_NEW"].get(cfg["APP_VERSION"], [])
@@ -56,10 +61,13 @@ def notes() -> str:
         "before installing and again before any database change.",
         "", "**Installing:** each app offers this update by itself (or use *Settings > About this version > Check for "
         "updates now*). To install by hand, run the right installer below - no need to uninstall first:",
-        "", "- `CamJr-Setup-" + cfg["APP_VERSION"] + ".exe` - **CamJr**, for learners' computers",
-        "- `CamJrStudio-Setup-" + cfg["APP_VERSION"] + ".exe` - **CamJr Studio**, for the Studio computer only",
-        "", "The `Stage9Tutor-Setup-...` and `Stage9Studio-Setup-...` files are the same two installers under their old "
-        "names, so computers that still have the old app can update by themselves. You do not need them."]
+        "", "- `CamJr-Setup-" + cfg["APP_VERSION"] + ".exe` - **CamJr**, for learners' computers"]
+    if cfg.get("STUDIO_RELEASE"):
+        lines.append("- `CamJrStudio-Setup-" + cfg["APP_VERSION"] + ".exe` - **CamJr Studio**, for the Studio computer only")
+    else:
+        lines += ["", "This update is for CamJr only. CamJr Studio has not changed."]
+    lines += ["", "Files named `Stage9...-Setup-...` are the same installers under their old names, so computers that still "
+              "have the old app can update by themselves. You do not need them."]
     return "\n".join(lines)
 
 
@@ -68,6 +76,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     if cmd == "version":
         print(_config()["APP_VERSION"])
+    elif cmd == "studio":
+        print("yes" if studio() else "no")
     elif cmd == "notes":
         print(notes())
     else:

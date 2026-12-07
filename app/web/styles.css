@@ -206,3 +206,6 @@ svg.i { flex: none; }
 .kind.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
 details { color: var(--faint); font-size: 13px; } summary { cursor: pointer; }
 details p { color: var(--muted); margin: 8px 0 0; user-select: text; }
+
+/* learners read topic names; the syllabus codes are for the Studio */
+body[data-learner="1"] .badge { display: none; }

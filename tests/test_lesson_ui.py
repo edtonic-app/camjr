@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from app.core import curriculum, demo, sessions  # noqa: E402
 from app.core.prompts import default_plan  # noqa: E402
 from app.premium.client import Account, Level, PremiumError, Topup  # noqa: E402
-from app.ui import lesson_ui, pages_learn  # noqa: E402
+from app.ui import lesson_ui, lesson_view, pages_learn  # noqa: E402
 from app.ui.widgets import AppContext  # noqa: E402
 from test_lessons import FakeServer  # noqa: E402
 
@@ -204,3 +204,19 @@ def test_studio_creates_the_charter_then_publishes_to_the_server(env, qapp, monk
     assert (settings.data["premium"]["lessons"]["version"]) == 3 and said[-1][0] == "info" and "v3" in said[-1][1]
     d.refresh()
     assert "Pictures store" in d.state.toPlainText() and "not switched on" in d.state.toPlainText()
+
+
+def test_the_learner_does_not_see_the_report_or_the_apps_own_requests():
+    chat = [{"role": "assistant", "content": "Question?"}, {"role": "user", "content": "END SESSION"},
+            {"role": "assistant", "content": "<session_report>{}</session_report>"},
+            {"role": "user", "content": "<correction_request session=\"x\">fix</correction_request>"},
+            {"role": "assistant", "content": "Well done.\n<session_report>{}</session_report>"}]
+    assert [m["content"] for m in lesson_view.readable(chat)] == ["Question?", "Well done."]
+
+
+def test_the_lesson_names_the_topic_not_codes_and_hides_level_and_credit(env, qapp, monkeypatch):
+    page, fake, sid, _ = _page(env, qapp, monkeypatch)
+    page._open_lesson()
+    p = page.lesson
+    assert "DEMO-M1.1" not in p.head.text() and "(" not in p.head.text().split(":")[0]
+    assert p.level.isHidden() and p.balance.isHidden()
