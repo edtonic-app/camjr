@@ -77,6 +77,11 @@ before(async () => {
       if (req.url === '/or/audio/speech') {
         tts.calls.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
         if (tts.fail) return json(502, { error: { message: 'voice provider down' } });
+        if (JSON.parse(raw).response_format === 'pcm') {      // in two pieces, as a real service streams it
+          res.writeHead(200, { 'content-type': 'audio/pcm;rate=24000;channels=1' });
+          res.write(Buffer.from('first-'));
+          return setTimeout(() => res.end(Buffer.from('second')), 50);
+        }
         res.writeHead(200, { 'content-type': 'audio/mpeg' });
         return res.end(Buffer.from('ID3-pretend-sound'));
       }
@@ -981,5 +986,17 @@ test('the voice: off until the owner switches it on, charged by the character, n
   await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: -(await bal()) + 10, reason: 'test' } });
   assert.equal((await speak(line)).status, 402);
   assert.equal(await bal(), 10);
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 500, reason: 'test' } });
+  const had = await bal();
+  const s = await mf.dispatchFetch('http://localhost/v1/speak', { method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ text: line, stream: true }) });
+  assert.equal(s.status, 200);
+  assert.equal(s.headers.get('content-type'), 'audio/pcm;rate=24000;channels=1');
+  assert.equal(s.headers.get('x-charge-paise'), '68');
+  assert.equal(await s.text(), 'first-second');
+  assert.equal(tts.calls.at(-1).body.response_format, 'pcm');
+  assert.equal(await bal(), had - 68);
+  const rows = (await call(`/v1/admin/ledger?account=${a.data.account}`, { admin: ADMIN })).data.rows;
+  assert.match(rows[0].reason, /^first sound after \d+ ms \(speech service \d+ ms\)$/);
   await setModels({ voice_on: false });
 });

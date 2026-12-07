@@ -1,4 +1,4 @@
-# CamJr - version 0.20.0
+# CamJr - version 0.20.1
 
 A Windows desktop app for the Cambridge Lower Secondary Stage 9 AI tutoring workflow
 (Mathematics 0862, English 0861, Science 0893), built from the five design documents:
@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.20.1** - The voice streams (`/v1/speak` with `stream`, raw 16-bit sound played by `QAudioSink`); timing noted on each voice line. Deploy the server.
 - **0.20.0** - Natural tutor voice: server `/v1/speak` (charged by the character, off until the owner switches it on), `app/ui/voice.py` plays it, Studio "Tutor voice...". Consent notice 2026-12-b. Deploy the server.
 - **0.19.5** - No group tabs over a lesson; lead-in talk moved from the notebook to the voice (`notebook._tidy`, `NOTEBOOK_STYLE`; deploy the server).
 - **0.19.4** - Lesson screen rebuilt: spoken line + notebook (`app/premium/notebook.py`, `app/web/lesson.*`), Windows voice (`app/ui/voice.py`, build check `CAMJR_SELFTEST_VOICE`). The app sends `screen: notebook1` and the server then uses `NOTEBOOK_STYLE` (deploy the server).

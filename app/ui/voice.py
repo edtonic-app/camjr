@@ -1,4 +1,4 @@
-"""The tutor's voice (0.20.0): natural speech made by the credits server, played through Qt Multimedia.
+"""The tutor's voice (0.20.1): natural speech made by the credits server, played while it is still arriving.
 
 Only the tutor's spoken line is ever sent - never the notebook. Each sentence costs credit, so nothing is asked for
 unless the learner has switched the voice on, only the sentence being said and the next one are fetched, and a
@@ -6,50 +6,106 @@ sentence already heard is replayed from memory for nothing. The lesson never wai
 words are shown without it. A voice that is too slow (or failing) twice in a few sentences switches itself off."""
 from __future__ import annotations
 
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QObject, QTemporaryDir, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from app.logging_setup import get_logger
 
 try:
-    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
 except Exception:  # noqa: BLE001 - the lesson must not depend on it
-    QAudioOutput = QMediaPlayer = None  # type: ignore[assignment,misc]
+    QAudio = QAudioFormat = QAudioSink = QMediaDevices = None  # type: ignore[assignment,misc]
 
-WAIT_MS = 1500        # longer than this and the words go on without sound
+WAIT_MS = 2500        # no sound by now: the words go on without it
+START_MS = 200        # this much sound in hand before playing, so it does not stutter
 LAST = 4              # of this many recent sentences...
 BAD = 2               # ...this many late or failed switch the voice off
+MS_A_LETTER = 70      # a guess at the length of a sentence that is still arriving
+
+
+class Output:
+    """The computer's speaker, fed with raw 16-bit sound."""
+
+    def __init__(self, rate: int, channels: int, parent=None):
+        device = QMediaDevices.defaultAudioOutput()
+        if device.isNull():
+            raise RuntimeError("This computer has no sound output.")
+        fmt = QAudioFormat()
+        fmt.setSampleRate(rate)
+        fmt.setChannelCount(channels)
+        fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        self._sink = QAudioSink(device, fmt, parent)
+        self._pipe = self._sink.start()
+        if self._pipe is None:
+            raise RuntimeError("The sound output could not be opened.")
+
+    def room(self) -> int:
+        return self._sink.bytesFree()
+
+    def write(self, data: bytes) -> int:
+        return max(0, int(self._pipe.write(data)))
+
+    def idle(self) -> bool:
+        return self._sink.state() == QAudio.State.IdleState
+
+    def stop(self) -> None:
+        self._sink.stop()
+        self._sink.deleteLater()
+
+
+class Sound:
+    """One sentence's sound, as much of it as has arrived."""
+
+    def __init__(self, rate: int, channels: int):
+        self.rate, self.channels = rate, channels
+        self.data = bytearray()
+        self.complete = False
+        self.broken = False       # it stopped part way: not kept for a replay
+
+    @property
+    def frame(self) -> int:
+        return 2 * self.channels
+
+    def ms(self) -> int:
+        return int(len(self.data) / (self.rate * self.frame) * 1000)
 
 
 class Voice(QObject):
-    started = Signal(int, int)    # (utterance id, length in ms): the sound has begun
+    started = Signal(int, int)    # (utterance id, length in ms, guessed while it is still arriving)
     done = Signal(int)            # (utterance id): the sound has finished
     silent = Signal(int)          # (utterance id): there will be no sound for this one
     gave_up = Signal(str)         # "slow", "failed", "credit" or "off": stop asking
-    _arrived = Signal(str, object, str)    # text, sound or None, error code - from the fetching thread
+    _piece = Signal(str, int, int, object)    # text, rate, channels, bytes - from the fetching thread
+    _ended = Signal(str, str)                 # text, error code ("" = all of it came)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.fetch = None                       # callable(text) -> mp3 bytes; may raise (runs on a thread)
-        self._cache: dict[str, bytes] = {}
+        self.fetch = None                       # callable(text) -> (rate, channels, pieces); runs on a thread
+        self.make_output = Output
+        self._cache: dict[str, Sound] = {}
         self._asked: dict[str, object] = {}     # text -> the running request
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="voice")
         self._want: tuple[int, str] | None = None
         self._recent: deque[bool] = deque(maxlen=LAST)    # True = a fetched sentence came without sound
-        self._fresh = False                     # the sentence wanted now had to be fetched
-        self._player = None
-        self._folder = None
-        self._file = 0
-        self._announced = False
+        self._fresh = False                     # the sentence wanted now had to be waited for
+        self._out = None                        # the speaker, while playing
+        self._sound: Sound | None = None        # what it is playing
+        self._at = 0
+        self._began = 0.0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._too_slow)
-        self._arrived.connect(self._got)
+        self._pump = QTimer(self)
+        self._pump.setInterval(20)
+        self._pump.timeout.connect(self._feed)
+        self._piece.connect(self._got_piece)
+        self._ended.connect(self._got_end)
 
     def available(self) -> bool:
-        return QMediaPlayer is not None and self.fetch is not None
+        return QAudioSink is not None and self.fetch is not None
 
     def reset(self) -> None:
         """The learner switched the voice on again: forget earlier trouble."""
@@ -61,12 +117,12 @@ class Voice(QObject):
         if not self.available() or not text.strip():
             return False
         self._want = (ident, text)
-        self._fresh = text not in self._cache
-        if text in self._cache:
-            self._play()
-        else:
+        self._fresh = not self._ready(text)
+        if self._fresh:
             self._timer.start(WAIT_MS)
             self._ask(text)
+        else:
+            self._play()
         if upcoming.strip():
             self._ask(upcoming)
         return True
@@ -74,8 +130,7 @@ class Voice(QObject):
     def stop(self) -> None:
         self._want = None
         self._timer.stop()
-        if self._player is not None:
-            self._player.stop()
+        self._silence()
         for text, job in list(self._asked.items()):
             if job.cancel():                    # not sent yet, so nothing is charged
                 del self._asked[text]
@@ -86,37 +141,59 @@ class Voice(QObject):
             return
         fetch = self.fetch
 
-        def work():
-            data, code = None, ""
+        def tell(signal, *args):
             try:
-                data = fetch(text)
-            except Exception as exc:  # noqa: BLE001 - a lesson goes on without sound
-                code = getattr(exc, "code", "") or "failed"
-                get_logger().warning("No sound for the tutor: %s", exc)
-            try:
-                self._arrived.emit(text, data, code)
+                signal.emit(*args)
             except RuntimeError:                # the lesson was closed meanwhile
                 pass
 
+        def work():
+            code = ""
+            try:
+                rate, channels, pieces = fetch(text)
+                for piece in pieces:
+                    tell(self._piece, text, rate, channels, piece)
+            except Exception as exc:  # noqa: BLE001 - a lesson goes on without sound
+                code = getattr(exc, "code", "") or "failed"
+                get_logger().warning("No sound for the tutor: %s", exc)
+            tell(self._ended, text, code)
+
         self._asked[text] = self._pool.submit(work)
 
-    def _got(self, text: str, data, code: str) -> None:
-        self._asked.pop(text, None)
-        if data:
+    def _ready(self, text: str) -> bool:
+        s = self._cache.get(text)
+        return s is not None and (s.complete or s.ms() >= START_MS)
+
+    def _got_piece(self, text: str, rate: int, channels: int, piece) -> None:
+        s = self._cache.get(text)
+        if s is None:
             if len(self._cache) >= 200:
                 self._cache.clear()
-            self._cache[text] = bytes(data)
-            if self._want and self._want[1] == text and self._timer.isActive():
-                self._timer.stop()
-                self._play()
-            return
+            s = self._cache[text] = Sound(max(8000, rate), max(1, channels))
+        s.data += piece
+        self._start_if_waiting(text)
+
+    def _got_end(self, text: str, code: str) -> None:
+        self._asked.pop(text, None)
+        s = self._cache.get(text)
+        if s is not None:
+            s.complete, s.broken = True, bool(code)
+            if s.broken and s is not self._sound:
+                del self._cache[text]
         if code == "no_credits":
             self._give_up("credit")
         elif code == "voice_off":
             self._give_up("off")
-        elif self._want and self._want[1] == text:
+        elif text in self._cache and self._cache[text].data:
+            self._start_if_waiting(text)
+        elif self._want and self._want[1] == text and self._out is None:
             self._timer.stop()
             self._no_sound()
+
+    def _start_if_waiting(self, text: str) -> None:
+        if self._want and self._want[1] == text and self._timer.isActive() and self._ready(text):
+            self._timer.stop()
+            self._play()
 
     def _too_slow(self) -> None:
         self._no_sound("slow")
@@ -125,6 +202,7 @@ class Voice(QObject):
         if self._want is None:
             return
         ident, self._want = self._want[0], None
+        self._silence()
         self.silent.emit(ident)
         self._recent.append(True)
         if sum(self._recent) >= BAD:
@@ -139,39 +217,46 @@ class Voice(QObject):
 
     # ------------------------------------------------------------ playing
     def _play(self) -> None:
-        if self._player is None:
-            self._player = QMediaPlayer(self)
-            self._output = QAudioOutput(self)
-            self._player.setAudioOutput(self._output)
-            self._player.durationChanged.connect(self._length)
-            self._player.mediaStatusChanged.connect(self._status)
-            self._player.errorOccurred.connect(lambda *_: self._no_sound())
-            self._folder = QTemporaryDir()
-        self._file += 1                          # a new name each time: the old one may still be open
-        path = self._folder.filePath(f"{self._file}.mp3")
+        ident, text = self._want
+        s = self._cache[text]
         try:
-            with open(path, "wb") as f:
-                f.write(self._cache[self._want[1]])
-        except OSError as exc:
-            get_logger().warning("Could not keep the tutor's sound: %s", exc)
+            self._out = self.make_output(s.rate, s.channels, self)
+        except Exception as exc:  # noqa: BLE001
+            get_logger().warning("No sound for the tutor: %s", exc)
             self._no_sound()
             return
-        self._announced = False
-        self._player.setSource(QUrl.fromLocalFile(path))
-        self._player.play()
+        self._sound, self._at, self._began = s, 0, time.monotonic()
+        if self._fresh:
+            self._recent.append(False)
+        self.started.emit(ident, s.ms() if s.complete else max(s.ms(), len(text) * MS_A_LETTER))
+        self._feed()
+        if self._out is not None:
+            self._pump.start()
 
-    def _length(self, ms: int) -> None:
-        if self._want and ms > 0 and not self._announced:
-            self._announced = True
-            if self._fresh:
-                self._recent.append(False)
-            self.started.emit(self._want[0], int(ms))
-
-    def _status(self, status) -> None:
-        if self._want is None:
+    def _feed(self) -> None:
+        s, out = self._sound, self._out
+        if s is None or out is None:
             return
-        if status == QMediaPlayer.MediaStatus.EndOfMedia and self._announced:
-            ident, self._want = self._want[0], None
-            self.done.emit(ident)
-        elif status == QMediaPlayer.MediaStatus.InvalidMedia:
-            self._no_sound()
+        n = min(len(s.data) - self._at, out.room())
+        n -= n % s.frame
+        if n > 0:
+            self._at += out.write(bytes(s.data[self._at:self._at + n]))
+        if s.complete and len(s.data) - self._at < s.frame:
+            # all handed over: wait until the speaker has played it (or clearly never will)
+            if out.idle() or (time.monotonic() - self._began) * 1000 > s.ms() + 3000:
+                ident = self._want[0] if self._want else None
+                self._want = None
+                self._silence()
+                if ident is not None:
+                    self.done.emit(ident)
+
+    def _silence(self) -> None:
+        self._pump.stop()
+        out, self._out = self._out, None
+        s, self._sound = self._sound, None
+        if out is not None:
+            out.stop()
+        if s is not None and s.broken:
+            for text, kept in list(self._cache.items()):
+                if kept is s:
+                    del self._cache[text]

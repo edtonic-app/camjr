@@ -638,47 +638,59 @@ function base64Of(bytes) {
   return btoa(out);
 }
 
-async function speak(request, env) {
+// 0.20.1: with {stream: true} the sound is passed on as it arrives (raw 16-bit sound, its rate in the content type),
+// so the app can start playing at once. Without it (CamJr 0.20.0) the whole mp3 comes back in one piece.
+async function speak(request, env, ctx) {
+  const asked = Date.now();
   const acc = await accountFromRequest(request, env);
   const body = await readJson(request);
   const text = typeof body.text === 'string' ? body.text.replace(/\s+/g, ' ').trim() : '';
   if (!text || text.length > SPEAK_MOST) throw new HttpError(400, 'bad_text', `Send 1 to ${SPEAK_MOST} characters to be spoken.`);
-  const settings = await loadSettings(env.DB);
-  if (!settings.voice_on) throw new HttpError(503, 'voice_off', 'The tutor\'s voice is not switched on.');
-  await requireActive(env.DB, acc);
+  const stream = body.stream === true;
   const t = now();
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM ledger WHERE account_id = ? AND kind = 'voice' AND at > ?")
-    .bind(acc.id, t - 60).first();
+  // asked together, not one after another: every wait here is heard as a delay
+  const [settings, , recent, blocked] = await Promise.all([
+    loadSettings(env.DB),
+    requireActive(env.DB, acc),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM ledger WHERE account_id = ? AND kind = 'voice' AND at > ?").bind(acc.id, t - 60).first(),
+    isBlocked(env.DB, acc.id),
+  ]);
+  if (!settings.voice_on) throw new HttpError(503, 'voice_off', 'The tutor\'s voice is not switched on.');
   if (recent.n >= SPEAK_A_MINUTE) throw new HttpError(429, 'slow_down', 'Too much speech in a minute. Wait a moment.');
-  if (await isBlocked(env.DB, acc.id)) throw new HttpError(403, 'blocked', 'This account is paused. Ask the person who runs CamJr.');
+  if (blocked) throw new HttpError(403, 'blocked', 'This account is paused. Ask the person who runs CamJr.');
 
   const costUsd = voiceCost(text.length, settings);
   const charge = chargeFor(costUsd, settings);
   const noCredit = () => reply({ error: 'no_credits', message: 'Not enough credit for the voice.', balance_paise: acc.balance }, 402);
   if (acc.balance < charge || acc.balance <= 0) return noCredit();
-  const held = await env.DB.prepare('UPDATE accounts SET balance = balance - ?1, last_seen = ?3 WHERE id = ?2 AND balance >= ?1')
-    .bind(charge, acc.id, t).run();
+  // one transaction: take the money, and write the ledger row only if it was taken
+  const [held, row] = await env.DB.batch([
+    env.DB.prepare('UPDATE accounts SET balance = balance - ?1, last_seen = ?3 WHERE id = ?2 AND balance >= ?1').bind(charge, acc.id, t),
+    env.DB.prepare("INSERT INTO ledger (account_id, at, kind, amount, status, model) SELECT ?, ?, 'voice', ?, 'held', ? WHERE changes() > 0")
+      .bind(acc.id, t, -charge, settings.voice_model),
+  ]);
   if (!held.meta.changes) return noCredit();
-  const row = await env.DB.prepare(
-    "INSERT INTO ledger (account_id, at, kind, amount, status, model) VALUES (?, ?, 'voice', ?, 'held', ?)")
-    .bind(acc.id, t, -charge, settings.voice_model).run();
   const ledgerId = row.meta.last_row_id;
 
-  let audio = null, why = '';
+  const serviceAsked = Date.now();
+  let audio = null, reader = null, type = '', why = '';
   try {
     const res = await fetch(`${env.OPENROUTER_API || 'https://openrouter.ai/api/v1'}/audio/speech`, {
       method: 'POST',
       headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
         'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr' },
-      body: JSON.stringify({ model: settings.voice_model, voice: settings.voice_name, input: text, response_format: 'mp3' }),
+      body: JSON.stringify({ model: settings.voice_model, voice: settings.voice_name, input: text, response_format: stream ? 'pcm' : 'mp3' }),
       signal: AbortSignal.timeout(15000),
     });
-    const type = res.headers.get('content-type') || '';
-    if (res.ok && !type.includes('json')) audio = new Uint8Array(await res.arrayBuffer());
-    else {
+    type = res.headers.get('content-type') || '';
+    if (!res.ok || type.includes('json')) {
       const data = await res.json().catch(() => null);
       why = (data && data.error && data.error.message) || `HTTP ${res.status}`;
-    }
+    } else if (stream) {
+      reader = res.body.getReader();
+      const first = await reader.read();
+      if (!first.done && first.value.length) audio = first.value;
+    } else audio = new Uint8Array(await res.arrayBuffer());
   } catch (e) {
     why = e && e.message ? e.message : 'network';
   }
@@ -690,9 +702,24 @@ async function speak(request, env) {
     ]);
     return fail(502, 'voice_unavailable', `The voice is not available right now (${why || 'no sound'}). Nothing was charged.`);
   }
-  // tokens_in holds the number of characters for a voice row
-  await env.DB.prepare("UPDATE ledger SET status = 'done', cost_usd = ?, tokens_in = ? WHERE id = ?")
-    .bind(costUsd, text.length, ledgerId).run();
+  // The note shows in the Studio's History: where the time went. tokens_in holds the number of characters.
+  const done = env.DB.prepare("UPDATE ledger SET status = 'done', cost_usd = ?, tokens_in = ?, reason = ? WHERE id = ?")
+    .bind(costUsd, text.length, `${stream ? 'first sound' : 'whole sound'} after ${Date.now() - asked} ms (speech service ${Date.now() - serviceAsked} ms)`, ledgerId)
+    .run();
+  if (stream) {
+    if (ctx) ctx.waitUntil(done); else await done;
+    const sound = new ReadableStream({
+      start(controller) { controller.enqueue(audio); },
+      async pull(controller) {
+        const next = await reader.read();
+        if (next.done) controller.close(); else controller.enqueue(next.value);
+      },
+      cancel(reason) { return reader.cancel(reason); },
+    });
+    return new Response(sound, { headers: { 'content-type': type || 'audio/pcm', 'cache-control': 'no-store',
+      'x-charge-paise': String(charge) } });
+  }
+  await done;
   const after = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
   return reply({ audio: base64Of(audio), format: 'mp3', charge_paise: charge, balance_paise: after.balance });
 }
@@ -1386,7 +1413,7 @@ async function admin(request, env, path) {
 
 // ------------------------------------------------------------------ routing
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     try {
       if (!env.TOKEN_SECRET || env.TOKEN_SECRET.length < 32) return fail(503, 'not_set_up', 'TOKEN_SECRET is not set on the server.');
@@ -1405,7 +1432,7 @@ export default {
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);
-      if (path === '/v1/speak' && request.method === 'POST') return await speak(request, env);
+      if (path === '/v1/speak' && request.method === 'POST') return await speak(request, env, ctx);
       if (path === '/v1/lesson' && request.method === 'POST') return await lessonChat(request, env);
       if (path === '/v1/topup' && request.method === 'POST') return await topupCreate(request, env);
       if (path.startsWith('/v1/topup/') && request.method === 'GET') return await topupStatus(request, env, decodeURIComponent(path.slice(10)));
