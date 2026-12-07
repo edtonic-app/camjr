@@ -18,12 +18,18 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.18.0"
+APP_VERSION = "0.19.0"
 # Updates are published as GitHub Releases of this public repository (no account or key needed).
 GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.19.0": [
+        "A new Dashboard (it replaces Today): your syllabus progress, what to do next, this week, a forecast and what needs "
+        "attention.",
+        "Your credits are on the Dashboard and in the sidebar: the balance, Add credits and your recent use.",
+        "Choose the tutor level (Lite, Standard or Premium) in the sidebar. Lessons use the same level.",
+    ],
     "0.18.0": [
         "The tutor is now inside CamJr. Pick what to learn, press Start and have the lesson as a chat in the app - no more "
         "copying a prompt into another website. Lessons are paid with your credit; the screen shows the credit left after "

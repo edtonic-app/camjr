@@ -49,3 +49,22 @@ def test_short_titles_are_short_and_prefer_ai_names():
     t = web_api.short_title(long)
     assert 0 < len(t.split()) <= 8
     assert web_api.short_title({"plain_language": "Index laws", "lo_text": long["lo_text"]}) == "Index laws"
+
+
+def test_dashboard_cards_come_from_the_records(env):
+    d = web_api.today(_ctx(env))
+    y = d["syllabus"]
+    assert y["total"] == sum(s["total"] for s in d["subjects"]) and 0 <= y["mastered"] <= y["started"] <= y["total"]
+    assert len(d["week_days"]) == 7 and d["week_days"][-1]["today"]
+    assert d["forecast"]["remaining"] == y["total"] - y["started"]
+    assert len(d["attention"]) <= 3 and all(a["lo_id"] and a["session_type"] for a in d["attention"])
+    json.dumps(d, default=str)
+
+
+def test_tutor_level_defaults_to_standard_and_is_shared(env):
+    ctx = _ctx(env)
+    assert web_api.shell(ctx)["tutor_level"] == "standard"
+    ctx.settings.set("tutor_level", "premium")
+    assert web_api.shell(ctx)["tutor_level"] == "premium"
+    ctx.settings.set("tutor_level", "nonsense")
+    assert web_api.tutor_level(ctx.settings) == "standard"
