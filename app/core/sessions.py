@@ -13,6 +13,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from app import edition
 from app.config import (CURRICULUM_EDITION, PARSER_VERSION, PROMPT_TEMPLATE_VERSION, REPORT_SCHEMA_VERSION,
                         Settings)
 from app.core import curriculum, pagemap, repository, scoring
@@ -938,7 +939,7 @@ def teacher_decisions(db: Database, lo_id: int) -> list[dict]:
 def wellbeing_warnings(db: Database, settings: Settings, now: datetime | None = None) -> list[str]:
     """Master Plan s8.1: rest day, curfew and breaks. Warnings only; the student decides."""
     wb = settings.get("wellbeing") or {}
-    if not wb.get("enabled", True):
+    if edition.is_student() or not wb.get("enabled", True):     # 0.26.0: not in the learner app
         return []
     now = now or datetime.now()
     out = []

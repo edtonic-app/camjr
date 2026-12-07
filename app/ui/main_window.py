@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
                                QPushButton,
                                QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
+from app import edition, support
 from app.config import APP_NAME, APP_VERSION
 from app.core import backup, curriculum, demo, repository, scoring, sessions
 from app.db.connection import Database, now_iso
@@ -24,6 +25,9 @@ from app.ui.pages_review import (CurriculumPage, ErrorLogPage, EvidenceReviewPag
                                  VerificationPage)
 from app.ui.pages_settings import SettingsPage
 from app.ui.widgets import AppContext, NavButton, show_error
+
+CONTENT_EVERY = 3 * 60 * 60 * 1000     # look for new content
+CONTENT_RETRY = 2 * 60 * 1000          # offline, or a lesson was open: try again soon
 
 # Sidebar groups: (group key, sidebar label, [(page key, tab label), ...]). One page = no tabs.
 GROUPS = [
@@ -284,7 +288,7 @@ class MainWindow(QMainWindow):
         self.content_btn.clicked.connect(lambda: self._open_content())
         self.statusBar().addPermanentWidget(self.content_btn)
         self.content_timer = QTimer(self)
-        self.content_timer.setInterval(3 * 60 * 60 * 1000)
+        self.content_timer.setInterval(CONTENT_EVERY)
         self.content_timer.timeout.connect(self.maybe_check_content)
         self.content_timer.start()
         self.pending_content = None
@@ -400,6 +404,8 @@ class MainWindow(QMainWindow):
     def show_page(self, key: str, args=None):
         if self.learning_hidden() and PAGE_GROUP.get(key) in LEARNER_GROUPS:
             key, args = "overview", None             # v0.16.1: CamJr Studio has no learning screens
+        if PAGE_GROUP.get(key) == "review" and not support.shown():
+            key, args = "home", None                 # 0.26.0: Review is for support only
         if PAGE_GROUP.get(key) == "library" and self.library_hidden():
             # v0.11.1: the curriculum comes with the content pack on a Student computer
             self._open_settings_card()
@@ -496,7 +502,7 @@ class MainWindow(QMainWindow):
         no_library = self.library_hidden()
         self.navs["library"].setVisible(not no_library)
         for gkey in LEARNER_GROUPS:                  # v0.16.1: none in CamJr Studio
-            self.navs[gkey].setVisible(not self.learning_hidden())
+            self.navs[gkey].setVisible(not self.learning_hidden() and (gkey != "review" or support.shown()))
         if no_library and self.current in PAGE_GROUP and PAGE_GROUP[self.current] == "library":
             self.show_page("home")
 
@@ -709,6 +715,7 @@ class MainWindow(QMainWindow):
         if error:
             content.note_remote(self.ctx.settings, last_check=now_iso(), last_error=error)
             get_logger().info("Content check through the connection: %s", error)
+            self.content_timer.start(CONTENT_RETRY)          # e.g. no internet yet
             return
         content.note_remote(self.ctx.settings, last_check=now_iso(), last_error=None,
                             newest=packs[-1].version if packs else None)
@@ -719,7 +726,9 @@ class MainWindow(QMainWindow):
         self._update_chrome()
         session = self.pages.get("session")
         busy = bool(session is not None and session.has_open_session())
-        if rp and content.config(self.ctx.settings).get("auto_install", True) and not busy and not self.ctx.db.demo:
+        auto = edition.is_student() or content.config(self.ctx.settings).get("auto_install", True)
+        self.content_timer.start(CONTENT_RETRY if rp and auto and busy else CONTENT_EVERY)
+        if rp and auto and not busy and not self.ctx.db.demo:
             QTimer.singleShot(0, lambda: self._open_content(auto=True))
 
     def _open_content(self, auto: bool = False):

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPlainTextEdit, QProgressBar, QSizePolicy, QSpinBox, QStackedWidget, QTabWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from app import support
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
 from app.core import chapters, curriculum, demo, pathway, planner, repository, scoring, sessions
 from app.core.prompts import ENGLISH_SPEC_DEFAULT, SESSION_TYPES, default_plan
@@ -262,6 +263,8 @@ class HomePage(Page):
         return f
 
     def _review_panel(self):
+        if not support.shown():
+            return None
         db = self.ctx.db
         counts = {"evidence": len(sessions.pending_evidence(db)), "issues": len(sessions.report_issues(db))}
         from app.core import content

@@ -232,7 +232,7 @@ class GoogleCard:
             info(self.page, "Connection file ready",
                  f"Saved: {path}\n\nChecked: a computer with this file can download content v{newest} with no "
                  "Google account and no Drive app.\n\nCopy the file to the Student computer (USB stick, email...) "
-                 "and open CamJr > Settings > Shared content > Load connection file. Keep it private: "
+                 "and open CamJr > Settings (support view) > Shared content > Load connection file. Keep it private: "
                  "whoever has it can read the content.")
         except Exception as exc:  # noqa: BLE001
             warn(self.page, "Connection file saved, but the check failed",

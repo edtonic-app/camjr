@@ -341,6 +341,8 @@ async function hello(request, env) {
   return reply({ state: 'needs_sign_in', legacy_balance_paise: legacy ? legacy.balance : 0, notice_version: NOTICE_VERSION });
 }
 
+const HISTORY_LINES = 500;       // lines of credit history the app can filter by date (0.26.0)
+
 async function me(request, env) {
   const acc = await accountFromRequest(request, env);
   const settings = await loadSettings(env.DB);
@@ -351,7 +353,7 @@ async function me(request, env) {
     + "CASE WHEN reason LIKE 'lesson:%' AND kind = 'chat' THEN substr(reason, 8) END AS lesson "
     + "FROM ledger WHERE account_id = ? AND status != 'released' "
     + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) WHEN kind = 'chat' AND reason LIKE 'lesson:%' THEN reason "
-    + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT 20")
+    + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT " + HISTORY_LINES)
     .bind(acc.id).all();
   const st = await studentState(env.DB, acc.id);
   return reply({ account: acc.id, balance_paise: acc.balance, levels: publicLevels(settings), recent: recent.results,

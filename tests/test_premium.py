@@ -423,7 +423,7 @@ def test_studio_settings_card_connects_and_adds_credit(server, tmp_path, monkeyp
         db.close()
 
 
-def test_learner_settings_card_connects_and_shows_the_levels(server, tmp_path, monkeypatch):
+def test_learner_settings_consent_card(server, tmp_path, monkeypatch):
     """CamJr (Mary): Settings > Premium tutor connects the computer and shows the balance and levels."""
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -461,22 +461,12 @@ def test_learner_settings_card_connects_and_shows_the_levels(server, tmp_path, m
         assert page.premium_card is None                    # no admin card on a learner's app
         cardw = page.learner_premium_card
         assert cardw is not None and not cardw.frame.isHidden()
-        assert "not linked" in cardw.state.text()
-        assert cardw.check() is None and "Account..." in cardw.state.text()        # nothing to read until a parent links it
+        assert "No consent yet" in cardw.state.text()
         _family(server, tmp_path, "mary-card", child="Mary", state_file=paths.root / "premium.json")
         page.refresh()
-        assert "Linked to <b>Mary</b>" in cardw.state.text()
-        a = cardw.check()
-        assert a is not None and a.balance_paise == 11000 and a.student == "Mary"
-        assert "₹110.00" in cardw.state.text() and "Premium tutor is on" in cardw.state.text()
-        text = cardw.levels.text()
-        assert "<b>Lite</b>: Mathematics, Science" in text
-        assert "<b>Premium</b>: Mathematics, English, Science" in text
-        page.refresh()
-        assert "Mary" in cardw.state.text()
+        assert cardw.state.text() == "Consent given for <b>Mary</b>."          # no balance, levels or top-up here
         if os.environ.get("CAMJR_SHOTS"):
-            cardw.check()
-            cardw.frame.grab().save(os.path.join(os.environ["CAMJR_SHOTS"], "premium_learner_card.png"))
+            cardw.frame.grab().save(os.path.join(os.environ["CAMJR_SHOTS"], "consent_card.png"))
     finally:
         win.shutdown()
         faulthandler.cancel_dump_traceback_later()

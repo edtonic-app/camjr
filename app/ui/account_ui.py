@@ -69,6 +69,7 @@ class AccountDialog(QDialog):
         self.pending = None
         self.ticks = 0
         self.child: dict | None = None          # the child being set up (consent page)
+        self.show_waiting = False
         self.pay: dict | None = None
         self.quit_requested = False
         self.setWindowTitle("Welcome to CamJr" if gate else "Account")
@@ -226,17 +227,32 @@ class AccountDialog(QDialog):
             pass
         self.render_kids()
 
+    def _show_all_kids(self) -> None:
+        self.show_waiting = True
+        self.render_kids()
+
     def render_kids(self) -> None:
         while self.kids_lay.count():
             item = self.kids_lay.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+            elif item.layout():
+                while item.layout().count():
+                    w = item.layout().takeAt(0).widget()
+                    if w:
+                        w.deleteLater()
         kids = self.me.get("students") or []
         self.kids_head.setText(f"Signed in as <b>{self.email}</b>." + (
             "" if kids else " Add your child to get started."))
         linked = self.client.saved_account() if self.client.is_linked() else None
+        # 0.26.0: from Settings only the accounts with consent are listed; the rest are one click away
+        waiting = [] if self.gate else [k for k in kids if (k.get("consent") or "none") != "active"]
         for k in kids:
-            self.kids_lay.addWidget(self._kid_card(k, linked))
+            if k not in waiting or self.show_waiting:
+                self.kids_lay.addWidget(self._kid_card(k, linked))
+        if waiting and not self.show_waiting:
+            n = len(waiting)
+            self.kids_lay.addLayout(hrow(button(f"Show {n} without consent", None, self._show_all_kids), None))
         self.kids_lay.addStretch(1)
         note = ""
         if self.legacy_paise > 0 and not linked:
@@ -254,7 +270,7 @@ class AccountDialog(QDialog):
         title = f"<b>{k['first_name']}</b> · born {k['birth_year']}" + (" · own guardian" if k.get("adult") else "")
         lay.addWidget(label(title))
         consent = k.get("consent") or "none"
-        lay.addWidget(label(f"{_CONSENT_TEXT.get(consent, consent)} · credit {rupees(k.get('balance_paise'))}", "Small"))
+        lay.addWidget(label(_CONSENT_TEXT.get(consent, consent), "Small"))
         if consent != "active":
             lay.addLayout(hrow(None, button(f"Agree and pay {rupees(self.me.get('consent_paise'))}...", "Primary",
                                             lambda _=False, kid=k: self.show_consent(kid))))

@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
+from app import edition
 from app.config import APP_VERSION, GITHUB_REPO
 
 # not every release carries both apps (a learner-only release has no Studio installer), so look through recent ones
@@ -93,7 +94,7 @@ def _get(url: str, timeout: float = 20) -> bytes:
 
 def check_due(settings) -> bool:
     u = settings.get("updates") or {}
-    if not u.get("auto_check", True):
+    if not u.get("auto_check", True) and not edition.is_student():     # 0.26.0: no switch in CamJr
         return False
     last = u.get("last_check")
     if not last:

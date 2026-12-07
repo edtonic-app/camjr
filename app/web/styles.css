@@ -209,3 +209,8 @@ details p { color: var(--muted); margin: 8px 0 0; user-select: text; }
 
 /* learners read topic names; the syllabus codes are for the Studio */
 body[data-learner="1"] .badge { display: none; }
+/* v0.26.0: Credits date range */
+.range { align-items: center; gap: 8px; }
+.range .ghost.on { background: var(--surf2); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line2); }
+.range input[type=date] { font: inherit; color: var(--text); background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; margin-left: 4px; color-scheme: dark; }
+body.t-light .range input[type=date] { color-scheme: light; }
