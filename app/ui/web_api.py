@@ -6,7 +6,7 @@ objective wording travels along for tooltips and the "Official wording" disclosu
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from app.config import APP_VERSION, SUBJECTS
 from app.core import chapters, curriculum, pathway, planner, repository, sessions
@@ -112,7 +112,78 @@ def shell(ctx, pending_update=None, pending_content=None) -> dict:
             "role": content.role(ctx.settings), "role_fixed": bool(__import__("app.edition", fromlist=["x"]).fixed_role()),
             "app_name": __import__("app.config", fromlist=["x"]).APP_NAME, "content_version": c.get("installed_version") or 0,
             "review": review, "update": pending_update, "content": pending_content,
+            "tutor_level": tutor_level(ctx.settings),
             "backup": (ctx.settings.get("backup") or {}).get("last_success")}
+
+
+def tutor_level(settings) -> str:
+    """The level chosen in the sidebar (Lite / Standard / Premium); lessons start with it."""
+    v = settings.get("tutor_level")
+    return v if v in ("lite", "standard", "premium") else "standard"
+
+
+# ------------------------------------------------------------------ dashboard cards (Mary's redesign)
+def _local_day(stamp: str | None) -> date | None:
+    try:
+        d = datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (d.astimezone() if d.tzinfo else d).date()
+
+
+def _dashboard(db) -> dict:
+    """Syllabus totals, the last seven days, the pace forecast and what needs attention - all from the records."""
+    total = started = mastered = 0
+    attention = []
+    for code, name, _ in SUBJECTS:
+        for o in curriculum.objectives(db, code):
+            b = chapters.bucket(o)
+            total += 1
+            started += b != "not_started"
+            mastered += b == "mastered"
+            due = o.get("retention_status") == "due"
+            if b == "review" or due:
+                attention.append((0 if b == "review" else 1, {
+                    **_lo_brief(o, code), "subject_code": code, "subject_name": name,
+                    "why": "Needs another look" if b == "review" else "Revision due",
+                    "session_type": chapters.suggested_type(o)}))
+    rows = db.student.execute("SELECT so.lo_id, COALESCE(s.started_at, s.created_at), s.total_time_seconds, s.session_id "
+                              "FROM learning_sessions s LEFT JOIN session_objectives so ON so.session_id=s.session_id "
+                              "WHERE s.status IN ('completed','partial')").fetchall()
+    today_ = date.today()
+    first_seen: dict = {}
+    seconds: dict = {}
+    for lo_id, stamp, secs, sid in rows:
+        day = _local_day(stamp)
+        if day is None:
+            continue
+        seconds[sid] = (day, secs or 0)
+        if lo_id is not None and (lo_id not in first_seen or day < first_seen[lo_id]):
+            first_seen[lo_id] = day
+    days = [today_ - timedelta(days=n) for n in range(6, -1, -1)]
+    week_days = [{"label": f"{d:%a}"[0], "today": d == today_,
+                  "minutes": round(sum(s for day, s in seconds.values() if day == d) / 60)} for d in days]
+    streak, d = 0, today_
+    active = {day for day, _ in seconds.values()}
+    if d not in active:
+        d -= timedelta(days=1)
+    while d in active:
+        streak += 1
+        d -= timedelta(days=1)
+    # forecast: new objectives begun in the last four weeks
+    pace = sum(1 for d_ in first_seen.values() if d_ > today_ - timedelta(days=28)) / 4
+    remaining = total - started
+    finish = None
+    if pace and remaining:
+        end = today_ + timedelta(days=round(remaining / pace * 7))
+        finish = f"{end.day} {end:%b %Y}"
+    attention.sort(key=lambda a: a[0])
+    return {"syllabus": {"total": total, "started": started, "mastered": mastered,
+                         "pct": round(100 * started / total) if total else 0,
+                         "mastered_pct": round(100 * mastered / total) if total else 0},
+            "week_days": week_days, "streak": streak,
+            "forecast": {"date": finish, "remaining": remaining, "per_week": round(pace, 1)},
+            "attention": [a for _, a in attention[:3]]}
 
 
 # ------------------------------------------------------------------ today
@@ -146,6 +217,7 @@ def today(ctx) -> dict:
     if not data["curriculum"]:
         return data
     data["subjects"] = _subject_rings(db)
+    data.update(_dashboard(db))
     for s in sessions.unfinished_sessions(db):
         data["unfinished"].append({"session_id": s["session_id"], "subject": SUBJECT_KEYS.get(s.get("subject_code"), "sci"),
                                    "subject_name": s["subject_name"], "codes": s["lo_codes"] or "",

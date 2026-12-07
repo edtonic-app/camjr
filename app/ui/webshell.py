@@ -46,10 +46,14 @@ class Notice(Exception):
 class Bridge(QObject):
     """One entry point: call(method, json_args) -> json {ok, data | error}. Events go the other way."""
     event = Signal(str, str)
+    _wallet_done = Signal(object)          # from the background thread back to the window's thread
 
     def __init__(self, window):
         super().__init__()
         self.window = window
+        self._wallet = None                 # last answer from the credits server
+        self._wallet_busy = False
+        self._wallet_done.connect(self._wallet_arrived)
 
     @Slot(str, str, result=str)
     def call(self, method: str, args: str) -> str:
@@ -100,6 +104,71 @@ class Bridge(QObject):
     def api_objective(self, lo_id):
         from app.ui import web_api
         return web_api.objective(self.ctx, int(lo_id))
+
+    # ------------------------------------------------- credits (sidebar and dashboard)
+    def api_wallet(self):
+        """Answers at once with what is known; the server is asked in the background and a "wallet" event follows."""
+        from app.core import content
+        from app.premium.client import client_for
+        if content.role(self.ctx.settings) == "studio":
+            return {"state": "off"}
+        client = client_for(self.ctx)
+        if not client.is_linked():
+            return {"state": "off"}
+        if not self._wallet_busy:
+            import threading
+            self._wallet_busy = True
+            threading.Thread(target=self._fetch_wallet, args=(client,), daemon=True).start()
+        return self._wallet or {"state": "loading"}
+
+    def _fetch_wallet(self, client):
+        """Background thread: network only, no database."""
+        from app.premium.client import PremiumError
+        try:
+            a = client.account()
+            out = {"state": "ok", "balance_paise": a.balance_paise, "blocked": a.blocked,
+                   "topup": bool(a.topup.enabled and not a.blocked),
+                   "recent": [{"at": r.get("at"), "kind": r.get("kind"), "amount": r.get("amount"),
+                               "level": r.get("level")} for r in a.recent]}
+        except PremiumError as exc:
+            out = {"state": "error", "message": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            log_error("Credits could not be read", exc)
+            out = {"state": "error", "message": "Credits could not be read just now."}
+        try:
+            self._wallet_done.emit(out)
+        except RuntimeError:        # the window has closed
+            pass
+
+    def _wallet_arrived(self, out):
+        self._wallet_busy = False
+        self._wallet = out
+        self.send("wallet", out)
+
+    def api_topup(self):
+        from app.premium.client import PremiumError, client_for
+        from app.ui.premium_learner_ui import TopupDialog
+        from app.ui.widgets import run_responsive
+        client = client_for(self.ctx)
+        try:
+            account = run_responsive(client.account, busy_text="Checking credits...", parent=self.window)
+        except PremiumError as exc:
+            raise Notice(str(exc)) from None
+        if not account.topup.enabled or account.blocked:
+            raise Notice("Topping up isn't available for this account right now.")
+        TopupDialog(self.window, client, account).exec()
+        self.api_wallet()
+        return True
+
+    def api_set_level(self, level):
+        if level not in ("lite", "standard", "premium"):
+            return False
+        self.ctx.settings.set("tutor_level", level)
+        lesson = getattr(self.window.pages["session"], "lesson", None)
+        if lesson is not None:
+            lesson.use_level(level)
+        self.send("shell", self.api_shell())
+        return True
 
     def api_ready(self):
         self.window.web_ready = True

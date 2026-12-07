@@ -2,7 +2,7 @@
 "use strict";
 
 const S = {
-  shell: null, active: "today", screen: "today", today: null,
+  shell: null, active: "today", screen: "today", today: null, wallet: { state: "off" }, ledgerAll: false,
   learn: { subject: null, strand: null, topic: null, lo: null, type: null, data: null, obj: null },
 };
 let bridge = null;
@@ -33,7 +33,7 @@ function ring(pct, key, size = 104, inner = null, txt = null, label = "") {
   const col = key.startsWith("var") ? key : `var(--${key})`;
   let s = `<svg width="${size}" height="${size}" viewBox="0 0 120 120" role="img" aria-label="${esc(label)}">` +
     `<circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--track)" stroke-width="10"/>` +
-    `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * pct / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)" style="transition: stroke-dasharray .6s"/>`;
+    `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="${pct ? "round" : "butt"}" stroke-dasharray="${(c * pct / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)" style="transition: stroke-dasharray .6s"/>`;
   if (inner !== null) s += `<circle cx="60" cy="60" r="${r2}" fill="none" stroke="var(--track)" stroke-width="5"/>` +
     `<circle cx="60" cy="60" r="${r2}" fill="none" stroke="${col}" stroke-opacity="0.5" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(c2 * inner / 100).toFixed(1)} ${c2.toFixed(1)}" transform="rotate(-90 60 60)"/>`;
   s += `<text x="60" y="68" text-anchor="middle" fill="var(--text)" font-family="Inter" font-size="24" font-weight="700">${esc(txt ?? pct + "%")}</text></svg>`;
@@ -69,7 +69,10 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".menu") && !e
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
 
 // ------------------------------------------------------------------ sidebar
-const NAV = [["today", "home", "Today"], ["learn", "learn", "Learn"], ["progress", "progress", "Progress"],
+const TIERS = [["lite", "Lite", "Essential support"], ["standard", "Standard", "Balanced guidance"], ["premium", "Premium", "Deep, adaptive"]];
+const tierName = (id) => (TIERS.find((t) => t[0] === id) || [id, id || "–"])[1];
+const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const NAV = [["today", "home", "Dashboard"], ["learn", "learn", "Learn"], ["progress", "progress", "Progress"],
   ["review", "review", "Review"], ["library", "library", "Library"]];
 function renderSide() {
   const sh = S.shell || {};
@@ -91,9 +94,30 @@ function renderSide() {
   $("#side").innerHTML = `<div class="brand"><div class="mark">C</div>${esc(sh.app_name || "CamJr")}</div>` +
     shownNav.map(([k, icon, text]) => `<button class="nav ${S.active === k ? "on" : ""}" data-nav="${k}" ${S.active === k ? 'aria-current="page"' : ""}>` +
       `${ic(icon, 18)}${text}${k === countOn && sh.review ? `<span class="count">${sh.review}</span>` : ""}</button>`).join("") +
-    `<div class="side-gap"></div>${extra.join("")}${modeBtn}` +
+    `<div class="side-gap"></div>${extra.join("")}${modeBtn}${studioApp ? "" : sideMoney()}` +
     `<div class="side-row"><button class="nav grow ${S.active === "settings" ? "on" : ""}" data-nav="settings">${ic("gear", 18)}Settings</button>` +
     `<button class="icon-btn" data-act="theme" aria-label="Switch light or dark" title="Switch light or dark">${ic(document.body.classList.contains("t-light") ? "moon" : "sun", 18)}</button></div>`;
+}
+// the tutor level and credits at the foot of the sidebar
+function sideMoney() {
+  const sh = S.shell || {}, w = S.wallet || {};
+  if (sh.role === "studio") return "";
+  const tiers = TIERS.map(([id, name, blurb]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
+    `<b>${name}</b><span>${blurb}</span></button>`).join("");
+  const bal = w.state === "ok" ? credits(w.balance_paise) : w.state === "loading" ? "…" : "–";
+  return `<div class="tierbox" role="radiogroup" aria-label="Tutor level"><span class="faint small">Tutor level</span>${tiers}</div>` +
+    (w.state === "off" ? "" : `<button class="side-bal ${isLow(w) ? "low" : ""}" data-act="topup" title="Add credits"><span>Credits</span><b>${bal}</b></button>`);
+}
+const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
+async function loadWallet() {
+  const w = await api("wallet");
+  if (w) showWallet(w);
+}
+function showWallet(w) {
+  S.wallet = w; renderSide();
+  if (S.screen === "today" && S.active === "today" && S.today && S.today.curriculum) {
+    const top = $("#view").scrollTop; $("#view").innerHTML = renderToday(S.today, ""); $("#view").scrollTop = top;
+  }
 }
 function modeMenu(anchor) {
   const sh = S.shell || {};
@@ -133,8 +157,78 @@ async function loadToday() {
   if (!d) return;
   S.today = d;
   $("#view").innerHTML = renderToday(d);
+  loadWallet();
 }
-function renderToday(d) {
+function walletCard() {
+  const w = S.wallet || {};
+  if (w.state === "off") return "";
+  let body;
+  if (w.state === "loading") body = `<span class="faint">Checking your credits…</span>`;
+  else if (w.state === "error") body = `<span class="muted">${esc(w.message)}</span><div><button class="ghost" data-act="wallet">${ic("revise", 15)}Try again</button></div>`;
+  else {
+    const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+    const used = (w.recent || []).filter((r) => r.amount < 0 && r.kind === "chat" && r.at * 1000 >= month.getTime()).reduce((a, r) => a - r.amount, 0);
+    const partial = (w.recent || []).length >= 20 && w.recent[w.recent.length - 1].at * 1000 >= month.getTime();
+    body = `<div class="row wrap" style="justify-content: space-between; align-items: flex-end; gap: 16px">
+        <div><div class="balance">${credits(w.balance_paise)}</div><span class="faint small">credits available · ₹1 = 1 credit</span></div>
+        <div style="text-align: right"><span class="faint small">Used this month</span><br><b>${partial ? "at least " : ""}${credits(used)}</b></div></div>
+      <div class="row wrap" style="justify-content: space-between">
+        <span class="small ${isLow(w) ? "warn-text" : "faint"}">${w.blocked ? "This account is paused." : isLow(w) ? "Low balance" : "Warns below 50 credits"}</span>
+        ${w.topup ? `<button class="btn" data-act="topup">Add credits</button>` : ""}</div>`;
+  }
+  return `<article class="panel card"><h3 class="card-h serif">Credit wallet</h3>${body}</article>`;
+}
+const LEDGER_NAME = { chat: "Tutor message", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
+function usageCards() {
+  const w = S.wallet || {};
+  if (w.state !== "ok") return "";
+  const all = w.recent || [], rows = S.ledgerAll ? all : all.slice(0, 6);
+  const when = (at) => new Date(at * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const body = rows.map((r) => `<tr><td><b>${esc(LEDGER_NAME[r.kind] || r.kind)}</b></td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(r.level)) : "–"}</td>` +
+    `<td class="num ${r.amount < 0 ? "debit" : "credit"}">${r.amount < 0 ? "−" : "+"}${credits(r.amount)}</td></tr>`).join("") ||
+    `<tr><td colspan="4" class="faint">No activity yet.</td></tr>`;
+  const use = TIERS.map(([id, name]) => [id, name, all.filter((r) => r.kind === "chat" && r.level === id).reduce((a, r) => a - r.amount, 0)]);
+  const tot = use.reduce((a, u) => a + u[2], 0);
+  return `<div class="grid2 mid">
+    <article class="panel card"><h3 class="card-h serif">Credit usage</h3>
+      <table class="ledger"><thead><tr><th>Activity</th><th>When</th><th>Level</th><th class="num">Credits</th></tr></thead><tbody>${body}</tbody></table>
+      ${all.length > 6 ? `<div><button class="ghost" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button></div>` : ""}</article>
+    <article class="panel card"><h3 class="card-h serif">Usage by level</h3>
+      <div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width: ${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>
+      ${use.map(([id, name, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${name}</span><b>${credits(v)}</b></div>`).join("")}
+      <span class="faint small">From your last ${all.length} entries</span></article></div>`;
+}
+function syllabusCard(d) {
+  const y = d.syllabus;
+  const rows = d.subjects.map((s) => `<button class="subj-row k-${s.key}" data-subject="${s.code}" title="${esc(s.name)}: ${s.started} of ${s.total} started, ${s.mastered} mastered">` +
+    `<span>${esc(s.name)}</span><span class="dualbar"><span class="cov" style="width: ${s.pct}%"></span><span style="width: ${s.mastered_pct}%"></span></span>` +
+    `<span class="small vals">${s.pct}% · <b>${s.mastered_pct}%</b></span></button>`).join("");
+  return `<article class="panel card" aria-label="Syllabus"><div class="row" style="justify-content: space-between"><h3 class="card-h serif">Syllabus</h3>
+      <button class="ghost" data-nav="progress">Progress</button></div>
+    <div class="row wrap" style="gap: 20px">
+      <div class="ringbox">${ring(y.pct, "math", 112, null, null, `${y.pct}% of objectives started`)}<span class="faint small">Started</span></div>
+      <div class="ringbox">${ring(y.mastered_pct, "good", 112, null, null, `${y.mastered_pct}% mastered`)}<span class="faint small">Mastered</span></div>
+      <div class="subj-rows">${rows}</div></div>
+    <span class="faint small">${y.started} of ${y.total} objectives started · ${y.mastered} mastered</span></article>`;
+}
+function weekCard(d) {
+  const mins = d.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...d.week_days.map((w) => w.minutes));
+  return `<article class="panel card"><div class="row" style="justify-content: space-between"><h3 class="card-h serif">This week</h3><b>${Math.floor(mins / 60)} h ${mins % 60} m</b></div>
+    <div class="weekchart">${d.week_days.map((w) => `<div class="${w.today ? "today" : ""}" title="${w.minutes} min" style="height: ${(100 * w.minutes / mx).toFixed(0)}%"></div>`).join("")}</div>
+    <div class="days">${d.week_days.map((w) => `<span>${w.label}</span>`).join("")}</div>
+    <span class="muted small">${d.streak ? d.streak + "-day streak" : "Start a streak today"}</span></article>`;
+}
+function forecastCard(d) {
+  const f = d.forecast;
+  const attention = d.attention.map((a) => `<div class="att"><span class="grow"><b title="${esc(a.text)}">${esc(a.title)}</b><span class="faint small">${esc(a.subject_name)} · ${a.why}</span></span>` +
+    `<button class="ghost" data-start='${esc(JSON.stringify({ subject: a.subject_code, lo_id: a.lo_id, session_type: a.session_type }))}'>Practise</button></div>`).join("") ||
+    `<span class="faint small">Nothing needs attention.</span>`;
+  return `<article class="panel card"><h3 class="card-h serif">Forecast</h3>
+    <div class="forecast serif">${f.date || "–"}</div>
+    <span class="muted small">${f.date ? `Every objective started by then, at ${f.per_week} new a week (last 4 weeks)` : f.remaining ? "Finish a few lessons to see a forecast." : "Every objective has been started."}</span>
+    <h3 class="card-h serif" style="margin-top: 8px">Needs attention</h3>${attention}</article>`;
+}
+function renderToday(d, anim = "enter") {
   if (!d.curriculum) {
     return `<div class="page enter"><div><span class="faint small">${esc(d.date)}</span><h1 class="h1 serif">${esc(d.greeting)}.</h1></div>` +
       `<div class="panel empty">${ic("learn", 34, 1.6)}<b style="font-size: 17px">${(S.shell || {}).role === "student" ? "Get the content to begin" : "Load the curriculum to begin"}</b>` +
@@ -146,11 +240,6 @@ function renderToday(d) {
   const unfinished = d.unfinished.map((u) => `<div class="banner enter">${ic("pause", 18)}<span class="grow"><b>${esc(u.subject_name)}</b> session paused</span>` +
     `<button class="btn" style="padding: 9px 16px" data-act="resume" data-id="${u.session_id}">${ic("play", 14)}Resume</button>` +
     `<button class="ghost sq" data-menu="unfinished" data-id="${u.session_id}" aria-label="More">${ic("chev", 16, 2, 'style="transform: rotate(90deg)"')}</button></div>`).join("");
-  const rings = d.subjects.map((s) => `<button class="ring-cell" data-subject="${s.code}" title="${s.started} of ${s.total} objectives started">` +
-    `${ring(s.pct, s.key, 104, s.mastered_pct, null, `${s.name}: ${s.pct}% started, ${s.mastered} mastered`)}` +
-    `<div style="display: flex; flex-direction: column; gap: 8px; text-align: left"><span style="font-size: 17px; font-weight: 600">${esc(s.name)}</span>` +
-    `<span class="row" style="gap: 6px">${chip("star", s.mastered, "flat k-" + s.key, s.mastered + " mastered").replace('class="chip', 'style="color: var(--k)" class="chip')}` +
-    `${s.due ? chip("revise", s.due, "flat", s.due + " revision due").replace('class="chip', 'style="color: var(--hlInk)" class="chip') : ""}</span></div></button>`).join("");
   const nextCard = first ? `<article class="panel hero">
       <div class="row wrap">${badge(first)}${chip(first.kind_icon, first.kind)}${chip("clock", first.minutes + " min")}${first.questions ? chip("doc", first.questions, "", first.questions + " questions from your books") : ""}</div>
       <h2 class="h2 serif" title="${esc(first.text)}">${esc(first.title)}</h2>
@@ -161,34 +250,28 @@ function renderToday(d) {
   const rows = todo.slice(1).map((p) => `<div class="li">${tile(p)}<span class="grow" style="font-weight: 600" title="${esc(p.text)}">${esc(p.title)}</span>${chip(p.kind_icon, p.kind, "flat")}` +
     `<button class="ghost sq" aria-label="Start" data-start='${esc(JSON.stringify({ subject: p.subject_code, lo_id: p.lo_id, session_type: p.session_type }))}'>${ic("play", 14)}</button></div>`)
     .concat(done.map((p) => `<div class="li">${tile(p)}<span class="grow done-title" title="${esc(p.text)}">${esc(p.title)}</span>${ic("check", 20, 2.4, 'style="color: var(--good)" role="img" aria-label="Done"')}</div>`)).join("");
-  const week = d.week.map((w) => {
-    let dots = w.items.map((i) => `<span class="wdot k-${i.subject} ${i.done ? "" : "plan"}"></span>`).join("");
-    if (w.past && !w.items.length) dots = w.done_count ? `<span class="small">${w.done_count}</span>` : "";
-    if (!dots) dots = `<span style="width: 8px; height: 2px; background: var(--line2); margin-top: 3px"></span>`;
-    return `<div class="day ${w.today ? "today" : ""}" title="${w.rest ? "Rest day" : ""}"><span>${w.day}</span><span class="row" style="gap: 3px; min-height: 8px">${dots}</span></div>`;
-  }).join("");
-  const mins = d.week_minutes || 0;
-  const side = (d.week.length ? `<div class="panel" style="border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
-      <div class="row" style="justify-content: space-between"><b style="font-weight: 600">Week</b><span class="row faint small" style="gap: 6px" title="Time studied this week">${ic("clock", 14)}${Math.floor(mins / 60)} h ${mins % 60} m</span></div>
-      <div class="week">${week}</div></div>` : "") +
+  const side =
     ((S.shell || {}).review ? `<button class="panel" data-nav="review" style="all: unset; cursor: pointer; box-sizing: border-box; background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; gap: 14px; align-items: center">
       <span class="tile" style="background: var(--hlSoft); color: var(--hlInk); width: 40px; height: 40px">${ic("review", 20)}</span>
       <span class="grow row" style="align-items: baseline; gap: 8px"><span style="font-size: 26px; font-weight: 700">${S.shell.review}</span><span class="muted">to check</span></span>${ic("chev", 16, 2, 'class="faint"')}</button>` : "") +
     (d.missing_reports ? `<button class="panel" data-legacy="history" style="all: unset; cursor: pointer; box-sizing: border-box; background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: flex; gap: 12px; align-items: center">
       ${ic("paste", 18)}<span class="grow"><b>${d.missing_reports}</b> <span class="muted">reports missing</span></span>${ic("chev", 16, 2)}</button>` : "");
-  return `<div class="page enter">
+  const low = isLow(S.wallet || {}) ? `<div class="banner">${ic("flag", 18)}<span class="grow"><b>Low balance:</b> ${credits(S.wallet.balance_paise)} credits left.</span>${S.wallet.topup ? `<button class="btn" data-act="topup">Add credits</button>` : ""}</div>` : "";
+  const wallet = walletCard();
+  return `<div class="page dash ${anim}">
     <header class="row wrap" style="justify-content: space-between; gap: 24px">
       <div style="display: flex; flex-direction: column; gap: 4px"><span class="faint small">${esc(d.date)}</span>
       <h1 class="h1 serif">${esc(d.greeting)}${d.name ? ", " + esc(d.name) : ""}.</h1></div>
       <div class="row" style="gap: 18px"><span class="row" style="gap: 5px" title="${done.length} of ${d.plan.length} planned sessions done today">${bars}<span class="small muted" style="margin-left: 6px; font-variant-numeric: tabular-nums">${done.length}/${d.plan.length}</span></span>
       ${first ? `<button class="btn" data-start='${esc(JSON.stringify({ subject: first.subject_code, lo_id: first.lo_id, session_type: first.session_type }))}'>${ic("play", 15)}Start</button>` : ""}</div>
     </header>
-    ${unfinished}
-    <section class="panel rings" aria-label="Subjects">${rings}</section>
-    <div class="cols">
-      <section style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px" aria-label="Up next">${nextCard}${rows ? `<div class="panel list">${rows}</div>` : ""}</section>
-      <aside style="flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px">${side}</aside>
-    </div></div>`;
+    ${unfinished}${low}
+    <div class="grid2 ${wallet ? "top" : "one"}">${syllabusCard(d)}${wallet}</div>
+    <div class="grid3">
+      <section class="stack" aria-label="Continue">${nextCard}${rows ? `<div class="panel list">${rows}</div>` : ""}${side}</section>
+      ${weekCard(d)}${forecastCard(d)}
+    </div>
+    ${usageCards()}</div>`;
 }
 
 // ------------------------------------------------------------------ learn
@@ -291,6 +374,7 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
+  if (ds.level) { await api("set_level", { level: ds.level }); return; }
   if (ds.legacy) { api("open_legacy", { page: ds.legacy }); return; }
   if (ds.menu === "mode") { modeMenu(t); return; }
   if (ds.menu === "unfinished") {
@@ -304,7 +388,7 @@ document.addEventListener("click", async (e) => {
     t.disabled = true; await api("start", a); t.disabled = false;
     return;
   }
-  if (ds.subject && t.classList.contains("ring-cell")) { go("learn", { subject: ds.subject }); return; }
+  if (ds.subject && t.classList.contains("subj-row")) { go("learn", { subject: ds.subject }); return; }
   if (ds.learnSubject) { go("learn", { subject: ds.learnSubject }); return; }
   if (ds.strand) {
     const L = S.learn; L.strand = ds.strand; L.topic = null; L.lo = null;
@@ -346,6 +430,9 @@ document.addEventListener("click", async (e) => {
     case "abandon": closeMenus(); await api("abandon", { session_id: Number(ds.id) }); break;
     case "choose": go("learn", ds.subject ? { subject: ds.subject } : {}); break;
     case "update": api("open_update"); break;
+    case "topup": await api("topup"); break;
+    case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
+    case "ledger": S.ledgerAll = !S.ledgerAll; showWallet(S.wallet); break;
     case "content": api("open_content"); break;
   }
 });
@@ -355,6 +442,8 @@ function onEvent(name, payload) {
   let p = null; try { p = payload ? JSON.parse(payload) : null; } catch (e) { p = payload; }
   if (name === "shell") {
     S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide();
+  } else if (name === "wallet") {
+    showWallet(p);
   } else if (name === "data") {
     if (S.screen === "today" && S.active === "today") loadToday();
     else if (S.screen === "learn" && S.active === "learn") loadLearn({});
@@ -372,6 +461,7 @@ function boot() {
     const sh = await api("shell");
     if (sh) { S.shell = sh; applyTheme(sh.theme, sh.high_contrast); }
     renderSide();
+    loadWallet();
     await go("today", { fromApp: true });
     document.body.dataset.ready = "1";
     api("ready");

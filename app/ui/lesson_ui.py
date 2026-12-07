@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QT
 
 from app.core import sessions
 from app.premium import rupees
+from app.ui import web_api
 from app.premium.client import PremiumError, client_for
 from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly
 from app.ui.widgets import ask, banner, button, clear_layout, hrow, info, label, run_responsive, show_error, warn
@@ -48,6 +49,7 @@ class LessonPanel(QWidget):
         top.addWidget(QLabel("Level:"))
         self.level = QComboBox()
         self.level.currentIndexChanged.connect(self._level_changed)
+        self.level.activated.connect(self._level_picked)
         top.addWidget(self.level)
         self.balance = label("", "Muted")
         top.addWidget(self.balance, 1)
@@ -89,6 +91,7 @@ class LessonPanel(QWidget):
         self.session = s
         self.head.setText(f"{s['subject_name']} - {', '.join(o['lo_code'] for o in s['objectives'])}  ({s['session_ref']})")
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
+        self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self._note("")
         self._render()
         if not self._load_account():
@@ -119,7 +122,7 @@ class LessonPanel(QWidget):
         for lv in a.levels:
             if lv.ready and lv.serves(subject):
                 self.level.addItem(f"{lv.name} (about {rupees(lv.estimate_paise)} a message)", lv.id)
-        want = self.chat.level if self.chat else "standard"
+        want = self.chat.level if self.chat else web_api.tutor_level(self.ctx.settings)
         self.level.setCurrentIndex(max(0, self.level.findData(want)))
         self.level.blockSignals(False)
         self._level_changed()
@@ -175,6 +178,20 @@ class LessonPanel(QWidget):
         self.view.setHtml("".join(parts) or "<p style='color:#777'>Your lesson starts here.</p>")
         bar = self.view.verticalScrollBar()
         bar.setValue(bar.maximum())
+
+    def _level_picked(self, *_):
+        """The student chose a level here: the sidebar shows the same one."""
+        if self.level.currentData():
+            self.ctx.settings.set("tutor_level", self.level.currentData())
+            web = getattr(self.page.window(), "web", None)
+            if web is not None:
+                web.bridge.send("shell", web.bridge.api_shell())
+
+    def use_level(self, level: str):
+        """The sidebar changed the level while a lesson is open."""
+        i = self.level.findData(level)
+        if i >= 0:
+            self.level.setCurrentIndex(i)
 
     def _level_changed(self, *_):
         if self.chat and self.level.currentData():

@@ -122,7 +122,7 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 check(js("document.querySelectorAll('#side .nav').length") >= 5, "sidebar has the main sections")
-check(until(lambda: js("!!document.querySelector('.rings')")), "Today shows the subject rings")
+check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard shows the syllabus card")
 shot("01-today-dark")
 
 js("document.querySelector('[data-nav=learn]').click()")
@@ -142,6 +142,35 @@ check(until(lambda: win._right.isVisible() and win.current == "progress"), "Prog
 shot("04-progress-dark")
 js("document.querySelector('[data-nav=today]').click()")
 check(until(lambda: not win._right.isVisible()), "back to Today hides the classic page")
+
+# Tutor level in the sidebar, and the credit cards (sample figures; the test never calls the server)
+js("document.querySelector('[data-level=premium]').click()")
+check(until(lambda: settings.get("tutor_level") == "premium" and js("!!document.querySelector('.tier.on[data-level=premium]')")),
+      "the sidebar level is saved and shown")
+check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard is back")
+from app.premium import client as premium_client  # noqa: E402
+
+
+class _FakeCredits:
+    def is_linked(self):
+        return True
+
+    def account(self):
+        n = int(time.time())
+        rows = [{"at": n - a, "kind": k, "amount": m, "level": lv} for a, k, m, lv in (
+            (600, "chat", -1450, "premium"), (4000, "chat", -600, "standard"), (9000, "chat", -100, "lite"),
+            (90000, "topup", 50000, None))]
+        return premium_client.Account("S-TEST", 51200, recent=rows, topup=premium_client.Topup(True))
+
+
+premium_client.client_for = lambda ctx: _FakeCredits()
+js("loadWallet()")                           # the real path: background thread, then the "wallet" event
+check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 4 && !!document.querySelector('.balance')")),
+      "credit wallet and usage are shown")
+shot("04b-dashboard-credits-dark")
+js("document.querySelector('#view').scrollTop = 9999")
+shot("04c-dashboard-credits-dark-lower")
+js("document.querySelector('#view').scrollTop = 0")
 
 # Light theme
 js("document.querySelector('[data-act=theme]').click()")
