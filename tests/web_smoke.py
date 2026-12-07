@@ -158,7 +158,7 @@ class _FakeCredits:
     def account(self):
         n = int(time.time())
         rows = [{"at": n - a, "kind": k, "amount": m, "level": lv} for a, k, m, lv in (
-            (600, "chat", -1450, "premium"), (4000, "chat", -600, "standard"), (9000, "chat", -100, "lite"),
+            (600, "chat", -1450, "premium/MATH"), (4000, "chat", -600, "standard/ENG"), (9000, "chat", -100, "lite/SCI"),
             (90000, "topup", 50000, None))]
         return premium_client.Account("S-TEST", 51200, recent=rows, topup=premium_client.Topup(True))
 
@@ -167,6 +167,8 @@ premium_client.client_for = lambda ctx: _FakeCredits()
 js("loadWallet()")                           # the real path: background thread, then the "wallet" event
 check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 4 && !!document.querySelector('.balance')")),
       "credit wallet and usage are shown")
+check(js("[...document.querySelectorAll('.swatch.t-premium')][0].parentElement.querySelector('b').textContent") == "14.5",
+      "usage by level reads the server's level/subject form")
 shot("04b-dashboard-credits-dark")
 js("document.querySelector('#view').scrollTop = 9999")
 shot("04c-dashboard-credits-dark-lower")
@@ -204,6 +206,14 @@ js("var b=document.querySelector('.detail [data-start]'); b && b.click()")
 check(until(lambda: win.current == "session" and win._right.isVisible()), "Start opens the session")
 sp = win.pages["session"]
 check(getattr(sp, "session_id", None) is not None, "the session was created")
+first_sid = sp.session_id
+args = (db.student.execute("SELECT lo_id FROM session_objectives WHERE session_id=?", (first_sid,)).fetchone()[0],)
+count = lambda: db.student.execute("SELECT COUNT(*) FROM learning_sessions").fetchone()[0]
+before = count()
+win.show_web("today")
+win.start_session(sp.subj.currentData(), args[0], None)
+check(until(lambda: sp.session_id == first_sid and win._right.isVisible()) and count() == before,
+      "Start on the same objective carries on the paused session")
 shot("07-session-light")
 
 errs = getattr(win.web.page(), "errors", [])

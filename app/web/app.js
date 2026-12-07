@@ -71,6 +71,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus
 // ------------------------------------------------------------------ sidebar
 const TIERS = [["lite", "Lite", "Essential support"], ["standard", "Standard", "Balanced guidance"], ["premium", "Premium", "Deep, adaptive"]];
 const tierName = (id) => (TIERS.find((t) => t[0] === id) || [id, id || "–"])[1];
+const levelOf = (r) => String(r.level || "").split("/")[0];          // the server records "lite/MATH"
+const subjectOf = (r) => ({ MATH: "Maths", ENG: "English", SCI: "Science" })[String(r.level || "").split("/")[1]] || "";
 const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const NAV = [["today", "home", "Dashboard"], ["learn", "learn", "Learn"], ["progress", "progress", "Progress"],
   ["review", "review", "Review"], ["library", "library", "Library"]];
@@ -184,10 +186,10 @@ function usageCards() {
   if (w.state !== "ok") return "";
   const all = w.recent || [], rows = S.ledgerAll ? all : all.slice(0, 6);
   const when = (at) => new Date(at * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-  const body = rows.map((r) => `<tr><td><b>${esc(LEDGER_NAME[r.kind] || r.kind)}</b></td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(r.level)) : "–"}</td>` +
+  const body = rows.map((r) => `<tr><td><b>${esc(LEDGER_NAME[r.kind] || r.kind)}</b>${subjectOf(r) ? ` <span class="faint">· ${subjectOf(r)}</span>` : ""}</td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(levelOf(r))) : "–"}</td>` +
     `<td class="num ${r.amount < 0 ? "debit" : "credit"}">${r.amount < 0 ? "−" : "+"}${credits(r.amount)}</td></tr>`).join("") ||
     `<tr><td colspan="4" class="faint">No activity yet.</td></tr>`;
-  const use = TIERS.map(([id, name]) => [id, name, all.filter((r) => r.kind === "chat" && r.level === id).reduce((a, r) => a - r.amount, 0)]);
+  const use = TIERS.map(([id, name]) => [id, name, all.filter((r) => r.kind === "chat" && levelOf(r) === id).reduce((a, r) => a - r.amount, 0)]);
   const tot = use.reduce((a, u) => a + u[2], 0);
   return `<div class="grid2 mid">
     <article class="panel card"><h3 class="card-h serif">Credit usage</h3>

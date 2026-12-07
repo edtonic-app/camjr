@@ -68,3 +68,17 @@ def test_tutor_level_defaults_to_standard_and_is_shared(env):
     assert web_api.shell(ctx)["tutor_level"] == "premium"
     ctx.settings.set("tutor_level", "nonsense")
     assert web_api.tutor_level(ctx.settings) == "standard"
+
+
+def test_start_carries_on_a_paused_session_instead_of_making_another(env):
+    from app.core import curriculum, sessions
+    from app.core.prompts import default_plan
+    db = env[0]
+    lo = curriculum.objectives(db, "MATH")[0]["lo_id"]
+    assert sessions.open_session_for(db, lo, "tutoring") is None
+    sid = sessions.create_session(db, "MATH", "tutoring", [lo], "claude", default_plan("MATH", "tutoring"))
+    assert sessions.open_session_for(db, lo, "tutoring") == sid
+    assert sessions.open_session_for(db, lo) == sid
+    assert sessions.open_session_for(db, lo, "practice") is None
+    sessions.abandon_session(db, sid)
+    assert sessions.open_session_for(db, lo, "tutoring") is None
