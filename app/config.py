@@ -18,12 +18,16 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.19.0"
+APP_VERSION = "0.19.1"
 # Updates are published as GitHub Releases of this public repository (no account or key needed).
 GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.19.1": [
+        "Paused sessions no longer fill the Dashboard: the latest three are listed in a small card of their own.",
+        "The sidebar fits in shorter windows.",
+    ],
     "0.19.0": [
         "A new Dashboard (it replaces Today): your syllabus progress, what to do next, this week, a forecast and what needs "
         "attention.",

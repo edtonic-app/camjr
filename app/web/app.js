@@ -218,6 +218,16 @@ function weekCard(d) {
     <div class="days">${d.week_days.map((w) => `<span>${w.label}</span>`).join("")}</div>
     <span class="muted small">${d.streak ? d.streak + "-day streak" : "Start a streak today"}</span></article>`;
 }
+// the latest three only, in a small card: paused sessions must never take over the Dashboard
+function pausedCard(d) {
+  if (!d.unfinished.length) return "";
+  const rows = d.unfinished.slice(0, 3).map((u) => `<div class="att"><span class="grow"><b>${esc(u.subject_name)}</b><span class="faint small">${esc(u.codes || "")}</span></span>` +
+    `<button class="ghost" data-act="resume" data-id="${u.session_id}">Resume</button>` +
+    `<button class="ghost sq" data-menu="unfinished" data-id="${u.session_id}" aria-label="More">${ic("chev", 14, 2, 'style="transform: rotate(90deg)"')}</button></div>`).join("");
+  const older = d.unfinished.length - 3;
+  return `<article class="panel card paused" aria-label="Paused sessions"><h3 class="card-h serif">Paused sessions</h3><div>${rows}</div>` +
+    `${older > 0 ? `<span class="faint small">${older} older not shown</span>` : ""}</article>`;
+}
 function forecastCard(d) {
   const f = d.forecast;
   const attention = d.attention.map((a) => `<div class="att"><span class="grow"><b title="${esc(a.text)}">${esc(a.title)}</b><span class="faint small">${esc(a.subject_name)} · ${a.why}</span></span>` +
@@ -237,9 +247,6 @@ function renderToday(d, anim = "enter") {
   const todo = d.plan.filter((p) => !p.done), done = d.plan.filter((p) => p.done);
   const first = todo[0];
   const bars = d.plan.map((p) => `<span style="width: 22px; height: 6px; border-radius: 3px; background: ${p.done ? "var(--hl)" : "var(--track)"}"></span>`).join("");
-  const unfinished = d.unfinished.map((u) => `<div class="banner enter">${ic("pause", 18)}<span class="grow"><b>${esc(u.subject_name)}</b> session paused</span>` +
-    `<button class="btn" style="padding: 9px 16px" data-act="resume" data-id="${u.session_id}">${ic("play", 14)}Resume</button>` +
-    `<button class="ghost sq" data-menu="unfinished" data-id="${u.session_id}" aria-label="More">${ic("chev", 16, 2, 'style="transform: rotate(90deg)"')}</button></div>`).join("");
   const nextCard = first ? `<article class="panel hero">
       <div class="row wrap">${badge(first)}${chip(first.kind_icon, first.kind)}${chip("clock", first.minutes + " min")}${first.questions ? chip("doc", first.questions, "", first.questions + " questions from your books") : ""}</div>
       <h2 class="h2 serif" title="${esc(first.text)}">${esc(first.title)}</h2>
@@ -265,11 +272,11 @@ function renderToday(d, anim = "enter") {
       <div class="row" style="gap: 18px"><span class="row" style="gap: 5px" title="${done.length} of ${d.plan.length} planned sessions done today">${bars}<span class="small muted" style="margin-left: 6px; font-variant-numeric: tabular-nums">${done.length}/${d.plan.length}</span></span>
       ${first ? `<button class="btn" data-start='${esc(JSON.stringify({ subject: first.subject_code, lo_id: first.lo_id, session_type: first.session_type }))}'>${ic("play", 15)}Start</button>` : ""}</div>
     </header>
-    ${unfinished}${low}
+    ${low}
     <div class="grid2 ${wallet ? "top" : "one"}">${syllabusCard(d)}${wallet}</div>
     <div class="grid3">
-      <section class="stack" aria-label="Continue">${nextCard}${rows ? `<div class="panel list">${rows}</div>` : ""}${side}</section>
-      ${weekCard(d)}${forecastCard(d)}
+      <section class="stack main-col" aria-label="Continue">${nextCard}${rows ? `<div class="panel list">${rows}</div>` : ""}${side}</section>
+      <div class="stack">${weekCard(d)}${pausedCard(d)}</div>${forecastCard(d)}
     </div>
     ${usageCards()}</div>`;
 }

@@ -124,14 +124,22 @@ svg.i { flex: none; }
 .side-bal.low { border-color: var(--hl); color: var(--hlInk); }
 .tier:focus-visible, .side-bal:focus-visible, .subj-row:focus-visible { outline: 2px solid var(--hl); }
 
+/* shorter windows: level names only, so the whole sidebar stays in view */
+@media (max-height: 820px) {
+  #side { padding-top: 14px; } .brand { padding-bottom: 12px; } .nav { padding-top: 6px; padding-bottom: 6px; }
+  .tierbox { padding: 6px; gap: 3px; margin-bottom: 6px; } .tier { padding: 3px 9px; } .tier span { display: none; }
+  .side-bal { padding: 6px 10px; margin-bottom: 4px; } .side-row .icon-btn { height: 32px; }
+}
+
 /* ---------- dashboard cards */
 .page.dash { max-width: 1400px; padding: 32px 32px 48px; gap: 16px; }
 .grid2, .grid3 { display: grid; gap: 16px; align-items: stretch; }
 .grid2.top { grid-template-columns: 1.25fr 1fr; } .grid2.one { grid-template-columns: 1fr; } .grid2.mid { grid-template-columns: 1.7fr 1fr; }
 .grid3 { grid-template-columns: 1.3fr 1fr 1fr; align-items: start; }
-@media (max-width: 1250px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 .stack { grid-column: 1 / -1; } }
+@media (max-width: 1250px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 .main-col { grid-column: 1 / -1; } }
 @media (max-width: 1080px) { .grid2.top, .grid2.mid { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .grid3 { grid-template-columns: 1fr; } }
+.paused .att { padding: 6px 0; } .paused .ghost { padding: 5px 9px; font-size: 12.5px; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card-h { margin: 0; font-size: 23px; line-height: 1.15; }

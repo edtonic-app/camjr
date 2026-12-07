@@ -172,6 +172,20 @@ js("document.querySelector('#view').scrollTop = 9999")
 shot("04c-dashboard-credits-dark-lower")
 js("document.querySelector('#view').scrollTop = 0")
 
+# Many paused sessions on a short window (seen on a learner's computer): the Dashboard and sidebar must stay in view
+win.resize(1313, 650)
+wait(500)
+js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_name: 'Mathematics', codes: '9Gg.10'})); showWallet(S.wallet)")
+check(until(lambda: js("document.querySelectorAll('.paused [data-act=resume]').length === 3")), "only three paused sessions are listed")
+check(js("document.querySelectorAll('#view .banner').length === 0"), "no full-width paused banners")
+check(js("document.querySelector('.paused').offsetWidth < document.querySelector('#view').clientWidth / 2"), "the paused card is narrow")
+check(js("document.querySelector('.subj-row').getBoundingClientRect().top < innerHeight"), "the syllabus card is on the first screen")
+check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the whole sidebar fits")
+shot("04d-short-window")
+js("document.querySelector('.paused').scrollIntoView({block: 'center'})")
+shot("04e-paused-card")
+win.resize(1440, 920)
+
 # Light theme
 js("document.querySelector('[data-act=theme]').click()")
 check(until(lambda: settings.get("ui_theme") == "light"), "theme switch is saved")
