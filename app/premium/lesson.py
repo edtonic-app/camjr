@@ -140,14 +140,17 @@ class LessonChat:
                 break
         return None
 
-    def finish(self, net=None) -> sessions.SubmitResult:
+    def finish(self, net=None, step=None) -> sessions.SubmitResult:
         """Ask the tutor for the report (unless it has just written it), let the app check it, and when the checker
         asks for corrections, pass them to the tutor - up to the app's retry limit. The last result is returned."""
+        step = step or (lambda n: None)          # 0.24.0: 0 = the tutor writes it up, 1 = the app checks it
+        step(0)
         text = self._report_text()
         if text is None:
             text = self.send(END_TEXT, net).text
         sessions.mark_started(self.db, self.session_id)
         sessions.save_draft(self.db, self.session_id, None, text)
+        step(1)
         res = sessions.submit_report(self.db, self.settings, self.session_id, text)
         while not res.accepted and not res.already and res.correction_prompt and res.retries_left > 0:
             text = self.send(res.correction_prompt, net).text

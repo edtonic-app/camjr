@@ -54,7 +54,7 @@ def _page(env, qapp, monkeypatch, **client_kw):
     fake = FakeClient(db, sid, **client_kw)
     monkeypatch.setattr(lesson_ui, "client_for", lambda c: fake)
     monkeypatch.setattr(lesson_ui, "ask", lambda *a, **k: True)
-    monkeypatch.setattr(lesson_ui, "info", lambda *a, **k: None)
+    monkeypatch.setattr(lesson_ui, "toast", lambda *a, **k: None)
     monkeypatch.setattr(lesson_ui, "warn", lambda *a, **k: None)
     return page, fake, sid, ctx
 
@@ -137,12 +137,45 @@ def test_ending_the_session_records_the_progress_and_shows_the_summary(env, qapp
     assert sessions.has_accepted_report(ctx.db, sid)
 
 
-def test_a_report_that_cannot_be_fixed_shows_the_report_step_with_the_provisional_route(env, qapp, monkeypatch):
+def test_a_report_that_cannot_be_fixed_is_filed_and_the_student_is_never_shown_the_report_step(env, qapp, monkeypatch):
     page, fake, sid, ctx = _page(env, qapp, monkeypatch)
     fake.reports = ["<session_report>{bad</session_report>"] * 10
     page._open_lesson()
     page.lesson._end()
-    assert page.stack.currentIndex() == 3 and not sessions.has_accepted_report(ctx.db, sid)
+    assert page.stack.currentIndex() == 4                                            # not 3, the copy-and-paste step
+    assert db_status(ctx, sid) == "partial"
+    assert ctx.db.student.execute("SELECT COUNT(*) FROM report_issues WHERE session_id=?", (sid,)).fetchone()[0] == 1
+    assert not page.report_text.toPlainText()
+
+
+def test_stopping_early_asks_first_and_keep_learning_keeps_the_lesson(env, qapp, monkeypatch):
+    page, fake, sid, ctx = _page(env, qapp, monkeypatch)
+    page._open_lesson()
+    asked = []
+    monkeypatch.setattr(lesson_ui, "ask", lambda *a, **k: asked.append(a[1]) and False)
+    sent = len(fake.bodies)
+    page.lesson._end()
+    assert asked == ["Finish the lesson now?"] and len(fake.bodies) == sent and page.in_lesson()
+
+
+def test_a_connection_problem_at_the_end_keeps_the_lesson_open(env, qapp, monkeypatch):
+    page, fake, sid, ctx = _page(env, qapp, monkeypatch)
+    page._open_lesson()
+    said = []
+    monkeypatch.setattr(lesson_ui, "warn", lambda *a, **k: said.append(a[2]))
+    fake.fail = PremiumError("offline", "Can't reach the tutor right now.")
+    page.lesson._end()
+    assert "Nothing was lost" in said[0] and page.in_lesson() and not page.lesson.busy
+    assert db_status(ctx, sid) in sessions.OPEN_STATUSES
+
+
+def test_the_end_screens_never_show_the_report():
+    from app.premium import ending
+    done = ending.done({"objectives": [{"awarded": 6, "available": 8, "pending": 1}], "minutes": 20,
+                        "strengths": "Squaring", "gaps": "Subtracting"}, "Maths")
+    assert done["title"] == "Nice work." and done["score"] == "6 / 8" and "don't count" in done["note"]
+    assert ending.done({"objectives": []}, "Maths")["score"] == ""
+    assert "won't count" in ending.pending(True)["note"] and "Home" in ending.pending(False)["note"]
 
 
 def test_an_open_lesson_comes_back_with_its_chat(env, qapp, monkeypatch):

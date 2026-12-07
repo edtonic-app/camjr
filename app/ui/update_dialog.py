@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPush
 from app.config import APP_NAME, APP_VERSION
 from app.core import backup, updater
 from app.logging_setup import get_logger, log_error
+from app.ui.widgets import as_card, cards
 
 
 class CheckThread(QThread):
@@ -55,6 +56,8 @@ class UpdateDialog(QDialog):
         self.thread: DownloadThread | None = None
         self.setWindowTitle(f"{APP_NAME} {rel.version} is available")
         self.resize(640, 520)
+        if cards():
+            as_card(self)
         lay = QVBoxLayout(self)
         head = QLabel(f"<h3>Version {rel.version} is available</h3>"
                       f"You have version {APP_VERSION}. Install it now or whenever suits you.<br>"

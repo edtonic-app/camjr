@@ -6,13 +6,14 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTableWidget,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
+from app import edition
 from app.config import Paths, Settings
 from app.db.connection import Database
 from app.logging_setup import log_error
@@ -766,21 +767,97 @@ def copy_to_clipboard(text: str) -> None:
     QGuiApplication.clipboard().setText(text)
 
 
+def cards() -> bool:
+    """0.24.0: the learner app shows its own cards, not Windows message boxes. Studio keeps the plain boxes."""
+    return not edition.is_studio()
+
+
+def as_card(dialog) -> None:
+    """No Windows title bar or icon: a bordered card near the bottom of the app window."""
+    dialog.setWindowFlags(dialog.windowFlags() | Qt.FramelessWindowHint)
+    dialog.setObjectName("Card_dialog")
+    dialog.installEventFilter(_place(dialog))
+
+
+class _Place(QObject):
+    def eventFilter(self, obj, ev):  # noqa: N802 - Qt name
+        if ev.type() == QEvent.Show and obj.parentWidget() is not None:
+            win = obj.parentWidget().window()
+            centre = win.mapToGlobal(win.rect().center())
+            bottom = win.mapToGlobal(win.rect().bottomLeft()).y()
+            obj.move(centre.x() - obj.width() // 2, max(0, bottom - obj.height() - 56))
+        return False
+
+
+def _place(dialog):
+    return _Place(dialog)
+
+
+class CardBox(QMessageBox):
+    def __init__(self, parent, title: str, text: str):
+        super().__init__(parent)
+        self.setIcon(QMessageBox.NoIcon)
+        self.setWindowTitle(title)
+        self.setTextFormat(Qt.PlainText)
+        self.setText(title)
+        self.setInformativeText(text)
+        as_card(self)
+
+    def choice(self, text: str, role, primary: bool = False):
+        b = self.addButton(text, role)
+        if primary:
+            b.setObjectName("Primary")
+            b.style().unpolish(b)          # the button was already styled under no name
+            b.style().polish(b)
+            self.setDefaultButton(b)
+        return b
+
+
+def _notice(parent, title: str, text: str) -> None:
+    box = CardBox(parent, title, text)
+    box.choice("OK", QMessageBox.AcceptRole, True)
+    box.exec()
+
+
 def info(parent, title: str, text: str) -> None:
-    QMessageBox.information(parent, title, text)
+    if cards():
+        _notice(parent, title, text)
+    else:
+        QMessageBox.information(parent, title, text)
 
 
 def warn(parent, title: str, text: str) -> None:
-    QMessageBox.warning(parent, title, text)
+    if cards():
+        _notice(parent, title, text)
+    else:
+        QMessageBox.warning(parent, title, text)
+
+
+def toast(parent, text: str, ms: int = 4000) -> QLabel:
+    """Something happened and nothing is needed: a line at the bottom of the window that goes away by itself."""
+    win = parent.window()
+    t = QLabel(text, win)
+    t.setObjectName("Toast")
+    t.setAttribute(Qt.WA_TransparentForMouseEvents)
+    t.adjustSize()
+    t.move(max(0, win.width() - t.width() - 28), max(0, win.height() - t.height() - 24))
+    t.show()
+    t.raise_()
+    QTimer.singleShot(ms, t, t.deleteLater)
+    return t
 
 
 def ask(parent, title: str, text: str, yes: str = "Yes", no: str = "Cancel") -> bool:
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Question)
-    box.setWindowTitle(title)
-    box.setText(text)
-    y = box.addButton(yes, QMessageBox.AcceptRole)
-    box.addButton(no, QMessageBox.RejectRole)
+    if cards():
+        box = CardBox(parent, title, text)
+    else:
+        box = QMessageBox(parent)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(title)
+        box.setText(text)
+    y = box.choice(yes, QMessageBox.AcceptRole, True) if cards() else box.addButton(yes, QMessageBox.AcceptRole)
+    n = box.addButton(no, QMessageBox.RejectRole)
+    box.setEscapeButton(n)
     box.exec()
     return box.clickedButton() is y
 
@@ -789,9 +866,9 @@ def show_error(parent, what: str, exc: BaseException | None = None) -> None:
     """Plain-language error with a local diagnostic reference (Decision 184B)."""
     ref = log_error(what, exc)
     detail = str(exc) if exc else ""
-    QMessageBox.warning(parent, "Something went wrong",
-                        f"{what}\n\n{detail}\n\nNothing has been lost: unfinished work is saved automatically.\n"
-                        f"Diagnostic reference: {ref}\n(Technical details are in the local log file.)")
+    warn(parent, "Something went wrong",
+         f"{what}\n\n{detail}\n\nNothing has been lost: unfinished work is saved automatically.\n"
+         f"Diagnostic reference: {ref}\n(Technical details are in the local log file.)")
 
 
 def guarded(parent, what: str):

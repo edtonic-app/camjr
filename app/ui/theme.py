@@ -132,6 +132,12 @@ QLabel#DemoBar {{ background: {c['demo_bg']}; color: {c['demo_text']}; border-bo
     padding: 6px 28px; font-size: {small}pt; }}
 QPushButton {{ background: {c['panel']}; border: {bw} solid {c['border_strong']}; border-radius: 8px; padding: 6px 14px; min-height: 20px; }}
 QPushButton:hover {{ background: {c['hover']}; }}
+QDialog#Card_dialog {{ background: {c['panel']}; border: 1px solid {c['border_strong']}; }}
+QDialog#Card_dialog QLabel {{ background: transparent; }}
+QDialog#Card_dialog QLabel#qt_msgbox_label {{ font-size: 17px; font-weight: 600; min-width: 420px; padding: 6px 10px 0 10px; }}
+QDialog#Card_dialog QLabel#qt_msgbox_informativelabel {{ color: {c['muted']}; min-width: 420px; padding: 0 10px 8px 10px; }}
+QDialog#Card_dialog QPushButton {{ min-width: 96px; min-height: 26px; border-radius: 14px; padding: 5px 18px; }}
+QLabel#Toast {{ background: {c['panel']}; border: 1px solid {c['border_strong']}; border-radius: 16px; padding: 9px 18px; }}
 QPushButton:pressed {{ background: {c['border']}; }}
 QPushButton:disabled {{ color: {c['faint']}; border-color: {c['border']}; }}
 QPushButton:focus {{ border: 2px solid {c['accent']}; }}

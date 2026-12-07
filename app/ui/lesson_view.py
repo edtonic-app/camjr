@@ -71,6 +71,7 @@ class ChatView(QWidget):
     later = Signal()
     theme = Signal(str)
     marked = Signal(object)
+    chosen = Signal(str)             # a button on the end-of-lesson screen
 
     def __init__(self, settings):
         super().__init__()
@@ -79,6 +80,7 @@ class ChatView(QWidget):
         self.title = ""
         self.subject = ""
         self.marks: dict = {}
+        self.end_screen: dict | None = None
         self.draft = False              # True: a new lesson is on show, so the answer box and marks start fresh
         self._ready = False
         self._data: dict | None = None
@@ -131,6 +133,12 @@ class ChatView(QWidget):
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "maths": self.subject == "MATH",
                       "waiting": waiting, "speak": animate}
         self._push()
+
+    def ending(self, screen: dict | None) -> None:
+        """The end-of-lesson screen over the lesson (None takes it away)."""
+        self.end_screen = screen
+        if self.web is not None:
+            self._call("ending", screen or False)
 
     def _theme(self) -> str:
         return "light" if self.settings.get("ui_theme") == "light" else "dark"
@@ -204,10 +212,9 @@ class ChatView(QWidget):
         self._voice_changed()
 
     def confirm_download(self) -> bool:
-        return ask(self, "Tutor's voice",
-                   f"Download the tutor's voice (about {pack.DOWNLOAD_MB} MB, once)?\n\n"
-                   "It stays on this computer, also after updates. The lesson works without it, in text.",
-                   "Download", "Not now")
+        return ask(self, "Shall I read the lesson aloud?",
+                   f"I need to download my voice once (about {pack.DOWNLOAD_MB} MB). It stays on this computer, also "
+                   "after updates. The lesson also works in text.", "Download voice", "Not now")
 
     def _download_progress(self, _percent: int) -> None:
         self._voice_changed()
@@ -240,6 +247,8 @@ class ChatView(QWidget):
         kind = m.get("type")
         if kind == "send" and isinstance(m.get("text"), str):
             self.send.emit(m["text"][:4000])
+        elif kind == "ending" and m.get("action") in ("again", "home", "retry", "back"):
+            self.chosen.emit(m["action"])
         elif kind == "end":
             self.end.emit()
         elif kind == "later":
@@ -289,6 +298,7 @@ class ChatView(QWidget):
                 extra.update(marks=self.marks, fresh_lesson=True)
                 self.draft = False
             self._call("set", {**self._data, **self._controls, **self._voice_state(), **extra})
+        self._call("ending", self.end_screen or False)
 
     def toPlainText(self) -> str:  # noqa: N802 - the same call as the plain text area
         if self.text is not None:

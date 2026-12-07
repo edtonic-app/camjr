@@ -324,6 +324,37 @@ for sum_, want in (("√(13²−5²)", 12), ("2+3×4", 14), ("sin(30)", 0.5), ("
 run_js("document.getElementById('calcBtn').click(); document.getElementById('expr').value='√144'; "
        "document.querySelector('.keys .eq').click()")
 check(until(lambda: run_js("document.getElementById('value').textContent === '12'")), "the calculator shows the answer")
+# 0.24.0: the end of a lesson - saving, summary, results pending - and the app's own cards
+from app.premium import ending  # noqa: E402
+from app.ui.widgets import CardBox  # noqa: E402
+
+picked = []
+view.chosen.connect(picked.append)
+view.resize(1280, 720)
+view.ending(ending.saving(1))
+check(until(lambda: run_js("!document.getElementById('ending').hidden && document.querySelectorAll('#endSteps li.done').length === 1")),
+      "saving shows where it is up to")
+lesson_shot("13-end-saving")
+view.ending(ending.done({"objectives": [{"awarded": 6, "available": 8}], "minutes": 20,
+                         "strengths": "Spotting the longest side and squaring correctly. <b>x</b>",
+                         "gaps": "Finding a shorter side, where you subtract."}, "Maths · Pythagoras"))
+check(until(lambda: run_js("document.querySelector('#endScore b').textContent === '6 / 8' && !document.querySelector('#endCards b')")),
+      "the summary shows the marks, and the tutor's words stay text")
+lesson_shot("14-end-summary")
+run_js("document.querySelector('#endButtons .primary').click()")
+check(until(lambda: picked == ["again"]), "a button on the summary reaches the app")
+view.ending(ending.pending(True))
+check(until(lambda: run_js("document.getElementById('endNote').textContent.includes(\"won't count\")")), "results pending")
+lesson_shot("15-end-pending")
+view.ending(None)
+check(until(lambda: run_js("document.getElementById('ending').hidden")), "the end screen goes away")
+card = CardBox(view, "Shall I read the lesson aloud?", "I need to download my voice once. The lesson also works in text.")
+card.choice("Download voice", card.ButtonRole.AcceptRole, True)
+card.addButton("Not now", card.ButtonRole.RejectRole)
+card.show()
+wait(500)
+card.grab().save(str(out / "16-card.png"))
+card.close()
 view.resize(1366, 700)
 settings.set("ui_theme", "dark")
 view.retheme()
