@@ -208,21 +208,19 @@ def _web_self_test(win, out: str) -> None:
 
 
 def _voice_self_test(out: str) -> int:
-    """CAMJR_SELFTEST_VOICE=<file>: the build check proves the packaged app can open the tutor's mp3 sound."""
-    from PySide6.QtCore import QEventLoop, QTimer, QUrl
+    """CAMJR_SELFTEST_VOICE=<file>: the build check proves the packaged app can use the sound parts for the voice."""
     from PySide6.QtWidgets import QApplication as _A
     app = _A.instance() or _A([])
     try:
-        from app.config import resource_path
         from app.ui import voice
-        player = voice.QMediaPlayer()
-        loop = QEventLoop()
-        player.durationChanged.connect(lambda ms: ms > 0 and loop.quit())
-        QTimer.singleShot(20000, loop.quit)
-        player.setSource(QUrl.fromLocalFile(str(resource_path("web/voice_check.mp3"))))
-        loop.exec()
-        ms = player.duration()
-        status = f"ok: sound of {ms} ms" if ms > 0 else f"fail: the sound did not open ({player.errorString()})"
+        device = voice.QMediaDevices.defaultAudioOutput()
+        if device.isNull():
+            status = "ok: sound parts load (this machine has no speaker)"
+        else:
+            speaker = voice.Output(24000, 1)
+            speaker.write(bytes(4800))
+            speaker.stop()
+            status = f"ok: played on {device.description()}"
     except Exception as exc:  # noqa: BLE001
         status = f"fail: {exc}"
     Path(out).write_text(status, encoding="utf-8")

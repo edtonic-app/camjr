@@ -14,7 +14,9 @@ Errors come back as PremiumError with a short code the screens can act on:
 from __future__ import annotations
 
 import base64
+import http.client
 import json
+import re
 import secrets
 import urllib.error
 import urllib.request
@@ -323,14 +325,49 @@ class PremiumClient:
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))
 
-    def speak(self, text: str) -> bytes:
-        """0.20.0: one sentence of the tutor's line as mp3 sound. Charged by the server only when sound comes back.
-        Safe to call from a background thread: it only reads the saved link (no sign-in is attempted here)."""
-        d = self._call("POST", "/v1/speak", {"text": text[:600]}, self._load().get("token"), timeout=20)
+    def speak(self, text: str):
+        """One sentence of the tutor's line as sound, handed over as it arrives: (samples a second, channels, an
+        iterator of 16-bit sound). Charged by the server only when sound comes. Safe to call from a background
+        thread: it only reads the saved link (no sign-in is attempted here)."""
+        if not self.server:
+            raise PremiumError("no_server", "Premium is not set up on this computer.")
+        req = urllib.request.Request(
+            self.server + "/v1/speak", method="POST",
+            data=json.dumps({"text": text[:600], "stream": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": f"CamJr/{self.app_version or 'dev'}",
+                     "Authorization": f"Bearer {self._load().get('token')}"})
+        offline = "Can't reach the tutor's voice right now."
         try:
-            return base64.b64decode(d.get("audio") or "", validate=True)
-        except ValueError as exc:
-            raise PremiumError("bad_reply", "The credits server sent something unexpected.") from exc
+            r = self._open(req, timeout=20)
+        except urllib.error.HTTPError as exc:
+            try:
+                payload = json.loads(exc.read().decode("utf-8") or "{}")
+            except ValueError:
+                payload = {}
+            raise PremiumError(str(payload.get("error") or f"http_{exc.code}"),
+                               str(payload.get("message") or offline), exc.code, payload) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise PremiumError("offline", offline) from exc
+        kind = str(r.headers.get("content-type") or "")
+        if "json" in kind:                       # an older server: no streaming
+            r.close()
+            raise PremiumError("voice_off", "The credits server is older than this app.")
+        rate = re.search(r"rate=(\d+)", kind)
+        channels = re.search(r"channels=(\d+)", kind)
+
+        def pieces():
+            read = getattr(r, "read1", r.read)
+            try:
+                with r:
+                    while True:
+                        piece = read(8192)
+                        if not piece:
+                            return
+                        yield piece
+            except (OSError, http.client.HTTPException) as exc:
+                raise PremiumError("offline", offline) from exc
+
+        return int(rate.group(1)) if rate else 24000, int(channels.group(1)) if channels else 1, pieces()
 
     def lesson(self, body: dict, max_tokens: int | None = None) -> Reply:
         """0.18.0: one message of a lesson. The server builds the teaching brief from the published lesson; this

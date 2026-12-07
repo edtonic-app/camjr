@@ -107,10 +107,11 @@ const Lesson = (() => {
         if (data.voiceOn && !opts.stay) {
           const id = ++utterance;
           let begun = false;
-          const waiting = later(() => { if (current && current.id === id) quiet(); }, 3000);   // the app has gone quiet
+          const waiting = later(() => { if (current && current.id === id) quiet(); }, 4500);   // the app has gone quiet
           current = {
             id, end,
-            started(length) { begun = true; clearTimeout(waiting); type(length); timed.push(later(end, length + 3000)); },
+            // the length may be a guess (the sound is still arriving), so only a very late end is forced
+            started(length) { begun = true; clearTimeout(waiting); type(length); timed.push(later(end, length * 2 + 6000)); },
             silent() { if (!begun) { clearTimeout(waiting); quiet(); } },
           };
           post({ type: "speak", id, text: spec.text, next: specs[n + 1] ? specs[n + 1].text : "" });
