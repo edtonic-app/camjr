@@ -129,7 +129,7 @@ class Bridge(QObject):
             out = {"state": "ok", "balance_paise": a.balance_paise, "blocked": a.blocked,
                    "topup": bool(a.topup.enabled and not a.blocked),
                    "recent": [{"at": r.get("at"), "kind": r.get("kind"), "amount": r.get("amount"),
-                               "level": r.get("level")} for r in a.recent]}
+                               "level": r.get("level"), "lesson": r.get("lesson")} for r in a.recent]}
         except PremiumError as exc:
             out = {"state": "error", "message": str(exc)}
         except Exception as exc:  # noqa: BLE001
@@ -142,8 +142,25 @@ class Bridge(QObject):
 
     def _wallet_arrived(self, out):
         self._wallet_busy = False
+        self._name_lessons(out)
         self._wallet = out
         self.send("wallet", out)
+
+    def _name_lessons(self, out):
+        """Main thread: a charge is shown with its lesson's own name, from this computer's records."""
+        from app.core import sessions
+        from app.ui import web_api
+        for r in out.get("recent") or []:
+            if not r.get("lesson"):
+                continue
+            try:
+                row = self.ctx.db.student.execute("SELECT session_id FROM learning_sessions WHERE session_ref=?",
+                                                  (r["lesson"],)).fetchone()
+                if row:
+                    s = sessions.get_session(self.ctx.db, row[0])
+                    r["title"] = web_api.lesson_title(self.ctx.db, s)[0]
+            except Exception as exc:  # noqa: BLE001 - the line is still shown without a name
+                log_error("A lesson's name could not be read", exc)
 
     def api_topup(self):
         from app.premium.client import PremiumError, client_for

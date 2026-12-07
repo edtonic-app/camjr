@@ -1,5 +1,6 @@
 // Line icons (24px, stroke). Generated from the design source; keep in step with app/ui/icons.py.
 window.ICONS = {
+"wallet": "<rect x=\"4\" y=\"6\" width=\"16\" height=\"13\" rx=\"2.5\"/><path d=\"M4 10h16\"/><path d=\"M15.5 14.5h1\"/>",
 "home": "<path d=\"M4 11.5 12 5l8 6.5\"/><path d=\"M6.5 10v9h11v-9\"/>",
 "learn": "<path d=\"M4 6.5c2.6-1.2 5.3-1.2 8 0v12c-2.7-1.2-5.4-1.2-8 0z\"/><path d=\"M12 6.5c2.7-1.2 5.4-1.2 8 0v12c-2.6-1.2-5.3-1.2-8 0\"/>",
 "progress": "<path d=\"M5 19V5\"/><path d=\"M5 19h14\"/><path d=\"M9 16v-4\"/><path d=\"M13 16V9\"/><path d=\"M17 16v-6\"/>",

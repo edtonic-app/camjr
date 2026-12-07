@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import json
+import threading
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
@@ -13,7 +14,7 @@ from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
 from app.config import resource_path
 from app.premium import notebook
 from app.speech import pack
-from app.ui import voice, webshell
+from app.ui import ink, voice, webshell
 from app.ui.widgets import ask
 
 
@@ -38,7 +39,8 @@ def readable(messages: list[dict]) -> list[dict]:
     return out
 
 
-BACKGROUND = "#07090d"                        # must match --bg in app/web/lesson.css
+BACKGROUND = {"dark": "#07090d", "light": "#f5f6fa"}      # must match --bg in app/web/lesson.css
+MAX_MARKS = 400_000                                      # characters of saved writing in one lesson
 
 
 class _Host(QObject):
@@ -46,6 +48,7 @@ class _Host(QObject):
     started = Signal(int, int)
     done = Signal(int)
     silent = Signal(int)
+    read = Signal(str, str)          # handwriting: (words, what went wrong)
 
     def __init__(self, view):
         super().__init__(view)
@@ -66,12 +69,17 @@ class ChatView(QWidget):
     send = Signal(str)
     end = Signal()
     later = Signal()
+    theme = Signal(str)
+    marked = Signal(object)
 
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
         self.messages: list[dict] = []
         self.title = ""
+        self.subject = ""
+        self.marks: dict = {}
+        self.draft = False              # True: a new lesson is on show, so the answer box and marks start fresh
         self._ready = False
         self._data: dict | None = None
         self._controls = {"canType": False, "canEnd": False}
@@ -95,7 +103,7 @@ class ChatView(QWidget):
             self.downloads.finished.connect(self._download_finished)
             self.web = webshell.QWebEngineView()
             page = webshell._Page(self.web)
-            page.setBackgroundColor(QColor(BACKGROUND))
+            page.setBackgroundColor(QColor(BACKGROUND[self._theme()]))
             self.channel = QWebChannel(page)
             self.channel.registerObject("lesson", self.host)
             page.setWebChannel(self.channel)
@@ -120,11 +128,44 @@ class ChatView(QWidget):
             bar = self.text.verticalScrollBar()
             bar.setValue(bar.maximum())
             return
-        self._data = {**notebook.screen(messages), "title": self.title, "waiting": waiting, "speak": animate}
+        self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "maths": self.subject == "MATH",
+                      "waiting": waiting, "speak": animate}
         self._push()
 
+    def _theme(self) -> str:
+        return "light" if self.settings.get("ui_theme") == "light" else "dark"
+
     def retheme(self):
-        """The lesson screen is always dark, whatever the app's theme."""
+        """The lesson follows the learner's light or dark choice (0.23.0)."""
+        if self.web is not None:
+            self.web.page().setBackgroundColor(QColor(BACKGROUND[self._theme()]))
+            self._call("controls", {"theme": self._theme()})
+
+    def set_marks(self, marks: dict) -> None:
+        """The writing saved with the lesson being opened."""
+        self.marks = dict(marks or {})
+        self.draft = True
+
+    def _read_ink(self, strokes) -> None:
+        good = isinstance(strokes, list) and 0 < len(strokes) <= 1500 and all(
+            isinstance(s, list) and all(isinstance(p, list) and len(p) == 2
+                                        and all(isinstance(n, (int, float)) for n in p) for p in s) for s in strokes)
+        if not good:
+            self.host.read.emit("", ink.NOTHING)
+            return
+        host = self.host
+
+        def work():
+            try:
+                result = (ink.recognise(strokes), "")
+            except ink.InkError as exc:
+                result = ("", str(exc))
+            try:
+                host.read.emit(*result)
+            except RuntimeError:        # the window has closed
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
 
     # ------------------------------------------------------------ the voice
     def voice_possible(self) -> bool:
@@ -203,6 +244,13 @@ class ChatView(QWidget):
             self.end.emit()
         elif kind == "later":
             self.later.emit()
+        elif kind == "theme" and m.get("theme") in BACKGROUND:
+            self.theme.emit(m["theme"])
+        elif kind == "marks" and isinstance(m.get("marks"), dict) and len(json.dumps(m["marks"])) <= MAX_MARKS:
+            self.marks = m["marks"]
+            self.marked.emit(self.marks)
+        elif kind == "ink":
+            self._read_ink(m.get("strokes"))
         elif kind == "voice":
             self._turn_voice(bool(m.get("on")))
         elif kind == "speak":
@@ -223,6 +271,8 @@ class ChatView(QWidget):
 
     def _loaded(self, ok):
         self._ready = bool(ok)
+        if self._data is not None:
+            self.draft = True
         zoom = max(0.8, min(1.6, int(self.settings.get("font_size", 11)) / 11))
         self.web.setZoomFactor(zoom)
         self._push()
@@ -234,7 +284,11 @@ class ChatView(QWidget):
 
     def _push(self):
         if self._data is not None:
-            self._call("set", {**self._data, **self._controls, **self._voice_state()})
+            extra = {"theme": self._theme()}
+            if self.draft:
+                extra.update(marks=self.marks, fresh_lesson=True)
+                self.draft = False
+            self._call("set", {**self._data, **self._controls, **self._voice_state(), **extra})
 
     def toPlainText(self) -> str:  # noqa: N802 - the same call as the plain text area
         if self.text is not None:

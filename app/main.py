@@ -298,14 +298,14 @@ def reveal(win, splash, then=None, timeout: float = 12.0) -> None:
     after `timeout` seconds at most). The classic window is ready at once."""
     import time
     if getattr(win, "web", None) is None:
-        win.show()
+        win.showMaximized()
         splash.finish()
         if then:
             then()
         return
     splash.set_status("Preparing your screens...")
     win.setWindowOpacity(0.0)
-    win.show()
+    win.showMaximized()
     splash.raise_()
     start = time.monotonic()
 

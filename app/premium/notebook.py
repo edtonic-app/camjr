@@ -4,6 +4,7 @@ The server asks the tutor to answer in three marked parts:
     <say>what the tutor says aloud</say>
     <notebook action="new|next|add|keep">what the learner studies, one item a line</notebook>
     <state>open|solved|shown|finished</state>
+    <learned how="got|shown">one thing the learner has just learned</learned>   (only when there is one; 0.23.0)
 A model does not always follow a format, so everything here is forgiving: text without the marks still reaches the
 notebook, and nothing the tutor wrote is thrown away. Pure functions, no screens.
 """
@@ -16,6 +17,7 @@ SAY = re.compile(r"<say>(.*?)(?:</say>|(?=<notebook)|(?=<state>)|\Z)", re.S | re
 BOARD = re.compile(r"<notebook([^>]*)>(.*?)(?:</notebook>|(?=<state>)|(?=<say>)|\Z)", re.S | re.I)
 STATE = re.compile(r"<state>\s*(\w+)\s*(?:</state>)?", re.I)
 SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
+LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
 CUE = "Look at your notebook and answer the question."
@@ -133,26 +135,58 @@ def _read(content: str) -> dict:
     return {"say": "", "action": "next" if found else "keep", "blocks": found, "state": state_word}
 
 
+def learned(content: str) -> list[dict]:
+    """The learning-board lines in one reply: how = got (the learner did it) or shown (the tutor did)."""
+    out = []
+    for m in LEARNED.finditer(REPORT.sub("", content or "")):
+        text = _plain(" ".join(m.group(2).split()))[:160]
+        if text:
+            out.append({"how": "shown" if "shown" in m.group(1).lower() else "got", "text": text})
+    return out
+
+
 def parse(content: str, cue: bool = True) -> dict:
     """One tutor reply, ready for the screen. `cue` adds the spoken invitation to answer."""
-    return _tidy(_read(content), cue)
+    return _tidy(_read(LEARNED.sub("", content or "")), cue)
 
 
 def screen(messages: list[dict]) -> dict:
     """What the lesson screen shows after these messages. The notebook is rebuilt by replaying every reply, so a
     lesson that was left for later comes back with the same page."""
     board: list[dict] = []
-    say, state, finished, fresh, turns = "", "open", False, 0, 0
+    say, state, finished, fresh, turns, page = "", "open", False, 0, 0, 0
+    asked, wins, earlier = "", {}, []
     for m in messages:
         if m.get("role") != "assistant":
+            # the learner's own words stay in the notebook, under what they were answering
+            text = m.get("content", "")
+            if board and text not in ("END SESSION", "Next, please.") and not text.startswith("<correction_request"):
+                board = board + [{"type": "answer", "text": text}]
             continue
         p = parse(m.get("content", ""))
+        noted = learned(m.get("content", ""))
         if not p["say"] and not p["blocks"] and not p["state"]:
             continue                                  # only the report
         turns += 1
         say = p["say"]
+        for b in p["blocks"]:
+            if b["type"] == "question":
+                asked = b["text"]
+        # the board still fills when the tutor writes no <learned> line: the question it was about is noted
+        if not noted and p["state"] in ("solved", "shown") and p["state"] != state and asked:
+            noted = [{"how": "got" if p["state"] == "solved" else "shown", "text": asked[:160]}]
+        for w in noted:
+            key = w["text"].lower()
+            if key not in wins or w["how"] == "got":          # shown first, done alone later: it becomes "got"
+                wins[key] = w
         fresh = len(board)
         if p["blocks"] and p["action"] != "keep":
+            if p["action"] in ("new", "next"):
+                if board:                                     # the page being left can be opened again
+                    label = next((b["text"] for b in reversed(board) if b["type"] == "question"), "") \
+                        or next((b["text"] for b in board if b.get("text")), "Page")
+                    earlier.append({"page": page, "label": label[:90], "blocks": board})
+                page += 1                                     # the learner's marks belong to a page
             if p["action"] == "new":
                 board = []
             elif p["action"] == "next":               # a reading passage stays while its questions change
@@ -164,7 +198,8 @@ def screen(messages: list[dict]) -> dict:
             board = board + p["blocks"]
         state = p["state"] or "open"
         finished = finished or state == "finished"
-    return {"say": say, "board": board, "state": state, "finished": finished, "fresh": fresh, "turns": turns}
+    return {"say": say, "board": board, "state": state, "finished": finished, "fresh": fresh, "turns": turns,
+            "page": page, "learned": list(wins.values()), "earlier": earlier}
 
 
 def as_text(content: str) -> str:

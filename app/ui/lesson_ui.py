@@ -73,6 +73,8 @@ class LessonPanel(QWidget):
         self.view.send.connect(self._web_send)
         self.view.end.connect(self._end)
         self.view.later.connect(self._later)
+        self.view.theme.connect(lambda t: self.page.window().set_ui_theme(t))
+        self.view.marked.connect(self._marked)
         if self.view.web is not None:      # 0.19.4: the page has its own title, answer box and buttons
             v.setContentsMargins(0, 0, 0, 0)
             v.setSpacing(0)
@@ -88,6 +90,11 @@ class LessonPanel(QWidget):
             return True
         return super().eventFilter(obj, ev)
 
+    def _marked(self, marks: dict) -> None:
+        if self.chat and self.chat.started:
+            self.chat.marks = marks
+            self.chat.save()
+
     # ------------------------------------------------------------ opening
     def open(self, session_id: int) -> None:
         db = self.ctx.db
@@ -99,6 +106,8 @@ class LessonPanel(QWidget):
         self.sub.setText(wording)
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
+        self.view.subject = s["subject_code"]
+        self.view.set_marks(self.chat.marks)
         self._note("")
         self._render()
         if not self._load_account():
@@ -115,7 +124,7 @@ class LessonPanel(QWidget):
         """Credits and levels. False when the lesson cannot go on yet (and says why on screen)."""
         c = client_for(self.ctx)
         try:
-            self.account = run_responsive(c.account, busy_text="Checking your credits...", parent=self.page)
+            self.account = run_responsive(c.account, busy_text="Getting your lesson ready...", parent=self.page)
         except PremiumError as exc:
             if exc.code in GATE_CODES:
                 return self._through_gate()

@@ -20,7 +20,7 @@ from app.premium.client import PremiumClient, PremiumError, Reply
 LESSON_PROVIDER = "claude"        # lessons use the report wrapper of this workflow: <session_report> ... </session_report>
 START_TEXT = "Hello, I am ready to start."
 END_TEXT = "END SESSION"
-SCREEN = "notebook1"              # tells the server this app shows spoken line + notebook (app/premium/notebook.py)
+SCREEN = "notebook2"              # tells the server this app shows spoken line + notebook (app/premium/notebook.py)
 
 
 class LessonError(Exception):
@@ -78,6 +78,7 @@ class LessonChat:
         self.level = level
         self.messages: list[dict] = []
         self.last: Reply | None = None
+        self.marks: dict = {}              # what the learner wrote or highlighted, by notebook page
         d = sessions.get_draft(db, session_id)
         try:
             state = json.loads(d["state_json"]) if d and d.get("state_json") else {}
@@ -87,9 +88,12 @@ class LessonChat:
             self.messages = [m for m in state["chat"] if isinstance(m, dict) and m.get("role") in ("user", "assistant")
                              and isinstance(m.get("content"), str)]
             self.level = state.get("level") or level
+        if isinstance(state, dict) and isinstance(state.get("marks"), dict):
+            self.marks = state["marks"]
 
     def save(self) -> None:
-        sessions.save_draft(self.db, self.session_id, {"chat": self.messages, "level": self.level, "lesson": True})
+        sessions.save_draft(self.db, self.session_id, {"chat": self.messages, "level": self.level, "lesson": True,
+                                                       "marks": self.marks})
 
     @property
     def started(self) -> bool:

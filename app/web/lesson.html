@@ -15,6 +15,7 @@
       <button class="ctrl" id="again" disabled>Say that again</button>
       <button class="ctrl" id="mute" aria-pressed="false" hidden>Turn voice on</button>
       <span class="voice-note" id="voiceNote" role="status"></span>
+      <button class="ctrl" id="theme">Light theme</button>
       <span class="divider"></span>
       <button class="ctrl" id="later">Leave for later</button>
       <button class="ctrl" id="end" disabled>Finish lesson</button>
@@ -27,17 +28,46 @@
       <div class="voice-zone" aria-live="polite"><div class="voice-text" id="voice"></div></div>
     </section>
     <section class="notebook" id="shell" aria-label="Notebook">
-      <div class="notebook-scroll" id="board"></div>
+      <div class="tools" role="toolbar" aria-label="Writing tools">
+        <button data-tool="pen">Pen</button><button data-tool="high">Highlighter</button><button data-tool="type">Type</button><button data-tool="erase">Eraser</button>
+        <button id="finger" aria-pressed="false" hidden>Draw with finger</button>
+        <span class="grow"></span>
+        <button id="convert">Convert to text</button><button id="undo">Undo</button><button id="clear">Clear my marks</button>
+      </div>
+      <nav class="earlier" id="earlier" aria-label="Earlier questions" hidden>
+        <button id="earlierBtn" aria-expanded="false"></button>
+        <button id="backNow" hidden>Back to the current question</button>
+        <ul id="earlierList" hidden></ul>
+      </nav>
+      <div class="notebook-scroll" id="scroll"><div class="sheet" id="sheet"><div id="board"></div><canvas id="ink" aria-label="Your writing"></canvas><div id="notes"></div></div></div>
     </section>
+    <aside class="side">
+      <section class="learned" aria-label="Learned so far"><h2>Learned so far</h2><div class="count" id="count"></div><ul id="learned"></ul></section>
+      <section class="calc" id="calc" aria-label="Calculator" hidden>
+        <div class="calc-head"><button id="angle">DEG</button><button id="useAns">Use in answer</button><button id="calcClose">Close</button></div>
+        <div class="screen"><input id="expr" aria-label="Calculation" autocomplete="off" spellcheck="false"><output id="value"></output></div>
+        <div class="keys" id="keys"></div>
+      </section>
+    </aside>
   </main>
   <footer class="dock">
-    <input type="text" id="answer" class="answer" autocomplete="off" spellcheck="true"
-           placeholder="Type an answer, ask a question, or say you are stuck">
-    <button class="box-btn next" id="next" hidden>Next</button>
-    <button class="box-btn next" id="finish" hidden>Finish lesson</button>
-    <button class="box-btn" id="send">Send</button>
+    <div class="composer">
+      <textarea id="answer" rows="2" spellcheck="true" aria-label="Your answer"
+                placeholder="Type an answer, ask a question, or say you are stuck"></textarea>
+      <div class="composer-row">
+        <button class="chip" id="symbolsBtn" aria-expanded="false">√ x² π</button>
+        <button class="chip" id="calcBtn" aria-pressed="false" hidden>Calculator</button>
+        <span class="symbols" id="symbols" hidden></span>
+        <span class="grow"></span>
+        <span class="hint">Enter sends · Shift+Enter new line</span>
+        <button class="box-btn next" id="next" hidden>Next</button>
+        <button class="box-btn next" id="finish" hidden>Finish lesson</button>
+        <button class="box-btn send" id="send">Send</button>
+      </div>
+    </div>
   </footer>
 </div>
+<script src="tools.js"></script>
 <script src="lesson.js"></script>
 </body>
 </html>

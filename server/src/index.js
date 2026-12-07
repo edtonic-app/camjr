@@ -100,6 +100,13 @@ const NOTEBOOK_STYLE = [
   'The session report at the end is written exactly as the instructions above require, without these parts.',
 ].join('\n');
 
+// 0.23.0: apps that send screen "notebook2" also show a learning board.
+const LEARNED_STYLE = [
+  'The screen also has a LEARNING BOARD. When this reply shows that the learner has just learned something, add after the three parts one more part:',
+  '<learned how="got">One short plain sentence, under 15 words, naming the idea or method.</learned>',
+  'Use how="got" when the learner did it themselves, how="shown" when you had to show them. Never repeat an earlier line, never add one for a greeting, a question or a wrong try, and never mention the board in say.',
+].join('\n');
+
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HEX64 = /^[0-9a-f]{64}$/;
 const MAX_BODY = 4 * 1024 * 1024;
@@ -329,9 +336,12 @@ async function me(request, env) {
   const settings = await loadSettings(env.DB);
   if (acc.link_id) await env.DB.prepare('UPDATE links SET last_seen = ? WHERE id = ?').bind(now(), acc.link_id).run();
   const recent = await env.DB.prepare(
-    // the online voice (0.20, since removed) was charged a sentence at a time: those show as one line an hour
-    "SELECT MAX(at) AS at, kind, SUM(amount) AS amount, level FROM ledger WHERE account_id = ? AND status != 'released' "
-    + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT 20")
+    // one line for each lesson (0.23.0). The online voice (0.20, since removed) shows as one line an hour
+    "SELECT MAX(at) AS at, kind, SUM(amount) AS amount, MAX(level) AS level, "
+    + "CASE WHEN reason LIKE 'lesson:%' AND kind = 'chat' THEN substr(reason, 8) END AS lesson "
+    + "FROM ledger WHERE account_id = ? AND status != 'released' "
+    + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) WHEN kind = 'chat' AND reason LIKE 'lesson:%' THEN reason "
+    + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT 20")
     .bind(acc.id).all();
   const st = await studentState(env.DB, acc.id);
   return reply({ account: acc.id, balance_paise: acc.balance, levels: publicLevels(settings), recent: recent.results,
@@ -525,9 +535,13 @@ async function chat(request, env, lessonHook = null) {
   let brief = '';
   if (lessonHook) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
-    brief = `${await lessonHook(body)}\n\n${body.screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE}`;
+    const style = body.screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
+      : body.screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE;
+    brief = `${await lessonHook(body)}\n\n${style}`;
   }
 
+  // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
+  const ref = lessonHook && /^[A-Za-z0-9-]{4,40}$/.test(String(body.session_ref || '')) ? `lesson:${body.session_ref}` : null;
   const t = now();
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM ledger WHERE account_id = ? AND kind = 'chat' AND at > ?")
     .bind(acc.id, t - 60).first();
@@ -590,9 +604,9 @@ async function chat(request, env, lessonHook = null) {
   const wanted = chargeFor(costUsd, settings);
   await env.DB.batch([
     env.DB.prepare(`UPDATE ledger SET amount = -MIN(?1, ?2 + (SELECT balance FROM accounts WHERE id = ?3)), status = 'done',
-        model = ?4, cost_usd = ?5, tokens_in = ?6, tokens_out = ?7 WHERE id = ?8`)
+        model = ?4, cost_usd = ?5, tokens_in = ?6, tokens_out = ?7, reason = ?9 WHERE id = ?8`)
       .bind(wanted, hold, acc.id, String(data.model || model).slice(0, 120), costUsd, usage.prompt_tokens || 0,
-        usage.completion_tokens || 0, ledgerId),
+        usage.completion_tokens || 0, ledgerId, ref),
     env.DB.prepare('UPDATE accounts SET balance = balance + ?1 + (SELECT amount FROM ledger WHERE id = ?2) WHERE id = ?3')
       .bind(hold, ledgerId, acc.id),
   ]);

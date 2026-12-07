@@ -46,6 +46,9 @@ class _Win:
     def setWindowOpacity(self, v):
         self.opacity = v
 
+    def showMaximized(self):  # noqa: N802 - Qt name
+        self.show()
+
     def show(self):
         self.shown = True
 

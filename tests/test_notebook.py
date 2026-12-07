@@ -82,3 +82,28 @@ Why did others reject the claim? Give two reasons. [2 marks]
     assert p["blocks"][1]["text"] == 'The scientist claimed: "This medicine is 100% effective."'
     assert notebook.parse('<say>Have a go.</say><notebook action="new">\n? 3 * 4 * 5\n</notebook>')["say"] == "Have a go."
     assert notebook.blocks("? 3 * 4 * 5")[0]["text"] == "3 * 4 * 5"
+
+
+def test_the_learning_board_fills_with_or_without_the_tutor_writing_it():
+    q = a('<say>Try.</say><notebook action="new">\n? Find x.\n</notebook><state>open</state>')
+    shown = a('<say>Here.</say><notebook action="add">\n= 12\n</notebook><state>shown</state>')
+    s = notebook.screen([q, {"role": "user", "content": "no idea"}, shown])
+    assert s["learned"] == [{"how": "shown", "text": "Find x."}] and s["page"] == 1
+    assert [b["type"] for b in s["board"]] == ["question", "answer", "result"] and s["board"][1]["text"] == "no idea"
+    turned = notebook.screen([q, {"role": "user", "content": "12"}, a('<say>Next.</say><notebook action="next">\n? Two?\n</notebook>')])
+    assert turned["earlier"][0]["label"] == "Find x." and turned["earlier"][0]["blocks"][1] == {"type": "answer", "text": "12"}
+    line = a('<say>Yes.</say><notebook action="keep"></notebook><state>solved</state>\n'
+             '<learned how="got">Subtract the squares.</learned>')
+    s = notebook.screen([q, line])
+    assert s["learned"] == [{"how": "got", "text": "Subtract the squares."}]
+    assert "Subtract" not in notebook.as_text(line["content"]) and "Subtract" not in str(s["board"])
+
+
+def test_handwriting_is_grouped_into_lines():
+    from app.ui import ink
+    top_right, top_left, below = [[80, 10], [90, 30]], [[10, 12], [20, 28]], [[10, 60], [20, 80]]
+    assert ink.lines([below, top_right, top_left]) == [[top_left, top_right], [below]]
+    try:
+        ink.recognise([top_left])
+    except ink.InkError as exc:
+        assert str(exc)                          # no recogniser here: a plain sentence, never a crash
