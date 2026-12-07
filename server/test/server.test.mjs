@@ -955,3 +955,18 @@ test('the online voice is gone: no speak request, no voice offer, no voice setti
   const s = (await call('/v1/admin/settings', { admin: ADMIN })).data;
   assert.ok(!JSON.stringify(s).includes('voice_usd_per_million'));
 });
+
+test('lessons: the session report gets its own longer reply limit, and notes written to the learner', async () => {
+  await publish();
+  const a = await enroll(hex('win-LS9'), hex('board-LS9'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  const everyday = await lessonMsg(a.data.token);
+  assert.equal(everyday.status, 200);
+  const first = ai.calls.at(-1).body;
+  assert.ok(first.max_tokens < 12000);
+  assert.match(first.messages[0].content, /student_well/);
+  for (const over of [{ report: true }, { messages: [{ role: 'user', content: 'END SESSION' }] }]) {
+    assert.equal((await lessonMsg(a.data.token, over)).status, 200);
+    assert.equal(ai.calls.at(-1).body.max_tokens, 12000);
+  }
+});

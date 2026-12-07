@@ -1,4 +1,4 @@
-# CamJr - version 0.24.0
+# CamJr - version 0.25.0
 
 A Windows desktop app for the Cambridge Lower Secondary Stage 9 AI tutoring workflow
 (Mathematics 0862, English 0861, Science 0893), built from the five design documents:
@@ -177,6 +177,7 @@ unzipped 0.1.0 source folder:
 
 - **0.23.0** - One lesson prompt per objective: page mapping (`app/core/pagemap.py`), examiner report linking (`app/core/reportmap.py`), Studio generation and approval (`app/core/lessonprompt.py`; approved files in the master folder, `lesson-prompts/`). The server teaches an approved objective from shared rules + that prompt + the student record (`server/src/brief.js`; needs "Deploy credits server"). No database change.
 - **0.24.0** - In-app lessons end on their own screen (`app/premium/ending.py`, `app/web/lesson.*`): saving, summary or results pending; a report that stays invalid after the retry limit is filed as provisional (Report Issues) instead of opening the copy-and-paste step. The learner app uses its own cards and notices instead of Windows message boxes. No database or server change.
+- **0.25.0** - Session reports get their own reply limit on the server (12000 tokens) and a cut-off report is not retried. Reports carry `summary.student_well` / `student_next`, the only tutor text on the end screen. Needs "Deploy credits server". No database change.
 - **0.21.0** - The tutor's voice is made on the learner's computer (`app/speech`: Kokoro-82M through onnxruntime, British dictionaries). The voice pack (`tools/voice_pack.py`, release `voice-1`) is a one-time download into the data folder. The online voice (`/v1/speak`, Studio *Tutor voice*) is removed; needs "Deploy credits server".
 - **0.20.1** - The voice streams (`/v1/speak` with `stream`, raw 16-bit sound played by `QAudioSink`); timing noted on each voice line. Deploy the server.
 - **0.20.0** - Natural tutor voice: server `/v1/speak` (charged by the character, off until the owner switches it on), `app/ui/voice.py` plays it, Studio "Tutor voice...". Consent notice 2026-12-b. Deploy the server.

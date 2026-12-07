@@ -15,6 +15,7 @@ import json
 from app.config import Settings
 from app.core import curriculum, repository, sessions
 from app.db.connection import Database
+from app.logging_setup import get_logger
 from app.premium.client import PremiumClient, PremiumError, Reply
 
 LESSON_PROVIDER = "claude"        # lessons use the report wrapper of this workflow: <session_report> ... </session_report>
@@ -106,11 +107,14 @@ class LessonChat:
     # The screen runs the network call on a background thread, and the database must stay on the main thread: so a
     # message is three steps - prepare (database), deliver (network only), accept (database). `send` does all three,
     # with `net` (default: deliver itself) as the way to run the network step, e.g. on a background thread.
-    def prepare(self, text: str) -> dict:
+    def prepare(self, text: str, report: bool = False) -> dict:
         text = (text or "").strip()
         if not text:
             raise LessonError("Type something first.")
-        return lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": text}])
+        body = lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": text}])
+        if report:
+            body["report"] = True          # 0.25.0: the server allows a longer reply for the session report
+        return body
 
     def deliver(self, body: dict) -> Reply:
         r = self.client.lesson(body)
@@ -125,8 +129,8 @@ class LessonChat:
         self.save()
         return r
 
-    def send(self, text: str, net=None) -> Reply:
-        body = self.prepare(text)
+    def send(self, text: str, net=None, report: bool = False) -> Reply:
+        body = self.prepare(text, report)
         return self.accept(text, (net or self.deliver)(body))
 
     def begin(self, net=None) -> Reply:
@@ -140,6 +144,13 @@ class LessonChat:
                 break
         return None
 
+    def _cut_off(self, text: str) -> bool:
+        cut = (self.last is not None and self.last.text == text and self.last.finish == "length") or \
+            ("<session_report>" in text and "</session_report>" not in text)
+        if cut:
+            get_logger().warning("The session report of session %s was cut off", self.session_id)
+        return cut
+
     def finish(self, net=None, step=None) -> sessions.SubmitResult:
         """Ask the tutor for the report (unless it has just written it), let the app check it, and when the checker
         asks for corrections, pass them to the tutor - up to the app's retry limit. The last result is returned."""
@@ -147,13 +158,15 @@ class LessonChat:
         step(0)
         text = self._report_text()
         if text is None:
-            text = self.send(END_TEXT, net).text
+            text = self.send(END_TEXT, net, report=True).text
         sessions.mark_started(self.db, self.session_id)
         sessions.save_draft(self.db, self.session_id, None, text)
         step(1)
         res = sessions.submit_report(self.db, self.settings, self.session_id, text)
-        while not res.accepted and not res.already and res.correction_prompt and res.retries_left > 0:
-            text = self.send(res.correction_prompt, net).text
+        # 0.25.0: a report that was cut off is not sent for correction - the rewrite would be paid for and cut again
+        while not res.accepted and not res.already and res.correction_prompt and res.retries_left > 0 \
+                and not self._cut_off(text):
+            text = self.send(res.correction_prompt, net, report=True).text
             sessions.save_draft(self.db, self.session_id, None, text)
             res = sessions.submit_report(self.db, self.settings, self.session_id, text)
         return res

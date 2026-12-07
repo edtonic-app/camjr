@@ -59,7 +59,8 @@ ENVELOPE = [
         f("item_id", "str", required=False), f("lo_code", "str"), f("error_type", "str"),
         f("description", "text"), f("diagnosis_status", "enum", enum=DIAG_STATUS)]),
     f("summary", "obj", of=[f("practised", "text"), f("strengths", "text"), f("gaps", "text"),
-                            f("next_step", "text")]),
+                            f("next_step", "text"),
+                            f("student_well", "text", required=False), f("student_next", "text", required=False)]),
     f("uncertainty_notes", "list_str", required=False),
 ]
 

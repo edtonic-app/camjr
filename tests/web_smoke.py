@@ -336,15 +336,15 @@ check(until(lambda: run_js("!document.getElementById('ending').hidden && documen
       "saving shows where it is up to")
 lesson_shot("13-end-saving")
 view.ending(ending.done({"objectives": [{"awarded": 6, "available": 8}], "minutes": 20,
-                         "strengths": "Spotting the longest side and squaring correctly. <b>x</b>",
-                         "gaps": "Finding a shorter side, where you subtract."}, "Maths · Pythagoras"))
+                         "student_well": "You spotted the longest side and squared correctly. <b>x</b>",
+                         "student_next": "Next, find a shorter side, where you subtract."}, "Maths · Pythagoras"))
 check(until(lambda: run_js("document.querySelector('#endScore b').textContent === '6 / 8' && !document.querySelector('#endCards b')")),
       "the summary shows the marks, and the tutor's words stay text")
 lesson_shot("14-end-summary")
 run_js("document.querySelector('#endButtons .primary').click()")
 check(until(lambda: picked == ["again"]), "a button on the summary reaches the app")
 view.ending(ending.pending(True))
-check(until(lambda: run_js("document.getElementById('endNote').textContent.includes(\"won't count\")")), "results pending")
+check(until(lambda: run_js("document.getElementById('endNote').textContent.includes(\"hasn't counted\")")), "results pending")
 lesson_shot("15-end-pending")
 view.ending(None)
 check(until(lambda: run_js("document.getElementById('ending').hidden")), "the end screen goes away")

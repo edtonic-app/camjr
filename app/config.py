@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.24.0"
+APP_VERSION = "0.25.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = False
@@ -27,6 +27,11 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.25.0": [
+        "The report at the end of a lesson has more room, so it is no longer cut off partway.",
+        "Your summary now speaks to you: what you did well and what to practise next.",
+        "If a lesson can't be marked, CamJr says so plainly.",
+    ],
     "0.24.0": [
         "Finishing a lesson now happens by itself: saving, then your summary. No report to copy, paste or fix.",
         "If your results can't be checked yet, the lesson is still saved and nothing is counted until it has been.",

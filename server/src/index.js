@@ -100,6 +100,16 @@ const NOTEBOOK_STYLE = [
   'The session report at the end is written exactly as the instructions above require, without these parts.',
 ].join('\n');
 
+// 0.25.0: the end-of-lesson screen shows only words written to the learner. Added here, so no lessons need republishing.
+const REPORT_NOTES = 'In the session report, "summary" also has "student_well" and "student_next": one or two short, kind, specific sentences each, written to the learner as "you", with no codes or labels and nothing about behaviour, effort, attention or mood. These two are shown to the learner. "strengths" and "gaps" stay as notes for the adult.';
+
+// 0.25.0: a session report is long. It has its own reply limit, whatever the level's everyday limit is.
+const REPORT_MAX_TOKENS = 12000;
+const isReport = (body) => {
+  const last = body.messages[body.messages.length - 1];
+  return body.report === true || (last && last.role === 'user' && last.content === 'END SESSION');
+};
+
 // 0.23.0: apps that send screen "notebook2" also show a learning board.
 const LEARNED_STYLE = [
   'The screen also has a LEARNING BOARD. When this reply shows that the learner has just learned something, add after the three parts one more part:',
@@ -537,7 +547,7 @@ async function chat(request, env, lessonHook = null) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
     const style = body.screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
       : body.screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE;
-    brief = `${await lessonHook(body)}\n\n${style}`;
+    brief = `${await lessonHook(body)}\n\n${style}\n\n${REPORT_NOTES}`;
   }
 
   // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
@@ -566,7 +576,8 @@ async function chat(request, env, lessonHook = null) {
     ]);
   };
 
-  const maxTokens = Math.min(Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? body.max_tokens : level.max_tokens, level.max_tokens);
+  const asked = Math.min(Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? body.max_tokens : level.max_tokens, level.max_tokens);
+  const maxTokens = lessonHook && isReport(body) ? Math.max(level.max_tokens, REPORT_MAX_TOKENS) : asked;
   let data;
   try {
     const res = await fetch(env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions', {
@@ -584,7 +595,7 @@ async function chat(request, env, lessonHook = null) {
         reasoning: level.thinking === 'off' ? { enabled: false } : { effort: level.thinking, exclude: true },
         user: acc.id,
       }),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(lessonHook && isReport(body) ? 140000 : 120000),   // the app waits 150 s
     });
     data = await res.json().catch(() => null);
     if (!res.ok || !data || !Array.isArray(data.choices) || !data.choices.length) {
