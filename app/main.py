@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -208,21 +209,40 @@ def _web_self_test(win, out: str) -> None:
 
 
 def _voice_self_test(out: str) -> int:
-    """CAMJR_SELFTEST_VOICE=<file>: the build check proves the packaged app can use the sound parts for the voice."""
+    """CAMJR_SELFTEST_VOICE=<file>: the build check proves the packaged app can make and play speech. With
+    CAMJR_SELFTEST_VOICE_PACK=<folder of an unpacked voice pack> a real sentence is made."""
+    from PySide6 import QtWebEngineWidgets  # noqa: F401 - loaded first, as in the app (shared Windows libraries)
     from PySide6.QtWidgets import QApplication as _A
     app = _A.instance() or _A([])
     try:
+        import numpy  # noqa: F401
+        import onnxruntime  # noqa: F401
+        from app.speech import pack
+        from app.speech.engine import RATE, Engine
         from app.ui import voice
+        said = b""
+        where = os.environ.get("CAMJR_SELFTEST_VOICE_PACK")
+        if where:
+            if not pack.installed(Path(where)):
+                raise RuntimeError("the voice pack's files are not the expected ones")
+            engine = Engine(Path(where))
+            engine.load()
+            began = time.monotonic()
+            said = engine.sound("Look at your notebook. The side is 5 cm.")
+            took = time.monotonic() - began
+            if len(said) < RATE:
+                raise RuntimeError("no speech was made")
+        status = "ok: speech parts load"
+        if said:
+            status += f"; {len(said) / (2 * RATE):.1f} s of speech made in {took:.1f} s"
         device = voice.QMediaDevices.defaultAudioOutput()
-        if device.isNull():
-            status = "ok: sound parts load (this machine has no speaker)"
-        else:
-            speaker = voice.Output(24000, 1)
-            speaker.write(bytes(4800))
+        if not device.isNull():
+            speaker = voice.Output(RATE, 1)
+            speaker.write(said[:4800] or bytes(4800))
             speaker.stop()
-            status = f"ok: played on {device.description()}"
+            status += f"; played on {device.description()}"
     except Exception as exc:  # noqa: BLE001
-        status = f"fail: {exc}"
+        status = f"fail: {exc!r}"
     Path(out).write_text(status, encoding="utf-8")
     app.quit()
     return 0

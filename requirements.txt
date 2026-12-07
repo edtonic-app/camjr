@@ -9,6 +9,9 @@ python-pptx==1.0.2
 openpyxl==3.1.5
 cryptography==46.0.3          # v0.13.0: content sent to Student computers is encrypted (AES-256-GCM)
 segno==1.6.6                  # v0.16.8: QR code for UPI top-ups (pure Python, no other packages)
+# v0.21.0: the tutor's voice is made on the learner's computer (the model itself is a separate download)
+onnxruntime==1.32.0
+numpy==2.5.5
 # v0.9.0: Windows' built-in text recognition (part of Windows; these are only the Python bindings)
 winrt-runtime==4.2.1; sys_platform == "win32"
 winrt-Windows.Foundation==4!10.0.28000.2957; sys_platform == "win32"

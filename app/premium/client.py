@@ -14,9 +14,7 @@ Errors come back as PremiumError with a short code the screens can act on:
 from __future__ import annotations
 
 import base64
-import http.client
 import json
-import re
 import secrets
 import urllib.error
 import urllib.request
@@ -71,8 +69,6 @@ class Account:
     linked: bool = True
     student: str = ""          # the child's first name
     consent: str = "active"    # none, agreed, active, withdrawn
-    voice_on: bool = False     # 0.20.0: the server offers a natural voice
-    voice_paise: int = 0       # about what a spoken reply costs
 
     @property
     def premium(self) -> bool:
@@ -254,8 +250,7 @@ class PremiumClient:
                       int(t.get("min_paise") or 0), int(t.get("max_paise") or 0))
         return Account(d["account"], int(d.get("balance_paise") or 0), _levels(d.get("levels")), False,
                        list(d.get("recent") or []), topup, bool(d.get("blocked")), bool(d.get("linked", True)),
-                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"),
-                       bool((d.get("voice") or {}).get("on")), int((d.get("voice") or {}).get("paise_per_reply") or 0))
+                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"))
 
     def start_topup(self, amount_paise: int) -> dict:
         """Ask the server for a payment link: {id, url, amount_paise, status, expires_at}."""
@@ -324,50 +319,6 @@ class PremiumClient:
         d = self._authed("POST", "/v1/chat", body)
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))
-
-    def speak(self, text: str):
-        """One sentence of the tutor's line as sound, handed over as it arrives: (samples a second, channels, an
-        iterator of 16-bit sound). Charged by the server only when sound comes. Safe to call from a background
-        thread: it only reads the saved link (no sign-in is attempted here)."""
-        if not self.server:
-            raise PremiumError("no_server", "Premium is not set up on this computer.")
-        req = urllib.request.Request(
-            self.server + "/v1/speak", method="POST",
-            data=json.dumps({"text": text[:600], "stream": True}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": f"CamJr/{self.app_version or 'dev'}",
-                     "Authorization": f"Bearer {self._load().get('token')}"})
-        offline = "Can't reach the tutor's voice right now."
-        try:
-            r = self._open(req, timeout=20)
-        except urllib.error.HTTPError as exc:
-            try:
-                payload = json.loads(exc.read().decode("utf-8") or "{}")
-            except ValueError:
-                payload = {}
-            raise PremiumError(str(payload.get("error") or f"http_{exc.code}"),
-                               str(payload.get("message") or offline), exc.code, payload) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise PremiumError("offline", offline) from exc
-        kind = str(r.headers.get("content-type") or "")
-        if "json" in kind:                       # an older server: no streaming
-            r.close()
-            raise PremiumError("voice_off", "The credits server is older than this app.")
-        rate = re.search(r"rate=(\d+)", kind)
-        channels = re.search(r"channels=(\d+)", kind)
-
-        def pieces():
-            read = getattr(r, "read1", r.read)
-            try:
-                with r:
-                    while True:
-                        piece = read(8192)
-                        if not piece:
-                            return
-                        yield piece
-            except (OSError, http.client.HTTPException) as exc:
-                raise PremiumError("offline", offline) from exc
-
-        return int(rate.group(1)) if rate else 24000, int(channels.group(1)) if channels else 1, pieces()
 
     def lesson(self, body: dict, max_tokens: int | None = None) -> Reply:
         """0.18.0: one message of a lesson. The server builds the teaching brief from the published lesson; this

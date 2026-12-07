@@ -1,12 +1,16 @@
-"""0.20.0 - the tutor's natural voice: what is asked for, and when the voice gives up (nothing is really played)."""
+"""0.21.0 - the tutor's voice made on this computer: the player, the pack download, the words and the lesson switch.
+Nothing is really played and the speech model is not needed."""
+import hashlib
 import io
 import threading
 import time
+import zipfile
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from app.premium.client import PremiumClient, PremiumError
+from app.config import Settings
+from app.speech import engine, pack, words
 from app.ui import voice
 
 
@@ -109,7 +113,7 @@ def test_twice_too_slow_gives_up(qapp, spoken):
 def test_sound_that_breaks_off_is_played_as_far_as_it_came_and_asked_for_again(qapp, spoken):
     def pieces():
         yield SECOND[:24000]
-        raise PremiumError("offline", "x")
+        raise OSError("x")
 
     asked = []
     spoken.fetch = lambda text: asked.append(text) or (24000, 1, pieces())
@@ -119,35 +123,119 @@ def test_sound_that_breaks_off_is_played_as_far_as_it_came_and_asked_for_again(q
     assert until(qapp, lambda: spoken.ended == [1, 2]) and len(asked) == 2
 
 
-@pytest.mark.parametrize("code,why", [("no_credits", "credit"), ("voice_off", "off")])
-def test_no_credit_or_switched_off_stops_at_once(qapp, spoken, code, why):
+def test_a_voice_that_fails_gives_up(qapp, spoken):
     def fetch(text):
-        raise PremiumError(code, "x")
+        raise OSError("no model")
     spoken.fetch = fetch
-    spoken.say(7, "One.")
-    assert until(qapp, lambda: spoken.gave == [why]) and spoken.quiet == [7]
+    spoken.say(1, "One.")
+    assert until(qapp, lambda: spoken.quiet == [1])
+    spoken.say(2, "Two.")
+    assert until(qapp, lambda: spoken.gave == ["failed"])
 
 
-def test_the_server_sound_is_read_as_it_comes(tmp_path):
+# ---------------------------------------------------------------- the pack
+CONTENT = {"model.onnx": b"m" * 5000, "vocab.json": b"{}"}
+
+
+@pytest.fixture
+def small(monkeypatch):
+    monkeypatch.setattr(pack, "FILES", {n: (len(d), hashlib.sha256(d).hexdigest()) for n, d in CONTENT.items()})
+    monkeypatch.setattr(pack, "SPACE_MB", 1)
+
+
+def served(files):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+
     class Reply(io.BytesIO):
-        headers = {"content-type": "audio/pcm;rate=22050;channels=1"}
+        headers = {"Content-Length": str(len(out.getvalue()))}
 
-    seen = {}
-
-    def opener(req, timeout=None):
-        seen["body"] = req.data
-        return Reply(b"abcd")
-
-    rate, channels, pieces = PremiumClient("https://x.test", tmp_path / "p.json", opener=opener).speak("Hi.")
-    assert (rate, channels, b"".join(pieces)) == (22050, 1, b"abcd") and b'"stream": true' in seen["body"]
+    return lambda req, timeout=None: Reply(out.getvalue())
 
 
-def test_the_studio_voice_settings_keep_everything_else(qapp):
-    from app.ui.premium_ui import VoiceDialog
-    d = VoiceDialog(None, {"margin": 2.5, "inr_per_usd": 90, "voice_on": False, "voice_model": "speechify/simba-3.5",
-                           "voice_name": "geffen_32", "voice_usd_per_million": 15, "levels": [1]})
-    assert "₹0.68" in d.note.text()
-    d.on.setChecked(True)
-    d.voice.setCurrentText("beatrice_32")
-    out = d.result_settings()
-    assert out["voice_on"] and out["voice_name"] == "beatrice_32" and out["levels"] == [1] and out["margin"] == 2.5
+def test_the_pack_is_installed_once_verified(tmp_path, small):
+    where = pack.folder(tmp_path)
+    seen = []
+    assert not pack.installed(where)
+    assert pack.download(where, progress=seen.append, opener=served({**CONTENT, "../evil.txt": b"x"}))
+    assert pack.installed(where) and seen and seen[-1] <= 99
+    assert sorted(p.name for p in where.iterdir()) == sorted(CONTENT)
+    assert list((tmp_path / "voice").iterdir()) == [where] and not (tmp_path / "evil.txt").exists()
+
+
+@pytest.mark.parametrize("files", [{**CONTENT, "model.onnx": b"x" * 5000}, {**CONTENT, "model.onnx": b"m" * 9000},
+                                   {"vocab.json": b"{}"}])
+def test_a_damaged_pack_is_refused(tmp_path, small, files):
+    where = pack.folder(tmp_path)
+    with pytest.raises(pack.PackError):
+        pack.download(where, opener=served(files))
+    assert not pack.installed(where) and not list((tmp_path / "voice").iterdir())
+
+
+def test_cancel_and_no_internet_leave_nothing(tmp_path, small):
+    where = pack.folder(tmp_path)
+    assert pack.download(where, cancelled=lambda: True, opener=served(CONTENT)) is False
+
+    def offline(req, timeout=None):
+        raise OSError("offline")
+
+    with pytest.raises(pack.PackError, match="internet"):
+        pack.download(where, opener=offline)
+    assert not pack.installed(where) and not list((tmp_path / "voice").iterdir())
+
+
+# ---------------------------------------------------------------- the words
+@pytest.mark.parametrize("text,said", [
+    ("6² + 8² = 100", "six squared plus eight squared equals one hundred"),
+    ("It is 1.25 m long.", "It is one point two five metres long."),
+    ("Area: 12 cm², cost ₹45.", "Area: twelve square centimetres, cost forty five rupees."),
+    ("3/4 of 1,205 is 5 - 2.", "three over four of one thousand two hundred and five is five minus two."),
+    ("The 3rd angle is -4°", "The third angle is minus four degrees"),
+])
+def test_maths_is_said_in_words(text, said):
+    assert words.spoken(text) == said
+
+
+def test_words_are_looked_up_with_their_endings():
+    p = words.Pronouncer({"cat": "kˈat", "walk": "wˈɔːk", "X": "ˈɛks", "the": "ðə", "apple": "ˈapᵊl"}, {})
+    assert p.sounds("The cats walked; the apple.") == "ðə kˈats wˈɔːkt; ði ˈapᵊl."
+    assert p.word("x") == "ˈɛks" and p.word("zub") == "zʌb"
+
+
+def test_a_long_sentence_is_made_in_parts():
+    parts = engine.pieces_of("First add the two numbers you have, then take the square root of the total, and check it. " * 2)
+    assert len(parts) > 2 and all(len(x) < 100 for x in parts)
+
+
+# ---------------------------------------------------------------- the switch in the lesson
+@pytest.fixture
+def lesson(qapp, tmp_path, small, monkeypatch):
+    from app.ui import lesson_view
+    monkeypatch.setattr(lesson_view.webshell, "usable", lambda: False)
+    monkeypatch.setattr(voice, "_download", None)
+    v = lesson_view.ChatView(Settings(tmp_path / "settings.json"))
+    v.speaker = voice.Voice()
+    v.speaker.use = lambda e: None
+    v.downloads.finished.connect(v._download_finished)
+    v.asked, v.answer = [], True
+    v.confirm_download = lambda: v.asked.append(1) or v.answer
+    return v
+
+
+def test_without_the_download_the_lesson_stays_in_text(lesson):
+    lesson.answer = False
+    lesson.handle({"type": "voice", "on": True})
+    assert lesson.asked == [1] and not lesson.downloads.running()
+    assert lesson._voice_state()["voiceOn"] is False and not lesson.settings.get("tutor_voice")
+
+
+def test_the_first_turn_on_downloads_once(qapp, lesson, monkeypatch):
+    monkeypatch.setattr(pack.download, "__defaults__", (None, None, pack.URL, served(CONTENT)))
+    lesson.handle({"type": "voice", "on": True})
+    assert until(qapp, lambda: not lesson.downloads.running() and lesson._voice_note == "The voice is ready.")
+    assert lesson._voice_state()["voiceOn"] is True
+    lesson.handle({"type": "voice", "on": False})
+    lesson.handle({"type": "voice", "on": True})
+    assert lesson.asked == [1] and lesson._voice_state()["voiceOn"] is True

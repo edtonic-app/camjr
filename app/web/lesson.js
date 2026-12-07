@@ -107,7 +107,7 @@ const Lesson = (() => {
         if (data.voiceOn && !opts.stay) {
           const id = ++utterance;
           let begun = false;
-          const waiting = later(() => { if (current && current.id === id) quiet(); }, 4500);   // the app has gone quiet
+          const waiting = later(() => { if (current && current.id === id) quiet(); }, 7500);   // the app has gone quiet
           current = {
             id, end,
             // the length may be a guess (the sound is still arriving), so only a very late end is forced
@@ -178,14 +178,14 @@ const Lesson = (() => {
     $("finish").hidden = !(data.state === "finished" && data.canEnd);
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready; });
     $("mute").classList.toggle("on", !!data.voiceOn);
-    $("mute").textContent = data.voiceOn ? "Voice on" : "Turn voice on (about " + data.price + " a reply)";
-    $("mute").title = data.voiceOn ? "Uses about " + data.price + " of your credit a reply. Press to turn it off." : "The voice uses your credit.";
+    $("mute").textContent = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on" : "Turn voice on";
+    $("mute").title = data.voiceOn ? "Press to turn the voice off." : "";
     $("mute").setAttribute("aria-pressed", String(!!data.voiceOn));
     $("mute").hidden = !data.voice;
     $("voiceNote").textContent = data.voiceNote || "";
     $("again").disabled = !data.say || data.waiting;
   }
-  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, price, voiceNote, speak} */
+  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, downloading, voiceNote, speak} */
   function set(d) {
     data = Object.assign({}, data, d);
     $("topic").textContent = data.title || "";
@@ -219,10 +219,8 @@ const Lesson = (() => {
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("again").addEventListener("click", () => Voice.say(data.say));
   $("mute").addEventListener("click", () => {
-    data.voiceOn = !data.voiceOn; data.voiceNote = ""; post({ type: "voice", on: data.voiceOn });
-    controls();
-    if (!data.voiceOn) Voice.stop(true);
-    else if (data.say && !data.waiting) Voice.say(data.say);      // hear the line on the screen straight away
+    // the app decides: turning on may first mean asking to download the voice
+    post({ type: "voice", on: !(data.voiceOn || data.downloading) });
   });
   answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(answer.value); } });
   answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor
@@ -237,7 +235,12 @@ const Lesson = (() => {
 
   return {
     set, send,
-    controls(d) { data = Object.assign(data, d); controls(); },
+    controls(d) {
+      const was = !!data.voiceOn;
+      data = Object.assign(data, d); controls();
+      if (was && !data.voiceOn) Voice.stop(true);
+      else if (!was && data.voiceOn && data.say && !data.waiting) Voice.say(data.say);   // hear the line on screen straight away
+    },
     restore(text) { answer.value = text; },
     hush() { Voice.stop(true); },
   };

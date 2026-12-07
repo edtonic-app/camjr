@@ -12,7 +12,9 @@ from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QWidget
 
 from app.config import resource_path
 from app.premium import notebook
+from app.speech import pack
 from app.ui import voice, webshell
+from app.ui.widgets import ask
 
 
 def bubble(role: str, text: str) -> str:
@@ -78,8 +80,9 @@ class ChatView(QWidget):
         self.web = None
         self.text = None
         self.speaker = None
-        self._voice_offer = (False, 0)       # (the server has a voice, paise for a reply)
         self._voice_note = ""
+        self.voice_folder = pack.folder(settings.path.parent)    # beside the records: updates leave it
+        self.downloads = voice.downloads()
         if webshell.usable() and not settings.get("classic_ui"):
             from PySide6.QtWebChannel import QWebChannel
             self.speaker = voice.Voice(self)
@@ -88,6 +91,8 @@ class ChatView(QWidget):
             self.speaker.done.connect(self.host.done)
             self.speaker.silent.connect(self.host.silent)
             self.speaker.gave_up.connect(self._voice_gave_up)
+            self.downloads.progress.connect(self._download_progress)
+            self.downloads.finished.connect(self._download_finished)
             self.web = webshell.QWebEngineView()
             page = webshell._Page(self.web)
             page.setBackgroundColor(QColor(BACKGROUND))
@@ -121,25 +126,66 @@ class ChatView(QWidget):
     def retheme(self):
         """The lesson screen is always dark, whatever the app's theme."""
 
-    def set_voice(self, on_offer: bool, paise_per_reply: int, fetch) -> None:
-        """What the server offers. Nothing is fetched unless the learner has switched the voice on."""
-        self._voice_offer = (bool(on_offer), int(paise_per_reply))
-        if self.speaker is not None:
-            self.speaker.fetch = fetch if on_offer else None
-            self._call("controls", self._voice_state())
+    # ------------------------------------------------------------ the voice
+    def voice_possible(self) -> bool:
+        return self.speaker is not None and voice.QAudioSink is not None
+
+    def _voice_on(self) -> bool:
+        return bool(self.voice_possible() and self.settings.get("tutor_voice") and pack.installed(self.voice_folder))
 
     def _voice_state(self) -> dict:
-        offered, paise = self._voice_offer
-        offered = offered and self.speaker is not None and self.speaker.available()
-        return {"voice": offered, "voiceOn": offered and bool(self.settings.get("tutor_voice")),
-                "price": f"₹{paise / 100:.2f}", "voiceNote": self._voice_note}
+        if self._voice_on():
+            self.speaker.use(voice.engine_for(self.voice_folder))
+        note = self._voice_note
+        if self.downloads.running():
+            note = f"Downloading the voice: {self.downloads.percent}%"
+        return {"voice": self.voice_possible(), "voiceOn": self._voice_on(),
+                "downloading": self.downloads.running(), "voiceNote": note}
+
+    def _voice_changed(self) -> None:
+        self._call("controls", self._voice_state())
+
+    def _turn_voice(self, on: bool) -> None:
+        self._voice_note = ""
+        if not on:
+            if self.downloads.running():
+                self.downloads.cancel()
+                self.settings.set("tutor_voice", False)
+            else:
+                self.settings.set("tutor_voice", False)
+                self.speaker.stop()
+        elif pack.installed(self.voice_folder):
+            self.settings.set("tutor_voice", True)
+            self.speaker.reset()
+        elif not self.downloads.running() and self.confirm_download():
+            self.settings.set("tutor_voice", True)       # it starts speaking once the download is in
+            self.downloads.start(self.voice_folder)
+        self._voice_changed()
+
+    def confirm_download(self) -> bool:
+        return ask(self, "Tutor's voice",
+                   f"Download the tutor's voice (about {pack.DOWNLOAD_MB} MB, once)?\n\n"
+                   "It stays on this computer, also after updates. The lesson works without it, in text.",
+                   "Download", "Not now")
+
+    def _download_progress(self, _percent: int) -> None:
+        self._voice_changed()
+
+    def _download_finished(self, result: str) -> None:
+        if result:
+            self.settings.set("tutor_voice", False)
+            self._voice_note = "" if result == "cancelled" else result
+        else:
+            if self.speaker is not None:
+                self.speaker.reset()
+            self._voice_note = "The voice is ready."
+        self._voice_changed()
 
     def _voice_gave_up(self, why: str) -> None:
         self.settings.set("tutor_voice", False)
-        self._voice_note = {"slow": "The voice was too slow, so it is off.",
-                            "credit": "Not enough credit for the voice, so it is off.",
-                            "off": "The voice is not available just now."}.get(why, "The voice did not work, so it is off.")
-        self._call("controls", self._voice_state())
+        self._voice_note = ("This computer is too slow for the voice, so it is off." if why == "slow"
+                            else "The voice did not work, so it is off.")
+        self._voice_changed()
 
     def set_controls(self, can_type: bool, can_end: bool) -> None:
         self._controls = {"canType": bool(can_type), "canEnd": bool(can_end)}
@@ -158,15 +204,10 @@ class ChatView(QWidget):
         elif kind == "later":
             self.later.emit()
         elif kind == "voice":
-            self.settings.set("tutor_voice", bool(m.get("on")))
-            self._voice_note = ""
-            if m.get("on"):
-                self.speaker.reset()
-            else:
-                self.speaker.stop()
+            self._turn_voice(bool(m.get("on")))
         elif kind == "speak":
             ident = int(m.get("id") or 0)
-            if not (self.settings.get("tutor_voice") and self._voice_offer[0] and self.isVisible()
+            if not (self._voice_on() and self.isVisible()
                     and self.speaker.say(ident, str(m.get("text") or "")[:600], str(m.get("next") or "")[:600])):
                 self.host.silent.emit(ident)
         elif kind == "hush":

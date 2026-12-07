@@ -39,7 +39,7 @@ datas += collect_data_files("pptx")
 excludes = [
     "PySide6.QtWebEngineQuick", "PySide6.Qt3DCore", "PySide6.QtCharts", "PySide6.QtDataVisualization",
     "PySide6.QtBluetooth", "PySide6.QtNetworkAuth", "PySide6.QtSql", "PySide6.QtTest",
-    "tkinter", "matplotlib", "numpy", "pandas", "pytest",
+    "tkinter", "matplotlib", "pandas", "pytest",
 ]
 if EDITION == "student":
     # CamJr is built without the Studio's parts: the Google connection, importing and the AI queue.
@@ -55,6 +55,7 @@ a = Analysis(
     hiddenimports=["app.ui.main_window", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineCore",
                    "PySide6.QtWebChannel", "PySide6.QtPdf",
                    "PySide6.QtMultimedia",     # 0.20.0: the tutor's voice
+                   "numpy", "onnxruntime",     # 0.21.0: the voice is made on this computer
                    "lxml._elementpath", "openpyxl.cell._writer"],
     hookspath=[],
     runtime_hooks=[],
