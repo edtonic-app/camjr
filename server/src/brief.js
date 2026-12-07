@@ -205,6 +205,34 @@ function format(charter, sections) {
   return parts.join('\n\n');
 }
 
+// ------------------------------------------------------------------ approved lesson prompts
+const hasLessonPrompts = (charter, objs) => Array.isArray(charter.lesson_rules) && charter.lesson_rules.length > 0
+  && objs.every((o) => typeof o.lesson_prompt === 'string' && o.lesson_prompt.trim());
+
+function promptBrief(charter, objs, req, { prereq, planLines, plan }) {
+  const rules = [...charter.lesson_rules];
+  if (req.approachChange && (charter.rules || {}).approach_change) rules.unshift(charter.rules.approach_change);
+  const block = (tag, lines) => `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
+  const parts = [block('rules', rules.map((r) => `- ${r}`))];
+  for (const o of objs) {
+    const head = [`${o.lo_code}: ${o.lo_text}`];
+    if ((o.before || []).length) head.push(`Comes after: ${o.before.join('; ')}`);
+    if ((o.after || []).length) head.push(`Leads to: ${o.after.join('; ')}`);
+    parts.push(block('objective', [...head, '', o.lesson_prompt.trim()]));
+  }
+  parts.push(block('student', [`Session reference: ${req.sessionRef}`,
+    `Subject: Cambridge Lower Secondary Stage 9 ${charter.subject_names[req.subject]}`,
+    `Session type: ${charter.session_types[req.sessionType]}`,
+    ...(prereq.length ? ['Needed before this:', ...prereq] : []),
+    ...evidenceLines(req),
+    ...(req.subject === 'ENG' ? englishLines(req.spec) : [])]));
+  parts.push(block('plan', planLines));
+  // The app's own checker reads this report. There are no example questions here, so none can be named.
+  parts.push(block('report', [...reportLines(charter, req, plan),
+    'There are no example questions in this lesson: leave modelled_on empty. Mark an item you are unsure of as uncertain.']));
+  return parts.join('\n\n');
+}
+
 // ------------------------------------------------------------------ the brief
 /**
  * charter: the published wording. lessons: { lo_code: exported objective }. req: cleanRequest(...).
@@ -237,6 +265,14 @@ export function buildBrief(charter, lessons, req) {
   let excerpts = objs.flatMap((o) => o.excerpts || []);
   if (req.subject === 'ENG') excerpts = excerpts.filter((e) => e.item_type === 'passage').slice(0, 2);
   const qNote = (id) => (examples.length ? charter.examples_note : charter.examples_none);
+
+  // An objective with an approved lesson prompt (Studio, 7 Dec 2026) is taught from: shared rules + that prompt +
+  // this student's record. No example questions or book pages are sent. All chosen objectives need one.
+  if (hasLessonPrompts(charter, objs)) {
+    const text = promptBrief(charter, objs, req, { prereq, planLines, plan });
+    return { text, omitted: [], template_version: charter.template_version || '', chars: text.length,
+      examples: 0, scope: 0, lesson_prompt: true };
+  }
 
   const render = () => format(charter, {
     rules: rulesFor(charter, req.subject, req.approachChange),
@@ -299,6 +335,9 @@ export function lessonProblem(o) {
   if (typeof o.lo_code !== 'string' || !o.lo_code) return 'An objective has no code.';
   if (!SUBJECTS.includes(o.subject)) return `${o.lo_code}: unknown subject.`;
   if (typeof o.lo_text !== 'string' || !o.lo_text) return `${o.lo_code}: no wording.`;
+  if (o.lesson_prompt !== undefined && (typeof o.lesson_prompt !== 'string' || o.lesson_prompt.length > 8000)) {
+    return `${o.lo_code}: the lesson prompt must be text of at most 8000 characters.`;
+  }
   for (const k of ['examples', 'scope', 'excerpts', 'prerequisites', 'before', 'after']) {
     if (o[k] !== undefined && !Array.isArray(o[k])) return `${o.lo_code}: "${k}" must be a list.`;
   }

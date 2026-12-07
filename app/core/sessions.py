@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from app.config import (CURRICULUM_EDITION, PARSER_VERSION, PROMPT_TEMPLATE_VERSION, REPORT_SCHEMA_VERSION,
                         Settings)
-from app.core import curriculum, repository, scoring
+from app.core import curriculum, pagemap, repository, scoring
 from app.core.prompts import APPROACH_CHANGE_TEXT, PromptBuild, PromptInputs, build_prompt
 from app.core.reports import (ReportParseError, SessionContext, ValidationResult, correction_prompt, extract_json,
                               validate)
@@ -182,17 +182,21 @@ def gather_prompt_inputs(db: Database, settings: Settings, session_id: int,
             q["assets"] = repository.item_assets_for(db, q["item_key"])
             questions.append(q)
         # scope: textbook and workbook content for the objective; other teaching text as excerpts
-        n_scope = 0
+        n_scope = len(scope)
+        found = []
         for e in repository.items_for_lo(db, settings, o["lo_code"], ("explanation", "solution", "passage",
                                                                        "objective_text")):
             if e["item_key"] in excluded_refs:
                 continue
             if (e.get("source_type") or "") in BOOK_TYPES and e.get("item_type") != "passage":
-                if n_scope < MAX_SCOPE:
-                    scope.append(e)
-                    n_scope += 1
+                if len(found) < MAX_SCOPE:
+                    found.append(e)
             elif s["subject_code"] != "ENG" or e.get("item_type") == "passage":
                 excerpts.append(e)
+        # 1b: the book pages that cover the objective come first (a short note each, not the page text)
+        pages = [e for e in pagemap.scope_entries(db, o["lo_code"]) if e["item_key"] not in excluded_refs]
+        del scope[n_scope:]
+        scope += pagemap.merge_scope(pages, found, MAX_SCOPE)
     if s["subject_code"] == "ENG":          # original passages show the kind of text only; the tutor writes new ones
         excerpts = [e for e in excerpts if e.get("item_type") == "passage"][:2]
     return PromptInputs(

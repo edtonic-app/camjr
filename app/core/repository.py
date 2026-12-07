@@ -1005,6 +1005,8 @@ def _forget_knowledge(db: Database, source_key: str, item_keys: list[str], revis
         db.repo.execute("DELETE FROM entity_tags WHERE entity_type=? AND entity_ref=?", (etype, ref))
         db.repo.execute("DELETE FROM kg_edges WHERE (from_type=? AND from_ref=?) OR (to_type=? AND to_ref=?)",
                         (etype, ref, etype, ref))
+    for r in revision_ids:          # 1b: page -> objective links of this file
+        db.repo.execute("DELETE FROM kg_edges WHERE from_type IN ('page','teaching','report') AND from_ref LIKE ?", (f"{r}:%",))
 
 
 def add_note(db: Database, entity_type: str, entity_ref: str, text: str, author: str = "", kind: str = "personal") -> None:

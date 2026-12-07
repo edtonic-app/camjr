@@ -1,7 +1,8 @@
 """v0.16.1: what content CamJr Studio has for each syllabus point (the Studio's start screen).
 
 For every syllabus point (learning objective): which textbook, workbook / worksheet and past / sample paper
-content the AI step has linked to it, whether paper questions have their mark scheme, and how much still waits
+content the AI step has linked to it (and which book pages teach it, 1b),
+whether paper questions have their mark scheme, and how much still waits
 for checking. Everything is counted from the links the AI step already makes; nothing here uses AI.
 
 Kinds of document (from the source type the AI step records):
@@ -13,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.config import SUBJECTS
-from app.core import curriculum, repository
+from app.core import curriculum, pagemap, repository
 
 KINDS = ("textbook", "workbook", "paper", "other")
 KIND_NAMES = {"textbook": "Textbook", "workbook": "Workbook / worksheet", "paper": "Past / sample papers",
@@ -146,6 +147,10 @@ def subject(db, code: str) -> SubjectTile:
             cards[r["lo_code"]].links.append(Link(
                 r["item_key"], r["item_type"], kind, r["title"] or "Repository", r["source_key"], r["page_ref"], label,
                 r["review_status"] == "verified" and r["map_status"] == "verified", has_ms))
+        for x in pagemap.links(db, list(cards)):          # 1b: whole book pages that teach or practise the point
+            cards[x["lo_code"]].links.append(Link(
+                f"PAGE-{x['edge_id']}", "page", kind_of(x["source_type"], x["resource_role"]), x["source_title"],
+                x["source_key"], str(x["page"]), f"Page {x['role']}", x["status"] == "accepted"))
     docs = {k: 0 for k in KINDS}
     for r in db.repo.execute("SELECT source_type, resource_role, COUNT(*) FROM sources WHERE subject_code=? "
                              "AND lifecycle_status='active' GROUP BY source_type, resource_role", (code,)):

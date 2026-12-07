@@ -7,7 +7,7 @@ pairs and the knowledge layer. Nothing here uses AI. Results are plain dicts for
 from __future__ import annotations
 
 from app.config import SUBJECTS
-from app.core import coverage, curriculum, repository
+from app.core import content, coverage, curriculum, pagemap, reportmap, repository
 
 SUBJECT_NAMES = {c: n for c, n, _ in SUBJECTS}
 TRIAGE_LIMIT = 300                 # the queue shows the most important first; enough for a sitting
@@ -80,7 +80,17 @@ def pipeline(ctx) -> dict:
         "low_confidence": items[1] + maps[1] + pre[1],
         "duplicates": len(_pairs(db)),
         "knowledge": _knowledge(db),
+        "pagemap": pagemap.progress(db),
+        "reportmap": reportmap.progress(db),
+        "lessonprompts": _lesson_prompts(ctx),
     }
+
+
+def _lesson_prompts(ctx) -> dict:
+    from app.core import lessonprompt          # Studio only: left out of the learner app's build
+    codes = {o["lo_code"] for o in curriculum.objectives(ctx.db)}
+    done = lessonprompt.approved_codes(content.config(ctx.settings).get("folder") or "")
+    return {"objectives": len(codes), "approved": len(codes & done)}
 
 
 def cockpit(ctx) -> dict:
@@ -277,7 +287,9 @@ def inspector(ctx, source_id: int) -> dict:
             "pages_text": s.get("pages_with_text") or 0, "items": s.get("item_count") or 0,
             "by_type": {k.replace("_", " "): v for k, v in counts.items()},
             "ai": st.get("ai", {}).get("label", ""), "verify": st.get("verify", {}).get("label", ""),
-            "ai_state": st.get("ai", {}).get("state", "")}
+            "ai_state": st.get("ai", {}).get("state", ""),
+            "pagemap": next((f"{b['pages_done']} of {b['pages']} pages" if not b["why"] else b["why"]
+                             for b in pagemap.books(db) if b["source_id"] == source_id), "")}
 
 
 # ---------------------------------------------------------------------------------------------- curriculum
@@ -321,6 +333,8 @@ def link_view(ctx, key: str, code: str | None = None) -> dict:
     one with page_image, so the drawer opens at once)."""
     from app.core.attachments import parse_pages
     db = ctx.db
+    if key.startswith("PAGE-"):
+        return _page_link_view(ctx, key)
     it = repository.get_item(db, item_key=key)
     if not it:
         return {"gone": True}
@@ -366,6 +380,38 @@ def link_view(ctx, key: str, code: str | None = None) -> dict:
             "kind": coverage.KIND_NAMES[coverage.kind_of(src.get("source_type"), src.get("resource_role"))]
             if src else "", "source_id": it["source_id"],
             "link": link, "ms": ms, "pages": [] if why else pages, "how": how, "why": why}
+
+
+def _page_link(db, key: str) -> dict | None:
+    try:
+        found = pagemap.links(db, statuses=("accepted", "proposed"), edge_id=int(key.partition("-")[2]))
+    except ValueError:
+        return None
+    return found[0] if found else None
+
+
+def _page_link_view(ctx, key: str) -> dict:
+    """1b: one book page linked to a syllabus point - the AI's note beside the page itself."""
+    db = ctx.db
+    x = _page_link(db, key)
+    if not x:
+        return {"gone": True}
+    f = _item_file(ctx, {"revision_id": x["revision_id"], "source_id": x["source_id"]})
+    why = ""
+    if f is None:
+        why = "The original file is not on this computer (or in the shared folder)."
+    elif f.suffix.lower() != ".pdf":
+        why = f"The original is a {f.suffix.lstrip('.').upper()} file, so pages cannot be shown."
+    return {"key": key, "type": "book page", "label": "", "text": "", "answer": "", "marks": None,
+            "status": "accepted" if x["status"] == "accepted" else "waiting for you",
+            "confidence": x["confidence"] or "", "page_ref": str(x["page"]), "doc": x["source_title"],
+            "doc_key": x["source_key"],
+            "kind": coverage.KIND_NAMES[coverage.kind_of(x["source_type"], x["resource_role"])],
+            "source_id": x["source_id"], "link": None, "ms": None, "pages": [] if why else [x["page"]],
+            "how": "", "why": why,
+            "page_link": {"id": x["edge_id"], "role": x["role"], "code": x["lo_code"],
+                          "note": "\n".join(f"{t}: {v}" for t, v in pagemap.teaching_note(db, x["revision_id"], x["lo_code"])),
+                          "checked_by_you": x["set_by"] == "human"}}
 
 
 def _pdf_page_count(f) -> int:
@@ -481,7 +527,11 @@ def page_image(ctx, key: str, page: int, max_side: int = 1500) -> dict:
     import base64
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice
     from app.knowledge import pages as pdfpages
-    it = repository.get_item(ctx.db, item_key=key)
+    if key.startswith("PAGE-"):
+        x = _page_link(ctx.db, key)
+        it = {"revision_id": x["revision_id"], "source_id": x["source_id"]} if x else None
+    else:
+        it = repository.get_item(ctx.db, item_key=key)
     if not it:
         return {"error": "Item not found."}
     f = _item_file(ctx, it)

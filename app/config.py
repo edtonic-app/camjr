@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.21.0"
+APP_VERSION = "0.22.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,12 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.22.0": [
+        "CamJr Studio: Map book pages - record which textbook pages teach each syllabus point.",
+        "CamJr Studio: Link examiner reports - record what students get wrong, for each syllabus point.",
+        "CamJr Studio: Lesson prompts - one prompt for each syllabus point, made from your material and approved by you.",
+        "CamJr: no change you need to act on.",
+    ],
     "0.21.0": [
         "The tutor's voice is now made on your computer. It is free, and works from a one-time download (about 70 MB) "
         "that CamJr offers the first time you press Turn voice on.",
