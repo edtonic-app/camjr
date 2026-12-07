@@ -75,13 +75,11 @@ const Lesson = (() => {
       if (!sentences.length) return;
       voiceEl.className = "voice-text" + (text.length > 170 ? " long" : "");
       const specs = sentences.map((s) => {
-        const words = s.trim().split(" "), spans = [], starts = [];
-        let at = 0;
+        const words = s.trim().split(" "), spans = [];
         for (const w of words) {
-          starts.push(at); at += w.length + 1;
           const sp = document.createElement("span"); sp.textContent = w + " "; voiceEl.appendChild(sp); spans.push(sp);
         }
-        return { text: s.trim(), words, spans, starts };
+        return { text: s.trim(), words, spans };
       });
       speaking = true; Ring.set("speaking");
       const play = (n) => {
@@ -91,31 +89,39 @@ const Lesson = (() => {
           return;
         }
         const spec = specs[n];
-        let t = 0, guess = [], settled = false;
-        for (let i = 0; i < spec.words.length; i++) { guess.push(later(() => reveal(spec, i), t)); t += pause(spec.words[i]); }
+        let settled = false, timed = [], t = 0;
+        const clear = () => { timed.forEach(clearTimeout); timed = []; };
         const end = () => {
           if (settled) return;
-          settled = true; guess.forEach(clearTimeout); reveal(spec, spec.words.length - 1); current = null;
+          settled = true; clear(); reveal(spec, spec.words.length - 1); current = null;
           later(() => play(n + 1), 260);
         };
-        if (data.voice && !data.muted) {
+        // the words appear one by one; `length` (ms) stretches them to the sound, without it they run at reading pace
+        const type = (length) => {
+          const total = spec.words.reduce((sum, w) => sum + pause(w), 0);
+          const scale = length ? (length * 0.92) / total : 1;
+          clear(); t = 0;
+          spec.words.forEach((w, i) => { timed.push(later(() => reveal(spec, i), t)); t += pause(w) * scale; });
+        };
+        const quiet = () => { current = null; type(0); timed.push(later(end, t + 220)); };
+        if (data.voiceOn && !opts.stay) {
           const id = ++utterance;
-          current = { id, spec, end, byWord: false, guess };
-          post({ type: "speak", id, text: spec.text });
-          later(end, t * 2 + 4000);                  // never wait for a voice that has gone quiet
-        } else later(end, t + 220);
+          let begun = false;
+          const waiting = later(() => { if (current && current.id === id) quiet(); }, 3000);   // the app has gone quiet
+          current = {
+            id, end,
+            started(length) { begun = true; clearTimeout(waiting); type(length); timed.push(later(end, length + 3000)); },
+            silent() { if (!begun) { clearTimeout(waiting); quiet(); } },
+          };
+          post({ type: "speak", id, text: spec.text, next: specs[n + 1] ? specs[n + 1].text : "" });
+        } else quiet();
       };
       play(0);
     }
     return {
       say, stop,
-      word(id, start) {
-        if (!current || current.id !== id) return;
-        if (!current.byWord) { current.byWord = true; current.guess.forEach(clearTimeout); }
-        let i = 0;
-        current.spec.starts.forEach((s, n) => { if (s <= start) i = n; });
-        reveal(current.spec, i);
-      },
+      started(id, length) { if (current && current.id === id) current.started(length); },
+      silent(id) { if (current && current.id === id) current.silent(); },
       done(id) { if (current && current.id === id) current.end(); },
       get speaking() { return speaking; },
     };
@@ -170,13 +176,15 @@ const Lesson = (() => {
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     $("finish").hidden = !(data.state === "finished" && data.canEnd);
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready; });
-    $("mute").classList.toggle("on", !!data.muted);
-    $("mute").textContent = data.muted ? "Muted" : "Mute";
-    $("mute").setAttribute("aria-pressed", String(!!data.muted));
+    $("mute").classList.toggle("on", !!data.voiceOn);
+    $("mute").textContent = data.voiceOn ? "Voice on" : "Turn voice on (about " + data.price + " a reply)";
+    $("mute").title = data.voiceOn ? "Uses about " + data.price + " of your credit a reply. Press to turn it off." : "The voice uses your credit.";
+    $("mute").setAttribute("aria-pressed", String(!!data.voiceOn));
     $("mute").hidden = !data.voice;
+    $("voiceNote").textContent = data.voiceNote || "";
     $("again").disabled = !data.say || data.waiting;
   }
-  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, muted, speak} */
+  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, price, voiceNote, speak} */
   function set(d) {
     data = Object.assign({}, data, d);
     $("topic").textContent = data.title || "";
@@ -210,17 +218,19 @@ const Lesson = (() => {
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("again").addEventListener("click", () => Voice.say(data.say));
   $("mute").addEventListener("click", () => {
-    data.muted = !data.muted; post({ type: "mute", on: data.muted });
-    if (data.muted) Voice.stop(true);
+    data.voiceOn = !data.voiceOn; data.voiceNote = ""; post({ type: "voice", on: data.voiceOn });
     controls();
+    if (!data.voiceOn) Voice.stop(true);
+    else if (data.say && !data.waiting) Voice.say(data.say);      // hear the line on the screen straight away
   });
   answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(answer.value); } });
   answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor
 
   if (window.qt && window.QWebChannel) new QWebChannel(qt.webChannelTransport, (ch) => {
     host = ch.objects.lesson;
-    host.word.connect((id, start) => Voice.word(id, start));
+    host.started.connect((id, length) => Voice.started(id, length));
     host.done.connect((id) => Voice.done(id));
+    host.silent.connect((id) => Voice.silent(id));
     post({ type: "ready" });
   });
 

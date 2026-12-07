@@ -69,6 +69,8 @@ class Account:
     linked: bool = True
     student: str = ""          # the child's first name
     consent: str = "active"    # none, agreed, active, withdrawn
+    voice_on: bool = False     # 0.20.0: the server offers a natural voice
+    voice_paise: int = 0       # about what a spoken reply costs
 
     @property
     def premium(self) -> bool:
@@ -179,7 +181,7 @@ class PremiumClient:
 
     # ------------------------------------------------------------ http
     def _call(self, method: str, path: str, body: dict | None = None, token: str | None = None,
-              headers: dict | None = None) -> dict:
+              headers: dict | None = None, timeout: float | None = None) -> dict:
         if not self.server:
             raise PremiumError("no_server", "Premium is not set up on this computer.")
         data = None if body is None else json.dumps(body).encode("utf-8")
@@ -189,7 +191,7 @@ class PremiumClient:
             hdrs["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(self.server + path, data=data, headers=hdrs, method=method)
         try:
-            with self._open(req, timeout=TIMEOUT) as r:
+            with self._open(req, timeout=timeout or TIMEOUT) as r:
                 return json.loads(r.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as exc:
             try:
@@ -250,7 +252,8 @@ class PremiumClient:
                       int(t.get("min_paise") or 0), int(t.get("max_paise") or 0))
         return Account(d["account"], int(d.get("balance_paise") or 0), _levels(d.get("levels")), False,
                        list(d.get("recent") or []), topup, bool(d.get("blocked")), bool(d.get("linked", True)),
-                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"))
+                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"),
+                       bool((d.get("voice") or {}).get("on")), int((d.get("voice") or {}).get("paise_per_reply") or 0))
 
     def start_topup(self, amount_paise: int) -> dict:
         """Ask the server for a payment link: {id, url, amount_paise, status, expires_at}."""
@@ -319,6 +322,15 @@ class PremiumClient:
         d = self._authed("POST", "/v1/chat", body)
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))
+
+    def speak(self, text: str) -> bytes:
+        """0.20.0: one sentence of the tutor's line as mp3 sound. Charged by the server only when sound comes back.
+        Safe to call from a background thread: it only reads the saved link (no sign-in is attempted here)."""
+        d = self._call("POST", "/v1/speak", {"text": text[:600]}, self._load().get("token"), timeout=20)
+        try:
+            return base64.b64decode(d.get("audio") or "", validate=True)
+        except ValueError as exc:
+            raise PremiumError("bad_reply", "The credits server sent something unexpected.") from exc
 
     def lesson(self, body: dict, max_tokens: int | None = None) -> Reply:
         """0.18.0: one message of a lesson. The server builds the teaching brief from the published lesson; this

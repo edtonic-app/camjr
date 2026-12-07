@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS devices (
   PRIMARY KEY (kind, hash)
 );
 
--- Every change of a balance, for ever. kind: starter, admin, topup, chat.
+-- Every change of a balance, for ever. kind: starter, admin, topup, chat, voice.
 -- A chat row is written as 'held' before the AI is asked and becomes 'done' (or 'released') after.
 CREATE TABLE IF NOT EXISTS ledger (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -54,7 +54,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=["app.ui.main_window", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineCore",
                    "PySide6.QtWebChannel", "PySide6.QtPdf",
-                   "PySide6.QtTextToSpeech", "PySide6.QtMultimedia",     # 0.19.4: the tutor's voice
+                   "PySide6.QtMultimedia",     # 0.20.0: the tutor's voice
                    "lxml._elementpath", "openpyxl.cell._writer"],
     hookspath=[],
     runtime_hooks=[],

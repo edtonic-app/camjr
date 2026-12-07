@@ -123,6 +123,7 @@ class LessonPanel(QWidget):
             self._enable(False)
             return False
         a = self.account
+        self.view.set_voice(getattr(a, "voice_on", False), getattr(a, "voice_paise", 0), getattr(c, "speak", None))
         subject = self.session["subject_code"]
         self.level.blockSignals(True)
         self.level.clear()

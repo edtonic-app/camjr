@@ -267,7 +267,7 @@ lesson_shot("09-lesson-question")
 check(run_js("window.pwned === undefined && !document.querySelector('#board script, #board svg')"),
       "a drawing is only a picture")
 check(until(lambda: run_js("document.querySelector('.b-diagram img').naturalWidth > 0"), 10), "the drawing shows")
-# a build machine has a voice but no sound: each sentence then waits out the page's own safety timer
+# the voice is off here, so the words run at reading pace before the line fades
 check(until(lambda: run_js("document.getElementById('voice').classList.contains('drifting')"), 70), "the spoken line fades")
 check(run_js("!!document.querySelector('.b-question')"), "the question stays")
 run_js("var a=document.getElementById('answer'); a.value='10'; document.getElementById('send').click()")
