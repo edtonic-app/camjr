@@ -75,7 +75,7 @@ const levelOf = (r) => String(r.level || "").split("/")[0];          // the serv
 const subjectOf = (r) => ({ MATH: "Maths", ENG: "English", SCI: "Science" })[String(r.level || "").split("/")[1]] || "";
 const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const NAV = [["today", "home", "Dashboard"], ["learn", "learn", "Learn"], ["progress", "progress", "Progress"],
-  ["review", "review", "Review"], ["library", "library", "Library"]];
+  ["review", "review", "Review"], ["library", "library", "Library"], ["credits", "wallet", "Credits"]];
 function renderSide() {
   const sh = S.shell || {};
   const role = { standalone: "Standalone", studio: "Studio", student: "Student" }[sh.role] || "Standalone";
@@ -83,7 +83,7 @@ function renderSide() {
   if (sh.update) extra.push(`<button class="pill-btn" data-act="update">${ic("spark", 16)}Update ${esc(sh.update)}</button>`);
   if (sh.content) extra.push(`<button class="pill-btn" data-act="content">${ic("cloud", 16)}New content v${esc(sh.content)}</button>`);
   // v0.11.1: CamJr (Student) has no Library - books and sources stay on the Studio.
-  const nav = NAV.filter(([k]) => !(k === "library" && sh.role === "student"));
+  const nav = NAV.filter(([k]) => !(k === "library" && sh.role === "student") && !(k === "credits" && (S.wallet || {}).state === "off"));
   // v0.16.1: CamJr Studio is for content only - Library (with Overview first) and Settings.
   const studioApp = sh.role === "studio" && sh.role_fixed;
   const shownNav = studioApp ? nav.filter(([k]) => k === "library") : nav;
@@ -102,13 +102,11 @@ function renderSide() {
 }
 // the tutor level and credits at the foot of the sidebar
 function sideMoney() {
-  const sh = S.shell || {}, w = S.wallet || {};
+  const sh = S.shell || {};
   if (sh.role === "studio") return "";
   const tiers = TIERS.map(([id, name, blurb]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
     `<b>${name}</b><span>${blurb}</span></button>`).join("");
-  const bal = w.state === "ok" ? credits(w.balance_paise) : w.state === "loading" ? "…" : "–";
-  return `<div class="tierbox" role="radiogroup" aria-label="Tutor level"><span class="faint small">Tutor level</span>${tiers}</div>` +
-    (w.state === "off" ? "" : `<button class="side-bal ${isLow(w) ? "low" : ""}" data-act="topup" title="Add credits"><span>Credits</span><b>${bal}</b></button>`);
+  return `<div class="tierbox" role="radiogroup" aria-label="Tutor level"><span class="faint small">Tutor level</span>${tiers}</div>`;   // no balance here: see Credits
 }
 const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
 async function loadWallet() {
@@ -117,9 +115,15 @@ async function loadWallet() {
 }
 function showWallet(w) {
   S.wallet = w; renderSide();
-  if (S.screen === "today" && S.active === "today" && S.today && S.today.curriculum) {
-    const top = $("#view").scrollTop; $("#view").innerHTML = renderToday(S.today, ""); $("#view").scrollTop = top;
+  if (S.screen === "credits" && S.active === "credits") {
+    const top = $("#view").scrollTop; $("#view").innerHTML = renderCredits(); $("#view").scrollTop = top;
   }
+}
+// the one place where money is shown
+function renderCredits() {
+  const w = S.wallet || {};
+  if (w.state === "off") return `<div class="page"><h1 class="h1 serif">Credits</h1><div class="panel empty">This computer is not linked to an account.</div></div>`;
+  return `<div class="page dash"><h1 class="h1 serif">Credits</h1>${walletCard()}${usageCards()}</div>`;
 }
 function modeMenu(anchor) {
   const sh = S.shell || {};
@@ -141,11 +145,13 @@ function applyTheme(theme, hc) {
 // ------------------------------------------------------------------ navigation
 async function go(screen, opts = {}) {
   closeMenus();
-  if (["today", "learn"].includes(screen)) {
+  if (["today", "learn", "credits"].includes(screen)) {
     S.active = screen; S.screen = screen;
     if (!opts.fromApp) api("show_web", { screen });
     renderSide();
-    if (screen === "today") await loadToday(); else await loadLearn(opts);
+    if (screen === "today") await loadToday();
+    else if (screen === "credits") { $("#view").innerHTML = renderCredits(); loadWallet(); }
+    else await loadLearn(opts);
     if (!opts.keepScroll) $("#view").scrollTop = 0;
   } else {
     S.active = screen; renderSide();
@@ -159,7 +165,6 @@ async function loadToday() {
   if (!d) return;
   S.today = d;
   $("#view").innerHTML = renderToday(d);
-  loadWallet();
 }
 function walletCard() {
   const w = S.wallet || {};
@@ -180,13 +185,13 @@ function walletCard() {
   }
   return `<article class="panel card"><h3 class="card-h serif">Credit wallet</h3>${body}</article>`;
 }
-const LEDGER_NAME = { chat: "Tutor message", voice: "Tutor voice", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
+const LEDGER_NAME = { chat: "Tutor", voice: "Tutor voice", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
 function usageCards() {
   const w = S.wallet || {};
   if (w.state !== "ok") return "";
-  const all = w.recent || [], rows = S.ledgerAll ? all : all.slice(0, 6);
+  const all = w.recent || [], rows = S.ledgerAll ? all : all.slice(0, 10);
   const when = (at) => new Date(at * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-  const body = rows.map((r) => `<tr><td><b>${esc(LEDGER_NAME[r.kind] || r.kind)}</b>${subjectOf(r) ? ` <span class="faint">· ${subjectOf(r)}</span>` : ""}</td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(levelOf(r))) : "–"}</td>` +
+  const body = rows.map((r) => `<tr><td><b>${esc(r.lesson ? "Lesson" : LEDGER_NAME[r.kind] || r.kind)}</b>${r.title ? ` <span class="faint">· ${esc(r.title)}</span>` : ""}${subjectOf(r) ? ` <span class="faint">· ${subjectOf(r)}</span>` : ""}</td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(levelOf(r))) : "–"}</td>` +
     `<td class="num ${r.amount < 0 ? "debit" : "credit"}">${r.amount < 0 ? "−" : "+"}${credits(r.amount)}</td></tr>`).join("") ||
     `<tr><td colspan="4" class="faint">No activity yet.</td></tr>`;
   const use = TIERS.map(([id, name]) => [id, name, all.filter((r) => r.kind === "chat" && levelOf(r) === id).reduce((a, r) => a - r.amount, 0)]);
@@ -194,7 +199,7 @@ function usageCards() {
   return `<div class="grid2 mid">
     <article class="panel card"><h3 class="card-h serif">Credit usage</h3>
       <table class="ledger"><thead><tr><th>Activity</th><th>When</th><th>Level</th><th class="num">Credits</th></tr></thead><tbody>${body}</tbody></table>
-      ${all.length > 6 ? `<div><button class="ghost" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button></div>` : ""}</article>
+      ${all.length > 10 ? `<div><button class="ghost" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button></div>` : ""}</article>
     <article class="panel card"><h3 class="card-h serif">Usage by level</h3>
       <div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width: ${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>
       ${use.map(([id, name, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${name}</span><b>${credits(v)}</b></div>`).join("")}
@@ -265,8 +270,6 @@ function renderToday(d, anim = "enter") {
       <span class="grow row" style="align-items: baseline; gap: 8px"><span style="font-size: 26px; font-weight: 700">${S.shell.review}</span><span class="muted">to check</span></span>${ic("chev", 16, 2, 'class="faint"')}</button>` : "") +
     (d.missing_reports ? `<button class="panel" data-legacy="history" style="all: unset; cursor: pointer; box-sizing: border-box; background: var(--surf); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: flex; gap: 12px; align-items: center">
       ${ic("paste", 18)}<span class="grow"><b>${d.missing_reports}</b> <span class="muted">reports missing</span></span>${ic("chev", 16, 2)}</button>` : "");
-  const low = isLow(S.wallet || {}) ? `<div class="banner">${ic("flag", 18)}<span class="grow"><b>Low balance:</b> ${credits(S.wallet.balance_paise)} credits left.</span>${S.wallet.topup ? `<button class="btn" data-act="topup">Add credits</button>` : ""}</div>` : "";
-  const wallet = walletCard();
   return `<div class="page dash ${anim}">
     <header class="row wrap" style="justify-content: space-between; gap: 24px">
       <div style="display: flex; flex-direction: column; gap: 4px"><span class="faint small">${esc(d.date)}</span>
@@ -274,13 +277,11 @@ function renderToday(d, anim = "enter") {
       <div class="row" style="gap: 18px"><span class="row" style="gap: 5px" title="${done.length} of ${d.plan.length} planned sessions done today">${bars}<span class="small muted" style="margin-left: 6px; font-variant-numeric: tabular-nums">${done.length}/${d.plan.length}</span></span>
       ${first ? `<button class="btn" data-start='${esc(JSON.stringify({ subject: first.subject_code, lo_id: first.lo_id, session_type: first.session_type }))}'>${ic("play", 15)}Start</button>` : ""}</div>
     </header>
-    ${low}
-    <div class="grid2 ${wallet ? "top" : "one"}">${syllabusCard(d)}${wallet}</div>
+    <div class="grid2 one">${syllabusCard(d)}</div>
     <div class="grid3">
       <section class="stack main-col" aria-label="Continue">${nextCard}${rows ? `<div class="panel list">${rows}</div>` : ""}${side}</section>
       <div class="stack">${weekCard(d)}${pausedCard(d)}</div>${forecastCard(d)}
-    </div>
-    ${usageCards()}</div>`;
+    </div></div>`;
 }
 
 // ------------------------------------------------------------------ learn

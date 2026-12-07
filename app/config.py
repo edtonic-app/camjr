@@ -18,15 +18,22 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.22.0"
+APP_VERSION = "0.23.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
-STUDIO_RELEASE = True
+STUDIO_RELEASE = False
 # Updates are published as GitHub Releases of this public repository (no account or key needed).
 GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.23.0": [
+        "Lesson: a Learned so far board fills in as you go.",
+        "Lesson: a bigger answer box (Enter sends, Shift+Enter starts a new line), light or dark, and a calculator in Maths.",
+        "Notebook: write with pen, mouse or finger, highlight, type, erase, and turn handwriting into text.",
+        "Credits are shown only on the new Credits page, one line for each lesson.",
+        "CamJr opens filling the screen.",
+    ],
     "0.22.0": [
         "CamJr Studio: Map book pages - record which textbook pages teach each syllabus point.",
         "CamJr Studio: Link examiner reports - record what students get wrong, for each syllabus point.",

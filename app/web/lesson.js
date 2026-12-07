@@ -5,9 +5,9 @@
 "use strict";
 const Lesson = (() => {
   const $ = (id) => document.getElementById(id);
-  const app = $("app"), voiceEl = $("voice"), boardEl = $("board"), answer = $("answer");
+  const app = $("app"), voiceEl = $("voice"), boardEl = $("board"), answer = $("answer"), scroller = $("scroll");
   let data = { board: [], say: "", state: "open", canType: false, canEnd: false, waiting: false };
-  let host = null, shownTurn = "", shownBoard = "";
+  let host = null, shownTurn = "", shownBoard = "", viewing = null, seenTurns = -1;
   const post = (msg) => { if (host) host.post(JSON.stringify(msg)); else (window.sent = window.sent || []).push(msg); };
 
   /* ---------------------------------------------------------------- the ring */
@@ -132,6 +132,7 @@ const Lesson = (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   function block(b) {
     const d = el("div", "block b-" + b.type);
+    if (b.type === "answer") { d.append(el("h3", "", "Your answer"), el("div", "", b.text)); return d; }
     if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
     else if (b.type === "table") {
       const table = el("table");
@@ -149,22 +150,66 @@ const Lesson = (() => {
     return d;
   }
   function drawBoard() {
-    const key = JSON.stringify(data.board);
+    const old = viewing === null ? null : (data.earlier || []).find((p) => p.page === viewing);
+    const blocks = old ? old.blocks : data.board, fresh = old ? blocks.length : data.fresh || 0;
+    const key = JSON.stringify(blocks) + (old ? "old" : "");
     if (key === shownBoard) return;
     const first = shownBoard === "" || shownBoard === "[]";
     shownBoard = key;
-    boardEl.textContent = "";
+    boardEl.textContent = ""; $("sheet").style.height = "";
     let target = null;
-    data.board.forEach((b, i) => {
+    blocks.forEach((b, i) => {
       const d = block(b);
-      if (i >= (data.fresh || 0) || first) d.classList.add("fresh");
-      if (i === (data.fresh || 0)) target = d;
+      if (!old && (i >= fresh || first)) d.classList.add("fresh");
+      if (i === fresh || (!old && b.type === "answer" && i === blocks.length - 1)) target = d;
       boardEl.appendChild(d);
     });
     // bring the new part into view; a long passage above a new question scrolls out of the way, not the question
-    boardEl.scrollTop = 0;
-    if (target && boardEl.scrollHeight > boardEl.clientHeight)
-      boardEl.scrollTop = target.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - 16;
+    scroller.scrollTop = 0;
+    if (target && scroller.scrollHeight > scroller.clientHeight)
+      scroller.scrollTop = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+  }
+  /* earlier questions: nothing the learner wrote is lost when the tutor turns the page */
+  function drawEarlier() {
+    const list = data.earlier || [], ul = $("earlierList");
+    $("earlier").hidden = !list.length;
+    $("earlierBtn").textContent = `Earlier questions (${list.length})`;
+    $("backNow").hidden = viewing === null;
+    ul.textContent = "";
+    list.forEach((p, n) => {
+      const li = el("li"), b = el("button", "", `${n + 1}. ${p.label}`);
+      if (p.page === viewing) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", () => show(p.page));
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  function openList(open) { $("earlierList").hidden = !open; $("earlierBtn").setAttribute("aria-expanded", String(open)); }
+  function show(page) {
+    viewing = page; openList(false); drawEarlier(); drawBoard(); Tools.page(page === null ? data.page || 0 : page); controls();
+  }
+
+  /* ---------------------------------------------------------------- the learning board */
+  function drawLearned() {
+    const list = data.learned || [], ul = $("learned");
+    const got = list.filter((w) => w.how === "got").length;
+    $("count").textContent = list.length ? `${got} on your own · ${list.length - got} to practise` : "What you learn in this lesson appears here.";
+    const key = JSON.stringify(list);
+    if (ul.dataset.key === key) return;
+    ul.dataset.key = key; ul.textContent = "";
+    list.forEach((w) => {
+      const li = el("li", w.how), words = el("div", "", w.text);
+      words.appendChild(el("small", "", w.how === "got" ? "You got this" : "Shown to you · practise again"));
+      li.append(el("i", "", w.how === "got" ? "✓" : "○"), words);
+      ul.appendChild(li);
+    });
+    ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
+  }
+  function grow() { answer.style.height = "auto"; answer.style.height = answer.scrollHeight + "px"; }
+  function insert(text) {
+    if (answer.disabled) return;
+    const a = answer.selectionStart ?? answer.value.length, b = answer.selectionEnd ?? a;
+    answer.setRangeText(text, a, b, "end");
+    grow(); answer.focus();
   }
 
   /* ---------------------------------------------------------------- state */
@@ -176,7 +221,7 @@ const Lesson = (() => {
     $("finish").disabled = !data.canEnd || data.waiting;
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     $("finish").hidden = !(data.state === "finished" && data.canEnd);
-    boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready; });
+    boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
     $("mute").classList.toggle("on", !!data.voiceOn);
     $("mute").textContent = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on" : "Turn voice on";
     $("mute").title = data.voiceOn ? "Press to turn the voice off." : "";
@@ -184,13 +229,23 @@ const Lesson = (() => {
     $("mute").hidden = !data.voice;
     $("voiceNote").textContent = data.voiceNote || "";
     $("again").disabled = !data.say || data.waiting;
+    document.body.classList.toggle("light", data.theme === "light");
+    $("theme").textContent = data.theme === "light" ? "Dark theme" : "Light theme";
+    $("calcBtn").hidden = !data.maths;
+    if (!data.maths) $("calc").hidden = true;
   }
   /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, downloading, voiceNote, speak} */
   function set(d) {
     data = Object.assign({}, data, d);
     $("topic").textContent = data.title || "";
     app.classList.toggle("opening", !data.board.length);
+    if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; Tools.load(d.marks || {}); }
+    if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now
+    if (d.waiting) viewing = null;
+    drawEarlier();
     drawBoard();
+    drawLearned();
+    Tools.page(viewing === null ? data.page || 0 : viewing);
     if (data.waiting) {
       Voice.stop(false); Ring.set("thinking");
       if (!data.board.length) Voice.say("Let's begin. Give me a moment.", { stay: true });
@@ -202,16 +257,18 @@ const Lesson = (() => {
       } else if (!data.board.length) Voice.stop(false);
     }
     controls();
-    if (data.canType && !data.waiting) answer.focus();
+    if (data.canType && !data.waiting && !boardEl.parentElement.classList.contains("typing")) answer.focus();
   }
   function send(text) {
     const t = String(text || "").trim();
     if (!t || !data.canType || data.waiting) return;
     Voice.stop(false);
-    answer.value = "";
+    answer.value = ""; grow();
     post({ type: "send", text: t });
   }
 
+  $("earlierBtn").addEventListener("click", () => openList($("earlierList").hidden));
+  $("backNow").addEventListener("click", () => show(null));
   $("send").addEventListener("click", () => send(answer.value));
   $("next").addEventListener("click", () => send("Next, please."));
   $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
@@ -222,7 +279,14 @@ const Lesson = (() => {
     // the app decides: turning on may first mean asking to download the voice
     post({ type: "voice", on: !(data.voiceOn || data.downloading) });
   });
-  answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(answer.value); } });
+  // Enter sends; Shift+Enter starts a new line
+  answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(answer.value); } });
+  answer.addEventListener("input", grow);
+  $("theme").addEventListener("click", () => { data.theme = data.theme === "light" ? "dark" : "light"; controls(); Tools.redraw(); post({ type: "theme", theme: data.theme }); });
+  ["√", "²", "³", "^", "π", "×", "÷", "≤", "≥", "≠", "°", "θ"].forEach((s) => {
+    const b = el("button", "", s); b.addEventListener("click", () => insert(s)); $("symbols").appendChild(b);
+  });
+  $("symbolsBtn").addEventListener("click", () => { $("symbols").hidden = !$("symbols").hidden; $("symbolsBtn").setAttribute("aria-expanded", String(!$("symbols").hidden)); });
   answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor
 
   if (window.qt && window.QWebChannel) new QWebChannel(qt.webChannelTransport, (ch) => {
@@ -230,18 +294,21 @@ const Lesson = (() => {
     host.started.connect((id, length) => Voice.started(id, length));
     host.done.connect((id) => Voice.done(id));
     host.silent.connect((id) => Voice.silent(id));
+    host.read.connect((text, problem) => Tools.read(text, problem));
     post({ type: "ready" });
   });
 
+  Tools.init({ post, insert });
   return {
     set, send,
     controls(d) {
       const was = !!data.voiceOn;
       data = Object.assign(data, d); controls();
+      if (d.theme) Tools.redraw();
       if (was && !data.voiceOn) Voice.stop(true);
       else if (!was && data.voiceOn && data.say && !data.waiting) Voice.say(data.say);   // hear the line on screen straight away
     },
-    restore(text) { answer.value = text; },
+    restore(text) { answer.value = text; grow(); },
     hush() { Voice.stop(true); },
   };
 })();

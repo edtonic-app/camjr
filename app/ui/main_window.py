@@ -366,7 +366,7 @@ class MainWindow(QMainWindow):
             self.show_page("home" if screen == "today" else "session")
             return
         self._right.hide()
-        self.current = "home" if screen == "today" else "objectives"
+        self.current = {"today": "home", "credits": "credits"}.get(screen, "objectives")
         if notify_web:
             self.web.bridge.send("go", {"screen": screen, "args": args})
 

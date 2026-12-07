@@ -164,20 +164,22 @@ class _FakeCredits:
 
 
 premium_client.client_for = lambda ctx: _FakeCredits()
-js("loadWallet()")                           # the real path: background thread, then the "wallet" event
+js("go('credits')")                           # the real path: background thread, then the "wallet" event
 check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 4 && !!document.querySelector('.balance')")),
-      "credit wallet and usage are shown")
+      "credit wallet and usage are shown on the Credits page")
 check(js("[...document.querySelectorAll('.swatch.t-premium')][0].parentElement.querySelector('b').textContent") == "14.5",
       "usage by level reads the server's level/subject form")
-shot("04b-dashboard-credits-dark")
-js("document.querySelector('#view').scrollTop = 9999")
-shot("04c-dashboard-credits-dark-lower")
-js("document.querySelector('#view').scrollTop = 0")
+shot("04b-credits-dark")
+check(win.current == "credits", "the app knows the Credits page is on show")
+js("go('today')")
+check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard is back from Credits")
+check(js("!document.querySelector('.balance, .ledger, .side-bal')"), "no money on the Dashboard or the sidebar")
+shot("04c-dashboard")
 
 # Many paused sessions on a short window (seen on a learner's computer): the Dashboard and sidebar must stay in view
 win.resize(1313, 650)
 wait(500)
-js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_name: 'Mathematics', codes: '9Gg.10'})); showWallet(S.wallet)")
+js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_name: 'Mathematics', codes: '9Gg.10'})); document.querySelector('#view').innerHTML = renderToday(S.today, '')")
 check(until(lambda: js("document.querySelectorAll('.paused [data-act=resume]').length === 3")), "only three paused sessions are listed")
 check(js("document.querySelectorAll('#view .banner').length === 0"), "no full-width paused banners")
 check(js("document.querySelector('.paused').offsetWidth < document.querySelector('#view').clientWidth / 2"), "the paused card is narrow")
@@ -233,6 +235,7 @@ reading = [{"role": "assistant", "content": "<say>Read this first.</say><noteboo
             f"[passage]\n{PASSAGE}\n[/passage]\n? Which word shows the clock is slow?\n</notebook><state>open</state>"}]
 view = ChatView(settings)
 view.title = "Maths · Pythagoras"
+view.subject = "MATH"
 view.resize(1090, 600)
 view.show()
 box, sent = {}, []
@@ -293,6 +296,56 @@ check(run_js("document.getElementById('send').getBoundingClientRect().bottom <= 
 view.handle({"type": "ready"})
 run_js("Lesson.set({title: 'n', turns: 9, speak: true, waiting: false, say: 'It is 1.25 metres. Good.'})")
 check(until(lambda: run_js("document.getElementById('voice').innerText.includes('1.25 metres')"), 15), "a decimal stays whole")
+# 0.23.0: board, answer box, writing tools, calculator, themes
+view.show_chat(solved)
+view.set_controls(True, True)
+check(until(lambda: run_js("document.querySelectorAll('#learned li').length === 1")), "the learning board has a line")
+check(run_js("var a=document.getElementById('answer'); a.value=''; "
+             "var e=new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,cancelable:true}); a.dispatchEvent(e); !e.defaultPrevented"),
+      "Shift+Enter is a new line")
+sent.clear()
+run_js("var a=document.getElementById('answer'); a.value='one\\ntwo\\nthree'; a.dispatchEvent(new Event('input')); "
+       "window.tall=a.offsetHeight; a.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',cancelable:true}))")
+check(until(lambda: sent == ["one\ntwo\nthree"]) and run_js("window.tall > 55"), "the box grows and Enter sends every line")
+DRAW = ("var c=document.getElementById('ink'), r=c.getBoundingClientRect(); "
+        "document.querySelector('[data-tool=pen]').click(); "
+        "[['pointerdown',320,60],['pointermove',360,90],['pointermove',400,70],['pointerup',400,70]].forEach(([t,x,y])=>"
+        "c.dispatchEvent(new PointerEvent(t,{pointerId:1,pointerType:'pen',pressure:0.7,button:0,buttons:1,"
+        "clientX:r.left+x,clientY:r.top+y,bubbles:true,cancelable:true})))")
+run_js("HTMLCanvasElement.prototype.setPointerCapture=function(){}")
+run_js(DRAW)
+check(until(lambda: view.marks.get("1") and view.marks["1"][0]["tool"] == "pen"), "writing is saved with the lesson")
+run_js("document.querySelector('[data-tool=type]').click(); document.getElementById('sheet').dispatchEvent("
+       "new PointerEvent('pointerdown',{button:0,clientX:700,clientY:200,bubbles:true,cancelable:true})); "
+       "var n=document.querySelector('.note'); n.textContent='note'; n.dispatchEvent(new Event('input'))")
+check(until(lambda: len(view.marks.get("1", [])) == 2), "typing on the notebook is saved")
+for sum_, want in (("√(13²−5²)", 12), ("2+3×4", 14), ("sin(30)", 0.5), ("2π", 6.283185307), ("−2²", -4)):
+    check(run_js(f"Tools.evaluate({json.dumps(sum_)})") == want, f"calculator: {ascii(sum_)}")
+run_js("document.getElementById('calcBtn').click(); document.getElementById('expr').value='√144'; "
+       "document.querySelector('.keys .eq').click()")
+check(until(lambda: run_js("document.getElementById('value').textContent === '12'")), "the calculator shows the answer")
+view.resize(1366, 700)
+settings.set("ui_theme", "dark")
+view.retheme()
+wait(600)
+check(run_js("var k=document.querySelector('.keys').getBoundingClientRect(), d=document.querySelector('.dock').getBoundingClientRect(); k.bottom <= d.top + 1"),
+      "the whole calculator is above the answer box")
+lesson_shot("13-lesson-tools-dark")
+view.show_chat(solved + [{"role": "user", "content": "I subtract\nthen root"}, {"role": "assistant", "content":
+               '<say>Next.</say><notebook action="next">\n? Another one?\n</notebook><state>open</state>'}])
+view.set_controls(True, True)
+check(until(lambda: run_js("!document.getElementById('earlier').hidden && !document.querySelector('.b-answer')")), "a new page")
+run_js("document.getElementById('earlierBtn').click(); document.querySelector('#earlierList button').click()")
+check(until(lambda: run_js("[...document.querySelectorAll('.b-answer')].some(d => d.innerText.includes('then root')) "
+                           "&& !document.getElementById('backNow').hidden")), "an earlier question opens with my answers")
+lesson_shot("13b-earlier-question")
+run_js("document.getElementById('backNow').click()")
+check(until(lambda: run_js("document.querySelector('.b-question').innerText.includes('Another one')")), "back to the current one")
+settings.set("ui_theme", "light")
+view.retheme()
+check(until(lambda: run_js("document.body.classList.contains('light')")), "the lesson follows the light theme")
+lesson_shot("14-lesson-tools-light")
+settings.set("ui_theme", "dark")
 errs2 = getattr(view.web.page(), "errors", [])
 check(not errs2, "no lesson script errors " + "; ".join(errs2[:3]))
 view.close()
