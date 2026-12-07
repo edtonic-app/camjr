@@ -169,7 +169,7 @@ function walletCard() {
   else if (w.state === "error") body = `<span class="muted">${esc(w.message)}</span><div><button class="ghost" data-act="wallet">${ic("revise", 15)}Try again</button></div>`;
   else {
     const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
-    const used = (w.recent || []).filter((r) => r.amount < 0 && r.kind === "chat" && r.at * 1000 >= month.getTime()).reduce((a, r) => a - r.amount, 0);
+    const used = (w.recent || []).filter((r) => r.amount < 0 && (r.kind === "chat" || r.kind === "voice") && r.at * 1000 >= month.getTime()).reduce((a, r) => a - r.amount, 0);
     const partial = (w.recent || []).length >= 20 && w.recent[w.recent.length - 1].at * 1000 >= month.getTime();
     body = `<div class="row wrap" style="justify-content: space-between; align-items: flex-end; gap: 16px">
         <div><div class="balance">${credits(w.balance_paise)}</div><span class="faint small">credits available · ₹1 = 1 credit</span></div>
@@ -180,7 +180,7 @@ function walletCard() {
   }
   return `<article class="panel card"><h3 class="card-h serif">Credit wallet</h3>${body}</article>`;
 }
-const LEDGER_NAME = { chat: "Tutor message", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
+const LEDGER_NAME = { chat: "Tutor message", voice: "Tutor voice", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
 function usageCards() {
   const w = S.wallet || {};
   if (w.state !== "ok") return "";

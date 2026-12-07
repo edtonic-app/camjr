@@ -37,6 +37,11 @@ const DEFAULTS = {
   topup_upi_only: false,   // true = Razorpay "UPI Payment Link" (live keys only); false = standard link (UPI, cards...)
   // 0.17.0 (owner, 6 Dec 2026): the parent pays this once to give consent; it becomes the child's credit.
   consent_paise: 1000,     // ₹10
+  // 0.20.0 (owner, 7 Dec 2026): the tutor's natural voice, paid by the character, only when the learner turns it on.
+  voice_on: false,         // the owner's master switch (Studio)
+  voice_model: 'speechify/simba-3.5',
+  voice_name: 'geffen_32',
+  voice_usd_per_million: 15,   // OpenRouter's price for a million characters; used to work out each charge
   // Owner, 5 Dec 2026: three levels named Lite / Standard / Premium, and one model per subject in each level.
   // max_tokens counts the model's thinking too; thinking is sent to OpenRouter as reasoning.effort.
   levels: [
@@ -203,6 +208,11 @@ function checkSettings(s) {
   if (!Number.isInteger(s.topup_min_paise) || !num(s.topup_min_paise, 100, 1000000)) return 'topup_min_paise must be 100 to 1000000';
   if (!Number.isInteger(s.topup_max_paise) || !num(s.topup_max_paise, s.topup_min_paise, 1000000)) return 'topup_max_paise must be at least the minimum, at most 1000000';
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
+  if (typeof s.voice_on !== 'boolean') return 'voice_on must be true or false';
+  if (typeof s.voice_model !== 'string' || s.voice_model.length > 120 || (s.voice_model && !/^[~a-z0-9][\w.:/~-]*$/i.test(s.voice_model))) return 'voice_model';
+  if (typeof s.voice_name !== 'string' || !/^[\w.-]{0,80}$/.test(s.voice_name)) return 'voice_name';
+  if (!num(s.voice_usd_per_million, 0, 1000)) return 'voice_usd_per_million must be 0 to 1000';
+  if (s.voice_on && (!s.voice_model || !s.voice_name || !(s.voice_usd_per_million > 0))) return 'the voice needs a model, a voice name and a price';
   if (!Array.isArray(s.topup_amounts_paise) || s.topup_amounts_paise.length > 6
       || !s.topup_amounts_paise.every((a) => Number.isInteger(a) && a >= s.topup_min_paise && a <= s.topup_max_paise)) {
     return 'topup_amounts_paise must be up to 6 whole amounts between the minimum and the maximum';
@@ -329,12 +339,14 @@ async function me(request, env) {
   const settings = await loadSettings(env.DB);
   if (acc.link_id) await env.DB.prepare('UPDATE links SET last_seen = ? WHERE id = ?').bind(now(), acc.link_id).run();
   const recent = await env.DB.prepare(
-    "SELECT at, kind, amount, level FROM ledger WHERE account_id = ? AND status != 'released' ORDER BY id DESC LIMIT 20")
+    // the voice is charged a sentence at a time: show it as one line an hour, so it does not bury everything else
+    "SELECT MAX(at) AS at, kind, SUM(amount) AS amount, level FROM ledger WHERE account_id = ? AND status != 'released' "
+    + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT 20")
     .bind(acc.id).all();
   const st = await studentState(env.DB, acc.id);
   return reply({ account: acc.id, balance_paise: acc.balance, levels: publicLevels(settings), recent: recent.results,
     blocked: await isBlocked(env.DB, acc.id), topup: topupInfo(settings, env),
-    linked: !!acc.link_id, student: st.student, consent: st.consent });
+    linked: !!acc.link_id, student: st.student, consent: st.consent, voice: voiceInfo(settings) });
 }
 
 async function isBlocked(db, id) {
@@ -605,6 +617,86 @@ async function chat(request, env, lessonHook = null) {
   });
 }
 
+// ------------------------------------------------------------------ the tutor's voice (0.20.0)
+// One sentence of the tutor's spoken line becomes sound. Charged by the character, taken before the speech service
+// is asked and given back if no sound comes. Neither the words nor the sound are stored here.
+const SPEAK_MOST = 600;          // characters in one request
+const SPEAK_A_MINUTE = 40;       // requests a minute per account
+
+function voiceCost(chars, settings) {
+  return (chars * settings.voice_usd_per_million) / 1e6;
+}
+
+// What the app needs to offer the switch: is there a voice, and roughly what a reply (200 characters) costs.
+function voiceInfo(settings) {
+  return { on: !!settings.voice_on, paise_per_reply: chargeFor(voiceCost(200, settings), settings) };
+}
+
+function base64Of(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+
+async function speak(request, env) {
+  const acc = await accountFromRequest(request, env);
+  const body = await readJson(request);
+  const text = typeof body.text === 'string' ? body.text.replace(/\s+/g, ' ').trim() : '';
+  if (!text || text.length > SPEAK_MOST) throw new HttpError(400, 'bad_text', `Send 1 to ${SPEAK_MOST} characters to be spoken.`);
+  const settings = await loadSettings(env.DB);
+  if (!settings.voice_on) throw new HttpError(503, 'voice_off', 'The tutor\'s voice is not switched on.');
+  await requireActive(env.DB, acc);
+  const t = now();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM ledger WHERE account_id = ? AND kind = 'voice' AND at > ?")
+    .bind(acc.id, t - 60).first();
+  if (recent.n >= SPEAK_A_MINUTE) throw new HttpError(429, 'slow_down', 'Too much speech in a minute. Wait a moment.');
+  if (await isBlocked(env.DB, acc.id)) throw new HttpError(403, 'blocked', 'This account is paused. Ask the person who runs CamJr.');
+
+  const costUsd = voiceCost(text.length, settings);
+  const charge = chargeFor(costUsd, settings);
+  const noCredit = () => reply({ error: 'no_credits', message: 'Not enough credit for the voice.', balance_paise: acc.balance }, 402);
+  if (acc.balance < charge || acc.balance <= 0) return noCredit();
+  const held = await env.DB.prepare('UPDATE accounts SET balance = balance - ?1, last_seen = ?3 WHERE id = ?2 AND balance >= ?1')
+    .bind(charge, acc.id, t).run();
+  if (!held.meta.changes) return noCredit();
+  const row = await env.DB.prepare(
+    "INSERT INTO ledger (account_id, at, kind, amount, status, model) VALUES (?, ?, 'voice', ?, 'held', ?)")
+    .bind(acc.id, t, -charge, settings.voice_model).run();
+  const ledgerId = row.meta.last_row_id;
+
+  let audio = null, why = '';
+  try {
+    const res = await fetch(`${env.OPENROUTER_API || 'https://openrouter.ai/api/v1'}/audio/speech`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
+        'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr' },
+      body: JSON.stringify({ model: settings.voice_model, voice: settings.voice_name, input: text, response_format: 'mp3' }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const type = res.headers.get('content-type') || '';
+    if (res.ok && !type.includes('json')) audio = new Uint8Array(await res.arrayBuffer());
+    else {
+      const data = await res.json().catch(() => null);
+      why = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+    }
+  } catch (e) {
+    why = e && e.message ? e.message : 'network';
+  }
+  if (!audio || !audio.length) {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE accounts SET balance = balance + ? WHERE id = ?').bind(charge, acc.id),
+      env.DB.prepare("UPDATE ledger SET amount = 0, status = 'released', reason = ? WHERE id = ?")
+        .bind(String(why || 'no sound').slice(0, 300), ledgerId),
+    ]);
+    return fail(502, 'voice_unavailable', `The voice is not available right now (${why || 'no sound'}). Nothing was charged.`);
+  }
+  // tokens_in holds the number of characters for a voice row
+  await env.DB.prepare("UPDATE ledger SET status = 'done', cost_usd = ?, tokens_in = ? WHERE id = ?")
+    .bind(costUsd, text.length, ledgerId).run();
+  const after = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
+  return reply({ audio: base64Of(audio), format: 'mp3', charge_paise: charge, balance_paise: after.balance });
+}
+
 // ------------------------------------------------------------------ lessons (0.18.0)
 // A second D1 database (binding LESSONS), separate from the accounts. The Studio publishes into it ("Publish to
 // server"); the files are chunked so no single value is large. Pictures (R2, binding IMAGES) are optional.
@@ -764,7 +856,7 @@ async function lessonAdmin(request, env, path) {
 }
 
 // ------------------------------------------------------------------ parents: Google sign-in, children, consent (0.17.0)
-const NOTICE_VERSION = '2026-12-a';
+const NOTICE_VERSION = '2026-12-b';
 const MAX_COMPUTERS = 3;
 const MAX_STUDENTS = 5;
 const PARENT_TOKEN_SECONDS = 60 * 60;       // a parent's sign-in on a child's computer lasts an hour, then is forgotten
@@ -786,7 +878,8 @@ function consentNotice(settings) {
       'What we keep about your child: first name, birth year, the credit balance and a record of top-ups and tutor charges (date, amount, amount of AI used). '
         + 'We keep your Google name and email address, so we can tell you about the account and show that you gave consent.',
       'What we do not keep: the questions your child types and the tutor\'s replies are not stored on our server. Schoolwork and progress stay on your child\'s own computer.',
-      'The tutor\'s answers come from an AI service (OpenRouter and the model company behind it). Your child\'s messages are sent to it so it can answer. We do not show ads, '
+      'The tutor\'s answers come from an AI service (OpenRouter and the model company behind it). Your child\'s messages are sent to it so it can answer. If the tutor\'s voice is switched on, '
+        + 'the words the tutor is about to say are also sent, through OpenRouter, to a speech company that turns them into sound; our server does not keep the words or the sound. We do not show ads, '
         + 'we do not track or profile your child, and we do not sell data. Payments are handled by Razorpay.',
       `To confirm that a parent or guardian is giving consent, you pay ${pay} by UPI now. It is added to your child's credit for the tutor.`,
       'Credits never expire, cannot be cashed out and cannot be transferred. A failed or double payment is refunded or credited.',
@@ -1109,8 +1202,8 @@ async function report(db, month) {
   if (typeof month === 'string' && /^\d{4}-\d{2}$/.test(month)) { y = +month.slice(0, 4); m = +month.slice(5) - 1; }
   const from = monthStart(y, m), to = monthStart(y, m + 1);
   const sums = `COUNT(CASE WHEN kind = 'chat' AND status = 'done' THEN 1 END) AS messages,
-      COALESCE(SUM(CASE WHEN kind = 'chat' AND status = 'done' THEN cost_usd END), 0) AS cost_usd,
-      COALESCE(SUM(CASE WHEN kind = 'chat' AND status = 'done' THEN -amount END), 0) AS charged_paise,
+      COALESCE(SUM(CASE WHEN kind IN ('chat', 'voice') AND status = 'done' THEN cost_usd END), 0) AS cost_usd,
+      COALESCE(SUM(CASE WHEN kind IN ('chat', 'voice') AND status = 'done' THEN -amount END), 0) AS charged_paise,
       COALESCE(SUM(CASE WHEN kind = 'topup' THEN amount END), 0) AS topup_paise,
       COALESCE(SUM(CASE WHEN kind IN ('admin', 'starter') THEN amount END), 0) AS given_paise`;
   const rows = await db.prepare(`SELECT l.account_id AS account, a.note, a.balance AS balance_paise, ${sums}
@@ -1144,8 +1237,8 @@ async function openrouterCheck(db, env) {
   const d = new Date();
   const dayFrom = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000);
   const monthFrom = monthStart(d.getUTCFullYear(), d.getUTCMonth());
-  const win = async (from) => db.prepare(`SELECT COUNT(*) AS messages, COALESCE(SUM(cost_usd), 0) AS cost_usd,
-      COALESCE(SUM(-amount), 0) AS charged_paise FROM ledger WHERE kind = 'chat' AND status = 'done' AND at >= ?`).bind(from).first();
+  const win = async (from) => db.prepare(`SELECT COUNT(CASE WHEN kind = 'chat' THEN 1 END) AS messages, COALESCE(SUM(cost_usd), 0) AS cost_usd,
+      COALESCE(SUM(-amount), 0) AS charged_paise FROM ledger WHERE kind IN ('chat', 'voice') AND status = 'done' AND at >= ?`).bind(from).first();
   const recorded = { today: await win(dayFrom), month: await win(monthFrom), all: await win(0), week: await win(Math.floor(Date.now() / 1000) - 7 * 86400) };
   const key = await openrouterGet(env, '/key', env.OPENROUTER_KEY);
   const credits = env.OPENROUTER_MGMT_KEY ? await openrouterGet(env, '/credits', env.OPENROUTER_MGMT_KEY) : null;
@@ -1186,7 +1279,7 @@ async function admin(request, env, path) {
   }
   if (path === '/v1/admin/accounts' && request.method === 'GET') {
     const rows = await db.prepare(`SELECT a.id, a.created_at, a.last_seen, a.balance, a.app_version, a.note,
-        COALESCE((SELECT -SUM(amount) FROM ledger l WHERE l.account_id = a.id AND l.kind = 'chat' AND l.status = 'done'), 0) AS spent,
+        COALESCE((SELECT -SUM(amount) FROM ledger l WHERE l.account_id = a.id AND l.kind IN ('chat', 'voice') AND l.status = 'done'), 0) AS spent,
         COALESCE((SELECT COUNT(*) FROM ledger l WHERE l.account_id = a.id AND l.kind = 'chat' AND l.status = 'done'), 0) AS messages,
         COALESCE((SELECT SUM(amount) FROM ledger l WHERE l.account_id = a.id AND l.kind = 'topup'), 0) AS topups,
         COALESCE((SELECT SUM(amount) FROM ledger l WHERE l.account_id = a.id AND l.kind IN ('admin', 'starter')), 0) AS given,
@@ -1221,8 +1314,8 @@ async function admin(request, env, path) {
   }
   if (path === '/v1/admin/usage' && request.method === 'GET') {
     const u = await db.prepare(`SELECT
-        COALESCE(SUM(CASE WHEN kind = 'chat' AND status = 'done' THEN cost_usd END), 0) AS cost_usd,
-        COALESCE(SUM(CASE WHEN kind = 'chat' AND status = 'done' THEN -amount END), 0) AS charged_paise,
+        COALESCE(SUM(CASE WHEN kind IN ('chat', 'voice') AND status = 'done' THEN cost_usd END), 0) AS cost_usd,
+        COALESCE(SUM(CASE WHEN kind IN ('chat', 'voice') AND status = 'done' THEN -amount END), 0) AS charged_paise,
         COALESCE(SUM(CASE WHEN kind = 'chat' AND status = 'done' THEN 1 END), 0) AS messages,
         COALESCE(SUM(CASE WHEN kind = 'starter' THEN amount END), 0) AS starter_paise,
         COALESCE(SUM(CASE WHEN kind = 'admin' THEN amount END), 0) AS admin_paise,
@@ -1312,6 +1405,7 @@ export default {
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);
+      if (path === '/v1/speak' && request.method === 'POST') return await speak(request, env);
       if (path === '/v1/lesson' && request.method === 'POST') return await lessonChat(request, env);
       if (path === '/v1/topup' && request.method === 'POST') return await topupCreate(request, env);
       if (path.startsWith('/v1/topup/') && request.method === 'GET') return await topupStatus(request, env, decodeURIComponent(path.slice(10)));

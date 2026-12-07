@@ -15,6 +15,7 @@ const ai = { cost: 0.0004, fail: false, calls: [] };
 const WEBHOOK = 'razorpay-webhook-secret-for-tests';
 // Fake Razorpay payment links and OpenRouter's /key and /credits.
 const rzp = { links: {}, n: 0, auth: [] };
+const tts = { fail: false, calls: [] };
 const orInfo = { key: { usage: 1.5, usage_daily: 0.1, usage_weekly: 0.7, usage_monthly: 1.2, limit: null, limit_remaining: null },
   credits: { total_credits: 10, total_usage: 1.5 } };
 
@@ -53,7 +54,7 @@ async function signIn(email, over = {}) {
   return { start: start.data, loc, cb, poll: await poll.json(), pollKey };
 }
 const YEAR = new Date().getUTCFullYear();
-const NOTICE = '2026-12-a';
+const NOTICE = '2026-12-b';
 // A whole family in one go, with consent switched on by the owner (no payment), standing in for the old hello():
 // the same shape - { data: { account, token, balance_paise } } - so the older tests below stay as they were.
 async function enroll(win, board, { name = 'Asha' } = {}) {
@@ -73,6 +74,12 @@ before(async () => {
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+      if (req.url === '/or/audio/speech') {
+        tts.calls.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
+        if (tts.fail) return json(502, { error: { message: 'voice provider down' } });
+        res.writeHead(200, { 'content-type': 'audio/mpeg' });
+        return res.end(Buffer.from('ID3-pretend-sound'));
+      }
       if (req.url.startsWith('/or/')) {
         if (req.url === '/or/key') return json(200, { data: orInfo.key });
         if (req.url === '/or/credits') return req.headers.authorization === 'Bearer sk-or-mgmt' ? json(200, { data: orInfo.credits }) : json(403, { error: { message: 'Management key required' } });
@@ -932,4 +939,47 @@ test('lessons: English gets its text specification and only passages as excerpts
   assert.ok(t.includes('Text type: a letter') && t.includes('Length: 350 words') && !t.includes('hacker'));
   assert.ok(t.includes('PASSAGE-ONE') && !t.includes('NOT-A-PASSAGE') && t.includes('NO-EXAMPLES-YET') && t.includes('NO-SCOPE-YET'));
   assert.ok(t.includes('- ENG-RULE') && !t.includes('PICTURES-RULE'));
+});
+
+test('the voice: off until the owner switches it on, charged by the character, nothing when no sound comes', async () => {
+  const a = await enroll(hex('win-V'), hex('board-V'));
+  const token = a.data.token;
+  const speak = (text) => call('/v1/speak', { method: 'POST', token, body: { text } });
+  const bal = async () => (await call('/v1/me', { token })).data.balance_paise;
+  assert.equal((await speak('Hello.')).data.error, 'voice_off');
+  assert.equal((await call('/v1/me', { token })).data.voice.on, false);
+  assert.equal((await setModels({ voice_on: true, voice_usd_per_million: 15, margin: 2.5, inr_per_usd: 90, test_price_paise: 0 })).status, 200);
+  assert.equal((await setModels({ voice_on: true, voice_name: '' })).status, 400);
+  assert.deepEqual((await call('/v1/me', { token })).data.voice, { on: true, paise_per_reply: 68 });
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 5000, reason: 'test' } });
+  const start = await bal();
+  const line = 'x'.repeat(200);
+  const r = await speak(line);
+  assert.equal(r.status, 200);
+  assert.equal(Buffer.from(r.data.audio, 'base64').toString(), 'ID3-pretend-sound');
+  assert.equal(r.data.charge_paise, 68);                 // 200 chars x $15/M x 90 x 100 x 2.5 = 67.5, rounded up
+  assert.equal(r.data.balance_paise, start - 68);
+  const sent = tts.calls.at(-1);
+  assert.equal(sent.auth, 'Bearer sk-or-test');
+  assert.deepEqual(sent.body, { model: 'speechify/simba-3.5', voice: 'geffen_32', input: line, response_format: 'mp3' });
+  tts.fail = true;
+  const f = await speak('Try again.');
+  tts.fail = false;
+  assert.equal(f.status, 502);
+  assert.equal(await bal(), start - 68);
+  assert.equal((await speak('x'.repeat(601))).status, 400);
+  assert.equal((await speak('   ')).status, 400);
+  const recent = (await call('/v1/me', { token })).data.recent;
+  assert.equal(recent[0].kind, 'voice');
+  assert.equal(recent.filter((x) => x.kind === 'voice').length, 1);   // the failed one is not shown
+  assert.equal((await speak(line)).status, 200);
+  const again = (await call('/v1/me', { token })).data.recent.filter((x) => x.kind === 'voice');
+  assert.ok(again.length <= 2 && again.reduce((n, x) => n - x.amount, 0) === 136);   // one line an hour
+  const acc = (await call('/v1/admin/accounts', { admin: ADMIN })).data.accounts.find((x) => x.id === a.data.account);
+  assert.equal(acc.spent, 136);
+  assert.equal(acc.messages, 0);
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: -(await bal()) + 10, reason: 'test' } });
+  assert.equal((await speak(line)).status, 402);
+  assert.equal(await bal(), 10);
+  await setModels({ voice_on: false });
 });

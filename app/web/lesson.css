@@ -103,3 +103,5 @@ button:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
   #ring, .ring-label { display: none; }
   .voice-zone { min-height: 0; }
 }
+.voice-note { font-size: 12px; color: #c9a45c; }
+.voice-note:empty { display: none; }

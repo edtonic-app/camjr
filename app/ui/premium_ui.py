@@ -80,7 +80,8 @@ class PremiumCard:
                            button("Test connection", "Primary", self._test)))
         lay.addLayout(hrow(button("Tutor models and multiplier...", "Primary", self._levels),
                            button("Learners and credit...", "Primary", self._accounts),
-                           button("OpenRouter vs learners...", "Primary", self._money), None))
+                           button("OpenRouter vs learners...", "Primary", self._money),
+                           button("Tutor voice...", "Primary", self._voice), None))
         lay.addLayout(hrow(button("Lessons on the server...", "Primary", self._lessons), None))
 
     def refresh(self):
@@ -174,6 +175,26 @@ class PremiumCard:
             return
         self._show_summary(d.result_settings())
         info(self.page, "Premium credits", "Saved. Learner computers use the new levels and prices from their next message.")
+
+    def _voice(self):
+        c = _client(self.ctx)
+        try:
+            s = run_responsive(c.settings, busy_text="Reading the settings...", parent=self.page)
+        except PremiumError as exc:
+            warn(self.page, "Tutor voice", str(exc))
+            return
+        if "voice_on" not in s:
+            warn(self.page, "Tutor voice", "The credits server is older than this app. Run \"Deploy credits server\" first.")
+            return
+        d = VoiceDialog(self.page, s)
+        if d.exec() != QDialog.Accepted:
+            return
+        try:
+            run_responsive(c.save_settings, d.result_settings(), busy_text="Saving...", parent=self.page)
+        except PremiumError as exc:
+            warn(self.page, "Tutor voice", f"Not saved: {exc}")
+            return
+        info(self.page, "Tutor voice", "Saved. Learners see the change the next time they open a lesson.")
 
     def _accounts(self):
         AccountsDialog(self.page, _client(self.ctx)).exec()
@@ -337,6 +358,61 @@ SUGGESTED_MODELS = {
     "premium": {"MATH": "openai/gpt-6.2-astra", "SCI": "openai/gpt-6.2-astra", "ENG": "anthropic/claude-opus-5.5"},
 }
 THINKING = ["off", "low", "medium", "high"]
+
+
+# The voices OpenRouter listed for speechify/simba-3.5 (7 Dec 2026); the box also takes any other name.
+VOICES = ["geffen_32", "alec", "alfonso", "alicia", "alton", "amon", "ankit", "anthony", "archie", "arun",
+          "beatrice_32", "belinda", "benjamin", "bertha", "beth", "beverly", "brenda", "bridget", "bwyneth",
+          "byronagent"]
+
+
+class VoiceDialog(QDialog):
+    """0.20.0: the tutor's natural voice - the master switch, which voice, and its price."""
+
+    def __init__(self, parent, settings: dict):
+        super().__init__(parent)
+        self.setWindowTitle("Premium - tutor voice")
+        self.resize(620, 300)
+        self.src = settings
+        v = QVBoxLayout(self)
+        v.addWidget(label("Only the tutor's spoken line is turned into sound, never the notebook. Each learner switches "
+                          "it on or off in the lesson; it is off until they do. They pay OpenRouter's price times "
+                          "your multiplier.", "Small"))
+        self.on = QCheckBox("Offer the natural voice to learners")
+        self.on.setChecked(bool(settings.get("voice_on")))
+        self.model = QLineEdit(str(settings.get("voice_model") or ""))
+        self.voice = QComboBox()
+        self.voice.setEditable(True)
+        self.voice.addItems(VOICES)
+        self.voice.setCurrentText(str(settings.get("voice_name") or ""))
+        self.price = QDoubleSpinBox()
+        self.price.setRange(0, 1000)
+        self.price.setDecimals(2)
+        self.price.setValue(float(settings.get("voice_usd_per_million", 15)))
+        form = QFormLayout()
+        form.addRow("", self.on)
+        form.addRow("OpenRouter speech model", self.model)
+        form.addRow("Voice name", self.voice)
+        form.addRow("Price for a million characters (US $)", self.price)
+        v.addLayout(form)
+        self.note = label("", "Small")
+        v.addWidget(self.note)
+        self.price.valueChanged.connect(self._note_price)
+        self._note_price()
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+    def _note_price(self):
+        real = 200 * self.price.value() / 1e6 * float(self.src.get("inr_per_usd", 90))
+        self.note.setText(f"A reply of about 200 characters costs you ₹{real:.2f} and the learner "
+                          f"₹{real * float(self.src.get('margin', 2.5)):.2f}. Check the price on OpenRouter's page for "
+                          f"the model whenever you change it.")
+
+    def result_settings(self) -> dict:
+        return {**self.src, "voice_on": self.on.isChecked(), "voice_model": self.model.text().strip(),
+                "voice_name": self.voice.currentText().strip(), "voice_usd_per_million": round(self.price.value(), 2)}
 
 
 class LevelsDialog(QDialog):
@@ -695,7 +771,7 @@ class AccountsDialog(QDialog):
         HistoryDialog(self, a, rows).exec()
 
 
-KINDS = {"chat": "Tutor message", "topup": "UPI top-up", "admin": "Added by you", "starter": "Welcome credit"}
+KINDS = {"chat": "Tutor message", "voice": "Tutor voice", "topup": "UPI top-up", "admin": "Added by you", "starter": "Welcome credit"}
 
 
 class HistoryDialog(QDialog):

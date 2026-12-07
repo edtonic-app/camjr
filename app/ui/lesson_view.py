@@ -41,8 +41,9 @@ BACKGROUND = "#07090d"                        # must match --bg in app/web/lesso
 
 class _Host(QObject):
     """What the page may ask the app to do - a short list, nothing else is reachable from the page."""
-    word = Signal(int, int)
+    started = Signal(int, int)
     done = Signal(int)
+    silent = Signal(int)
 
     def __init__(self, view):
         super().__init__(view)
@@ -77,12 +78,16 @@ class ChatView(QWidget):
         self.web = None
         self.text = None
         self.speaker = None
+        self._voice_offer = (False, 0)       # (the server has a voice, paise for a reply)
+        self._voice_note = ""
         if webshell.usable() and not settings.get("classic_ui"):
             from PySide6.QtWebChannel import QWebChannel
-            self.speaker = voice.Speaker(self)
+            self.speaker = voice.Voice(self)
             self.host = _Host(self)
-            self.speaker.word.connect(self.host.word)
+            self.speaker.started.connect(self.host.started)
             self.speaker.done.connect(self.host.done)
+            self.speaker.silent.connect(self.host.silent)
+            self.speaker.gave_up.connect(self._voice_gave_up)
             self.web = webshell.QWebEngineView()
             page = webshell._Page(self.web)
             page.setBackgroundColor(QColor(BACKGROUND))
@@ -116,6 +121,26 @@ class ChatView(QWidget):
     def retheme(self):
         """The lesson screen is always dark, whatever the app's theme."""
 
+    def set_voice(self, on_offer: bool, paise_per_reply: int, fetch) -> None:
+        """What the server offers. Nothing is fetched unless the learner has switched the voice on."""
+        self._voice_offer = (bool(on_offer), int(paise_per_reply))
+        if self.speaker is not None:
+            self.speaker.fetch = fetch if on_offer else None
+            self._call("controls", self._voice_state())
+
+    def _voice_state(self) -> dict:
+        offered, paise = self._voice_offer
+        offered = offered and self.speaker is not None and self.speaker.available()
+        return {"voice": offered, "voiceOn": offered and bool(self.settings.get("tutor_voice")),
+                "price": f"₹{paise / 100:.2f}", "voiceNote": self._voice_note}
+
+    def _voice_gave_up(self, why: str) -> None:
+        self.settings.set("tutor_voice", False)
+        self._voice_note = {"slow": "The voice was too slow, so it is off.",
+                            "credit": "Not enough credit for the voice, so it is off.",
+                            "off": "The voice is not available just now."}.get(why, "The voice did not work, so it is off.")
+        self._call("controls", self._voice_state())
+
     def set_controls(self, can_type: bool, can_end: bool) -> None:
         self._controls = {"canType": bool(can_type), "canEnd": bool(can_end)}
         self._call("controls", self._controls)
@@ -132,13 +157,18 @@ class ChatView(QWidget):
             self.end.emit()
         elif kind == "later":
             self.later.emit()
-        elif kind == "mute":
-            self.settings.set("tutor_muted", bool(m.get("on")))
+        elif kind == "voice":
+            self.settings.set("tutor_voice", bool(m.get("on")))
+            self._voice_note = ""
             if m.get("on"):
+                self.speaker.reset()
+            else:
                 self.speaker.stop()
-        elif kind == "speak" and not self.settings.get("tutor_muted") and self.isVisible():
+        elif kind == "speak":
             ident = int(m.get("id") or 0)
-            self.speaker.say(ident, str(m.get("text") or "")[:600])
+            if not (self.settings.get("tutor_voice") and self._voice_offer[0] and self.isVisible()
+                    and self.speaker.say(ident, str(m.get("text") or "")[:600], str(m.get("next") or "")[:600])):
+                self.host.silent.emit(ident)
         elif kind == "hush":
             self.speaker.stop()
         elif kind == "ready":
@@ -163,8 +193,7 @@ class ChatView(QWidget):
 
     def _push(self):
         if self._data is not None:
-            self._call("set", {**self._data, **self._controls, "voice": self.speaker.available(),
-                               "muted": bool(self.settings.get("tutor_muted"))})
+            self._call("set", {**self._data, **self._controls, **self._voice_state()})
 
     def toPlainText(self) -> str:  # noqa: N802 - the same call as the plain text area
         if self.text is not None:
