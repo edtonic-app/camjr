@@ -1,99 +1,233 @@
-/* The lesson conversation: the app calls Lesson.set(...). The tutor's newest reply is typed out; a short verdict
-   ("That's right.") followed by "---" shows first, fades, and the next part is typed. A click shows everything.
-   The typing does not follow Windows' "animation effects" switch (often off on school laptops): it is how the lesson
-   was asked to work. High contrast mode shows replies at once. */
+/* The lesson screen. The app calls Lesson.set(...) with what to show (see app/premium/notebook.py); the page sends
+   back only what the learner did. The tutor's line is revealed in step with the app's voice and then fades; the
+   notebook stays and is never read aloud. Everything from the tutor is shown as text; a diagram is shown as a picture
+   (an image cannot run anything). */
 "use strict";
 const Lesson = (() => {
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?![*\w])/g, "$1<em>$2</em>");
-  // the little formatting tutors use: headings, lists, bold, rules. Everything is escaped first.
-  function format(text) {
-    const out = []; let list = null, para = [];
-    const flush = () => {
-      if (para.length) out.push(`<p>${para.join("<br>")}</p>`);
-      if (list) out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ""}>${list.items.join("")}</${list.tag}>`);
-      para = []; list = null;
+  const $ = (id) => document.getElementById(id);
+  const app = $("app"), voiceEl = $("voice"), boardEl = $("board"), answer = $("answer");
+  let data = { board: [], say: "", state: "open", canType: false, canEnd: false, waiting: false };
+  let host = null, shownTurn = "", shownBoard = "";
+  const post = (msg) => { if (host) host.post(JSON.stringify(msg)); else (window.sent = window.sent || []).push(msg); };
+
+  /* ---------------------------------------------------------------- the ring */
+  const Ring = (() => {
+    const c = $("ring"), g = c.getContext("2d");
+    let mode = "idle", phase = 0, energy = 0, target = 0;
+    function draw() {
+      const w = c.clientWidth || 88, dpr = window.devicePixelRatio || 1;
+      if (c.width !== Math.round(w * dpr)) { c.width = c.height = Math.round(w * dpr); }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, w);
+      const m = w / 2, r = w * 0.31, rgb = mode === "thinking" ? "240,182,99" : "139,216,245";
+      phase += mode === "thinking" ? 0.032 : mode === "speaking" ? 0.065 : 0.014;
+      energy += ((mode === "speaking" ? target : 0) - energy) * 0.16;
+      const halo = g.createRadialGradient(m, m, r * 0.3, m, m, r * 1.5);
+      halo.addColorStop(0, `rgba(${rgb},${mode === "thinking" ? 0.16 : 0.09})`); halo.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = halo; g.beginPath(); g.arc(m, m, r * 1.5, 0, 7); g.fill();
+      for (let i = 0; i < 36; i++) {
+        const a = i / 36 * Math.PI * 2 + phase * (mode === "thinking" ? 0.25 : 0.08), major = i % 9 === 0, r1 = r * 1.24, r2 = r1 + (major ? 4.5 : 2);
+        g.strokeStyle = `rgba(${rgb},${major ? 0.38 : 0.14})`; g.lineWidth = 1; g.beginPath();
+        g.moveTo(m + Math.cos(a) * r1, m + Math.sin(a) * r1); g.lineTo(m + Math.cos(a) * r2, m + Math.sin(a) * r2); g.stroke();
+      }
+      g.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const a = i / 120 * Math.PI * 2;
+        const off = mode === "speaking"
+          ? (Math.sin(a * 5 + phase * 3.1) * 0.55 + Math.sin(a * 9 - phase * 4.4) * 0.3 + Math.cos(a * 13 + phase * 2.2) * 0.15) * (1.2 + energy * 6.2)
+          : mode === "thinking" ? Math.sin(a * 3 + phase * 2.2) * 1.6 + Math.sin(phase * 1.8) * 1.4 : Math.sin(phase * 1.2) * 0.8;
+        g[i ? "lineTo" : "moveTo"](m + Math.cos(a) * (r + off), m + Math.sin(a) * (r + off));
+      }
+      g.closePath(); g.strokeStyle = `rgba(${rgb},${mode === "idle" ? 0.65 : 0.92})`; g.lineWidth = 1.5; g.stroke();
+      g.beginPath(); g.arc(m, m, r * 0.68, 0, 7); g.strokeStyle = `rgba(${rgb},.22)`; g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.arc(m, m, 1.9, 0, 7); g.fillStyle = `rgba(${rgb},.85)`; g.fill();
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+    return {
+      set(next) { mode = next; const l = $("ringLabel"); l.className = "ring-label " + next; l.textContent = next === "thinking" ? "Thinking" : ""; },
+      pulse(s) { target = s; },
+      get mode() { return mode; },
     };
-    for (const line of String(text).split("\n")) {
-      let m;
-      if (!line.trim()) flush();
-      else if (/^\s*-{3,}\s*$/.test(line)) { flush(); out.push("<hr>"); }
-      else if ((m = line.match(/^\s*#{1,6}\s+(.*)/))) { flush(); out.push(`<h4>${inline(m[1])}</h4>`); }
-      else if ((m = line.match(/^\s*(?:([*-])|(\d+)[.)])\s+(.*)/))) {
-        const tag = m[1] ? "ul" : "ol";
-        if (para.length || (list && list.tag !== tag)) flush();
-        list = list || { tag, items: [], start: Number(m[2] || 1) };
-        list.items.push(`<li>${inline(m[3])}</li>`);
-      } else { if (list) flush(); para.push(inline(line)); }
+  })();
+
+  /* ---------------------------------------------------------------- the voice zone */
+  const Voice = (() => {
+    let run = 0, timers = [], utterance = 0, current = null, speaking = false;
+    const later = (fn, ms) => { const mine = run; timers.push(setTimeout(() => { if (mine === run) fn(); }, ms)); return timers[timers.length - 1]; };
+    const pause = (w) => 215 + Math.min(w.length, 10) * 18 + (/[.!?]["')]?$/.test(w) ? 420 : /[,;:—–]$/.test(w) ? 220 : 0);
+    function stop(keep) {
+      run++; timers.forEach(clearTimeout); timers = []; current = null;
+      if (speaking) post({ type: "hush" });
+      speaking = false;
+      if (!keep) { voiceEl.textContent = ""; voiceEl.classList.remove("drifting"); }
+      else voiceEl.querySelectorAll("span").forEach((s) => s.classList.add("shown"));
+      if (Ring.mode === "speaking") Ring.set("idle");
     }
-    flush();
-    return out.join("");
-  }
-  // "verdict --- next part" (only a short verdict is allowed to fade away)
-  function split(text) {
-    const m = String(text).match(/^([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$/);
-    return m && m[1].trim() && m[1].trim().length <= 220 && m[2].trim() ? [m[1].trim(), m[2].trim()] : [null, String(text)];
-  }
-  let run = 0, finish = null;
-  const bottom = () => window.scrollTo(0, document.body.scrollHeight);
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function type(el, html, mine) {
-    el.innerHTML = html;
-    const nodes = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    while (walk.nextNode()) nodes.push([walk.currentNode, walk.currentNode.data]);
-    nodes.forEach(([n]) => { n.data = ""; });
-    const items = [...el.querySelectorAll("li, hr")]; items.forEach((i) => { i.style.visibility = "hidden"; });
-    for (const [n, full] of nodes) {
-      const li = n.parentElement.closest("li"); if (li) li.style.visibility = "";
-      for (let i = 0; i < full.length; i += 3) {
-        if (mine !== run) return;
-        n.data = full.slice(0, i + 3); bottom(); await wait(16);
-      }
+    function reveal(spec, upto) {
+      for (let i = 0; i <= upto && i < spec.spans.length; i++) spec.spans[i].classList.add("shown");
+      Ring.pulse(/[.!?]$/.test(spec.words[upto] || "") ? 0.08 : 0.55 + Math.min((spec.words[upto] || "").length, 8) * 0.06);
+      const z = voiceEl.parentElement; z.scrollTop = z.scrollHeight;
     }
-    items.forEach((i) => { i.style.visibility = ""; });
-  }
-  async function perform(said, text) {
-    const mine = ++run;
-    finish = () => { run++; said.innerHTML = format(text); finish = null; bottom(); };
-    const [verdict, rest] = split(text);
-    if (verdict) {
-      const v = document.createElement("div"); v.className = "verdict"; said.appendChild(v);
-      await type(v, format(verdict), mine); if (mine !== run) return;
-      await wait(1400); if (mine !== run) return;
-      v.classList.add("gone"); await wait(650); if (mine !== run) return;
-      v.remove();
+    function say(text, opts = {}) {
+      stop(false);
+      // a new sentence only after a stop followed by a space, so "1.25" is not cut in two
+      const sentences = String(text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?]["')]?) /).filter(Boolean);
+      if (!sentences.length) return;
+      voiceEl.className = "voice-text" + (text.length > 170 ? " long" : "");
+      const specs = sentences.map((s) => {
+        const words = s.trim().split(" "), spans = [], starts = [];
+        let at = 0;
+        for (const w of words) {
+          starts.push(at); at += w.length + 1;
+          const sp = document.createElement("span"); sp.textContent = w + " "; voiceEl.appendChild(sp); spans.push(sp);
+        }
+        return { text: s.trim(), words, spans, starts };
+      });
+      speaking = true; Ring.set("speaking");
+      const play = (n) => {
+        if (n >= specs.length) {
+          speaking = false; current = null; if (Ring.mode === "speaking") Ring.set("idle");
+          if (!opts.stay) later(() => voiceEl.classList.add("drifting"), Math.min(9000, Math.max(3000, text.split(/\s+/).length * 220)));
+          return;
+        }
+        const spec = specs[n];
+        let t = 0, guess = [], settled = false;
+        for (let i = 0; i < spec.words.length; i++) { guess.push(later(() => reveal(spec, i), t)); t += pause(spec.words[i]); }
+        const end = () => {
+          if (settled) return;
+          settled = true; guess.forEach(clearTimeout); reveal(spec, spec.words.length - 1); current = null;
+          later(() => play(n + 1), 260);
+        };
+        if (data.voice && !data.muted) {
+          const id = ++utterance;
+          current = { id, spec, end, byWord: false, guess };
+          post({ type: "speak", id, text: spec.text });
+          later(end, t * 2 + 4000);                  // never wait for a voice that has gone quiet
+        } else later(end, t + 220);
+      };
+      play(0);
     }
-    const body = document.createElement("div"); said.appendChild(body);
-    await type(body, format(rest), mine);
-    if (mine === run) { finish = null; bottom(); }
+    return {
+      say, stop,
+      word(id, start) {
+        if (!current || current.id !== id) return;
+        if (!current.byWord) { current.byWord = true; current.guess.forEach(clearTimeout); }
+        let i = 0;
+        current.spec.starts.forEach((s, n) => { if (s <= start) i = n; });
+        reveal(current.spec, i);
+      },
+      done(id) { if (current && current.id === id) current.end(); },
+      get speaking() { return speaking; },
+    };
+  })();
+
+  /* ---------------------------------------------------------------- the notebook */
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  function block(b) {
+    const d = el("div", "block b-" + b.type);
+    if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
+    else if (b.type === "table") {
+      const table = el("table");
+      b.rows.forEach((cells, r) => { const tr = el("tr"); cells.forEach((c) => tr.appendChild(el(r ? "td" : "th", "", c))); table.appendChild(tr); });
+      d.appendChild(table);
+    } else if (b.type === "choices") b.options.forEach((o) => { const btn = el("button", "", o); btn.addEventListener("click", () => send(o)); d.appendChild(btn); });
+    else if (b.type === "diagram") {
+      const img = el("img"); img.alt = "Diagram";
+      let svg = b.svg;
+      if (!/\sxmlns=/.test(svg)) svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      img.onerror = () => d.remove();
+      d.appendChild(img);
+    } else d.textContent = b.text;
+    return d;
   }
-  /* data: {theme, messages: [{role, content}], pending: str|null, waiting: bool, animate: bool} */
-  function set(data) {
-    run++; finish = null;
-    document.body.className = "lesson " + (data.theme === "hc" ? "t-hc" : data.theme === "light" ? "t-light" : "t-dark");
-    const chat = document.getElementById("chat"); chat.innerHTML = "";
-    const msgs = data.messages.slice();
-    if (data.pending) msgs.push({ role: "user", content: data.pending });
-    const lastTutor = msgs.map((m) => m.role).lastIndexOf("assistant");
-    let newest = null;
-    msgs.forEach((m, i) => {
-      const d = document.createElement("div");
-      if (m.role === "user") { d.className = "msg you"; d.textContent = m.content; }
-      else {
-        d.className = "msg tutor" + (i < lastTutor ? " old" : "");
-        d.innerHTML = `<span class="who" aria-label="Tutor">CJ</span><div class="said"></div>`;
-        if (i === lastTutor && data.animate && data.theme !== "hc") newest = [d.lastChild, m.content];
-        else d.lastChild.innerHTML = format(m.content);
-      }
-      if (i < lastTutor && m.role === "user") d.classList.add("old");
-      chat.appendChild(d);
+  function drawBoard() {
+    const key = JSON.stringify(data.board);
+    if (key === shownBoard) return;
+    const first = shownBoard === "" || shownBoard === "[]";
+    shownBoard = key;
+    boardEl.textContent = "";
+    let target = null;
+    data.board.forEach((b, i) => {
+      const d = block(b);
+      if (i >= (data.fresh || 0) || first) d.classList.add("fresh");
+      if (i === (data.fresh || 0)) target = d;
+      boardEl.appendChild(d);
     });
-    if (data.waiting) chat.insertAdjacentHTML("beforeend", `<div class="msg tutor"><span class="who">CJ</span><span class="dots" role="status" aria-label="Your tutor is thinking"><i></i><i></i><i></i></span></div>`);
-    if (!chat.children.length) chat.innerHTML = `<p class="empty-note">Your lesson starts here.</p>`;
-    bottom();
-    if (newest) perform(newest[0], newest[1]);
+    // bring the new part into view; a long passage above a new question scrolls out of the way, not the question
+    boardEl.scrollTop = 0;
+    if (target && boardEl.scrollHeight > boardEl.clientHeight)
+      boardEl.scrollTop = target.getBoundingClientRect().top - boardEl.getBoundingClientRect().top - 16;
   }
-  document.addEventListener("click", () => { if (finish && !String(window.getSelection())) finish(); });
-  return { set, format, split };
+
+  /* ---------------------------------------------------------------- state */
+  function controls() {
+    const ready = data.canType && !data.waiting;
+    answer.disabled = !data.canType && !data.waiting;
+    $("send").disabled = !ready;
+    $("end").disabled = !data.canEnd || data.waiting;
+    $("finish").disabled = !data.canEnd || data.waiting;
+    $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
+    $("finish").hidden = !(data.state === "finished" && data.canEnd);
+    boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready; });
+    $("mute").classList.toggle("on", !!data.muted);
+    $("mute").textContent = data.muted ? "Muted" : "Mute";
+    $("mute").setAttribute("aria-pressed", String(!!data.muted));
+    $("mute").hidden = !data.voice;
+    $("again").disabled = !data.say || data.waiting;
+  }
+  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, muted, speak} */
+  function set(d) {
+    data = Object.assign({}, data, d);
+    $("topic").textContent = data.title || "";
+    app.classList.toggle("opening", !data.board.length);
+    drawBoard();
+    if (data.waiting) {
+      Voice.stop(false); Ring.set("thinking");
+      if (!data.board.length) Voice.say("Let's begin. Give me a moment.", { stay: true });
+    } else {
+      if (Ring.mode === "thinking") Ring.set("idle");
+      if (data.title + data.turns !== shownTurn) {
+        shownTurn = data.title + data.turns;
+        if (data.speak) Voice.say(data.say); else Voice.stop(false);
+      } else if (!data.board.length) Voice.stop(false);
+    }
+    controls();
+    if (data.canType && !data.waiting) answer.focus();
+  }
+  function send(text) {
+    const t = String(text || "").trim();
+    if (!t || !data.canType || data.waiting) return;
+    Voice.stop(false);
+    answer.value = "";
+    post({ type: "send", text: t });
+  }
+
+  $("send").addEventListener("click", () => send(answer.value));
+  $("next").addEventListener("click", () => send("Next, please."));
+  $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
+  $("end").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
+  $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
+  $("again").addEventListener("click", () => Voice.say(data.say));
+  $("mute").addEventListener("click", () => {
+    data.muted = !data.muted; post({ type: "mute", on: data.muted });
+    if (data.muted) Voice.stop(true);
+    controls();
+  });
+  answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(answer.value); } });
+  answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor
+
+  if (window.qt && window.QWebChannel) new QWebChannel(qt.webChannelTransport, (ch) => {
+    host = ch.objects.lesson;
+    host.word.connect((id, start) => Voice.word(id, start));
+    host.done.connect((id) => Voice.done(id));
+    post({ type: "ready" });
+  });
+
+  return {
+    set, send,
+    controls(d) { data = Object.assign(data, d); controls(); },
+    restore(text) { answer.value = text; },
+    hush() { Voice.stop(true); },
+  };
 })();
