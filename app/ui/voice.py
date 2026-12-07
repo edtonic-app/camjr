@@ -1,11 +1,12 @@
-"""The tutor's voice (0.20.1): natural speech made by the credits server, played while it is still arriving.
+"""The tutor's voice (0.21.0): speech made on this computer (app/speech), played while it is still being made.
 
-Only the tutor's spoken line is ever sent - never the notebook. Each sentence costs credit, so nothing is asked for
-unless the learner has switched the voice on, only the sentence being said and the next one are fetched, and a
-sentence already heard is replayed from memory for nothing. The lesson never waits long for sound: after WAIT_MS the
-words are shown without it. A voice that is too slow (or failing) twice in a few sentences switches itself off."""
+Nothing is sent anywhere and nothing is charged. The voice pack is fetched once, only when the learner asks for it.
+Only the tutor's spoken line is voiced - never the notebook. The sentence being said and the next one are made, and a
+sentence already heard is replayed from memory. The lesson never waits long for sound: after WAIT_MS the words are
+shown without it, and a computer that is too slow (or a voice that fails) twice in a few sentences switches it off."""
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -13,13 +14,14 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from app.logging_setup import get_logger
+from app.speech import pack
 
 try:
     from PySide6.QtMultimedia import QAudio, QAudioFormat, QAudioSink, QMediaDevices
 except Exception:  # noqa: BLE001 - the lesson must not depend on it
     QAudio = QAudioFormat = QAudioSink = QMediaDevices = None  # type: ignore[assignment,misc]
 
-WAIT_MS = 2500        # no sound by now: the words go on without it
+WAIT_MS = 6000        # no sound by now: the words go on without it
 START_MS = 200        # this much sound in hand before playing, so it does not stutter
 LAST = 4              # of this many recent sentences...
 BAD = 2               # ...this many late or failed switch the voice off
@@ -77,7 +79,7 @@ class Voice(QObject):
     started = Signal(int, int)    # (utterance id, length in ms, guessed while it is still arriving)
     done = Signal(int)            # (utterance id): the sound has finished
     silent = Signal(int)          # (utterance id): there will be no sound for this one
-    gave_up = Signal(str)         # "slow", "failed", "credit" or "off": stop asking
+    gave_up = Signal(str)         # "slow" or "failed": stop trying
     _piece = Signal(str, int, int, object)    # text, rate, channels, bytes - from the fetching thread
     _ended = Signal(str, str)                 # text, error code ("" = all of it came)
 
@@ -87,9 +89,9 @@ class Voice(QObject):
         self.make_output = Output
         self._cache: dict[str, Sound] = {}
         self._asked: dict[str, object] = {}     # text -> the running request
-        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="voice")
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice")
         self._want: tuple[int, str] | None = None
-        self._recent: deque[bool] = deque(maxlen=LAST)    # True = a fetched sentence came without sound
+        self._recent: deque[bool] = deque(maxlen=LAST)    # True = a new sentence came without sound
         self._fresh = False                     # the sentence wanted now had to be waited for
         self._out = None                        # the speaker, while playing
         self._sound: Sound | None = None        # what it is playing
@@ -107,12 +109,26 @@ class Voice(QObject):
     def available(self) -> bool:
         return QAudioSink is not None and self.fetch is not None
 
+    def use(self, engine) -> None:
+        """Speak with this engine, loading it now so the first sentence does not wait for that."""
+        if self.fetch == engine.fetch:
+            return
+        self.fetch = engine.fetch
+
+        def warm():
+            try:
+                engine.load()
+            except Exception as exc:  # noqa: BLE001 - the first sentence will report it
+                get_logger().warning("The voice did not load: %s", exc)
+
+        self._pool.submit(warm)
+
     def reset(self) -> None:
         """The learner switched the voice on again: forget earlier trouble."""
         self._recent.clear()
 
     def say(self, ident: int, text: str, upcoming: str = "") -> bool:
-        """Say this sentence; fetch the one after it meanwhile."""
+        """Say this sentence; make the one after it meanwhile."""
         self.stop()
         if not self.available() or not text.strip():
             return False
@@ -132,10 +148,10 @@ class Voice(QObject):
         self._timer.stop()
         self._silence()
         for text, job in list(self._asked.items()):
-            if job.cancel():                    # not sent yet, so nothing is charged
+            if job.cancel():                    # not begun, so not worth making
                 del self._asked[text]
 
-    # ------------------------------------------------------------ fetching
+    # ------------------------------------------------------------ making the sound
     def _ask(self, text: str) -> None:
         if text in self._cache or text in self._asked or self.fetch is None:
             return
@@ -154,7 +170,7 @@ class Voice(QObject):
                 for piece in pieces:
                     tell(self._piece, text, rate, channels, piece)
             except Exception as exc:  # noqa: BLE001 - a lesson goes on without sound
-                code = getattr(exc, "code", "") or "failed"
+                code = "failed"
                 get_logger().warning("No sound for the tutor: %s", exc)
             tell(self._ended, text, code)
 
@@ -180,11 +196,7 @@ class Voice(QObject):
             s.complete, s.broken = True, bool(code)
             if s.broken and s is not self._sound:
                 del self._cache[text]
-        if code == "no_credits":
-            self._give_up("credit")
-        elif code == "voice_off":
-            self._give_up("off")
-        elif text in self._cache and self._cache[text].data:
+        if text in self._cache and self._cache[text].data:
             self._start_if_waiting(text)
         elif self._want and self._want[1] == text and self._out is None:
             self._timer.stop()
@@ -260,3 +272,66 @@ class Voice(QObject):
             for text, kept in list(self._cache.items()):
                 if kept is s:
                     del self._cache[text]
+
+
+class Download(QObject):
+    """Fetches the voice pack in the background. One for the whole app, so leaving a lesson does not stop it."""
+    progress = Signal(int)        # per cent
+    finished = Signal(str)        # "" = installed, "cancelled", or what to tell the learner
+
+    def __init__(self):
+        super().__init__()
+        self.percent: int | None = None      # None = not downloading
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def running(self) -> bool:
+        return self.percent is not None
+
+    def start(self, where) -> None:
+        if self.running() or (self._thread is not None and self._thread.is_alive()):
+            return
+        self.percent = 0
+        self._stop = stop = threading.Event()
+
+        def work():
+            try:
+                ok = pack.download(where, progress=self._tell, cancelled=stop.is_set)
+                result = "" if ok else "cancelled"
+            except pack.PackError as exc:
+                get_logger().warning("The voice was not downloaded: %s (%s)", exc, exc.__cause__)
+                result = str(exc)
+            except Exception as exc:  # noqa: BLE001
+                get_logger().warning("The voice was not downloaded: %s", exc)
+                result = "The voice could not be downloaded. Please try again."
+            self.percent = None
+            self.finished.emit(result)
+
+        self._thread = threading.Thread(target=work, name="voice-download", daemon=True)
+        self._thread.start()
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    def _tell(self, percent: int) -> None:
+        self.percent = percent
+        self.progress.emit(percent)
+
+
+_download: Download | None = None
+_engines: dict = {}
+
+
+def downloads() -> Download:
+    global _download
+    if _download is None:
+        _download = Download()
+    return _download
+
+
+def engine_for(where):
+    """One loaded model for the whole app."""
+    if where not in _engines:
+        from app.speech.engine import Engine
+        _engines[where] = Engine(where)
+    return _engines[where]

@@ -64,6 +64,10 @@ jobs:
           if (-not ($studio | Where-Object { $_ -match "^\s*app\.cloud\.google_drive\b" })) { throw "Studio app is missing the Google connection" }
           Write-Host "ok: CamJr has no Studio code; CamJr Studio has the Google connection"
 
+      # v0.21.0: the tutor's voice pack, built from checksummed sources, and used to check the packaged app can speak
+      - name: Build the voice pack
+        run: python tools/voice_pack.py build/voice
+
       - name: Packaged apps open the new screens and read a scanned page
         shell: pwsh
         run: |
@@ -100,12 +104,14 @@ jobs:
             Remove-Item Env:CAMJR_SELFTEST_DELIVERY
             $vox = Join-Path $env:RUNNER_TEMP "s9-voice-$app.txt"
             $env:CAMJR_SELFTEST_VOICE = $vox
+            $env:CAMJR_SELFTEST_VOICE_PACK = (Resolve-Path "build/voice/files").Path
             $p = Start-Process -FilePath "dist/$app/$app.exe" -PassThru
             if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "$app did not finish its voice check" }
             $res = Get-Content $vox -Raw
             Write-Host "$app voice self-test: $res"
             if ($res.StartsWith("fail")) { throw "$app voice check failed: $res" }
             Remove-Item Env:CAMJR_SELFTEST_VOICE
+            Remove-Item Env:CAMJR_SELFTEST_VOICE_PACK
           }
 
       - name: Web screens smoke test
@@ -177,6 +183,22 @@ jobs:
           name: ui-screenshots
           path: build/ui_shots
           retention-days: 3
+
+      # The voice pack is its own release, published once. It is not an app update (no installer), and not "latest".
+      - name: Publish the voice pack (once)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = python -c "from app.speech import pack; print(pack.NAME)"
+          gh release view $name --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$name is already published."; exit 0 }
+          gh release create $name --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest=false `
+            --title "CamJr tutor voice (downloaded by the app)" `
+            --notes "Not an update. CamJr downloads this when a learner turns the tutor's voice on. Kokoro-82M and misaki, Apache-2.0." `
+            "build/voice/camjr-$name.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish release (only for a new version on main)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
