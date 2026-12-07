@@ -87,6 +87,8 @@ const NOTEBOOK_STYLE = [
   '<say>One to three short, warm, plain sentences, under 40 words. Only talk: a reaction, a nudge, what to look at. Never put a question\'s data, working, a formula or a passage only here.</say>',
   '<notebook action="new">One item per line.</notebook>',
   '<state>open</state>',
+  'Anything addressed to the learner goes in say, never in the notebook: reactions, lead-ins such as "Now let us look at how scientists check findings", and instructions. When there is a new question, end say by asking them to look at the notebook and answer it.',
+  'Never write mark counts in say. Never use an activity name or number as a notebook heading. Never use asterisks.',
   'Notebook actions: new = clear the page and write a fresh one; next = a new question, keeping any reading passage; add = write below what is there; keep = change nothing (leave it empty).',
   'Notebook lines: "# " a short heading; "? " the question to answer (one at a time); "1. " a worked step; "= " a final result; "| a | b |" a table row (first row is the header); "( ) " a choice to click; any other line is ordinary text.',
   'A reading passage goes between a line [passage] and a line [/passage], one printed line per line, without line numbers (the screen numbers them from 1). Write it once, then use next or add for its questions.',

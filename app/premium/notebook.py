@@ -18,11 +18,17 @@ STATE = re.compile(r"<state>\s*(\w+)\s*(?:</state>)?", re.I)
 SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
+CUE = "Look at your notebook and answer the question."
+# sentences a model writes in the notebook that are really the tutor talking
+TALK = re.compile(r"^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)", re.I)
+MARKS = re.compile(r"\s*\[\s*\d+\s*marks?\s*\]", re.I)
 
 
 def _plain(s: str) -> str:
     """The screen shows plain text: drop the markdown marks a model adds out of habit."""
-    return re.sub(r"(?<!\w)\*\*(?!\s)([^*]+?)\*\*(?!\w)", r"\1", s).replace("`", "").strip()
+    s = re.sub(r"(?<!\w)\*\*(?!\s)([^*]+?)\*\*(?!\w)", r"\1", s)
+    s = re.sub(r"(?<![\w*])\*(?=[\"'\u201cA-Za-z])([^*\n]+?)(?<!\s)\*(?![\w*])", r"\1", s)      # *slanted* words
+    return s.replace("`", "").strip()
 
 
 def blocks(text: str) -> list[dict]:
@@ -78,7 +84,31 @@ def blocks(text: str) -> list[dict]:
     return out
 
 
-def parse(content: str) -> dict:
+def _tidy(p: dict, cue: bool) -> dict:
+    """Puts the talking in the voice: lead-in sentences leave the notebook, mark counts are not read aloud, and a
+    new question comes with a spoken invitation to answer it. Activity names are never headings."""
+    found = [b for b in p["blocks"]
+             if not (b["type"] == "title" and re.match(r"activity\s*\d", b["text"], re.I))]
+    lead = []
+    while len(found) > 1:
+        i = next((n for n, b in enumerate(found) if b["type"] != "title"), None)
+        if i is None or i == len(found) - 1 or found[i]["type"] != "text" or not TALK.match(found[i]["text"]) \
+                or found[i]["text"].endswith("?"):
+            break
+        lead.append(found.pop(i)["text"])
+    if not any(b["type"] == "question" for b in found):
+        for b in reversed(found):
+            if b["type"] == "text" and (b["text"].endswith("?") or re.search(MARKS.pattern + r"$", b["text"], re.I)):
+                b["type"] = "question"
+                break
+    say = " ".join([MARKS.sub("", p["say"]).strip(), *lead]).strip()
+    if cue and p["action"] != "keep" and any(b["type"] == "question" for b in found) \
+            and not re.search(r"notebook|board|\banswer\b|have a go|your turn", say, re.I):
+        say = f"{say} {CUE}".strip()
+    return {**p, "say": say, "blocks": found}
+
+
+def _read(content: str) -> dict:
     """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
     text = REPORT.sub("", content or "").strip()
     say, board, state = SAY.search(text), BOARD.search(text), STATE.search(text)
@@ -101,6 +131,11 @@ def parse(content: str) -> dict:
         return {"say": _plain(m.group(1)), "action": "next", "blocks": blocks(m.group(2)), "state": state_word}
     found = blocks(text)
     return {"say": "", "action": "next" if found else "keep", "blocks": found, "state": state_word}
+
+
+def parse(content: str, cue: bool = True) -> dict:
+    """One tutor reply, ready for the screen. `cue` adds the spoken invitation to answer."""
+    return _tidy(_read(content), cue)
 
 
 def screen(messages: list[dict]) -> dict:
@@ -134,7 +169,7 @@ def screen(messages: list[dict]) -> dict:
 
 def as_text(content: str) -> str:
     """The same reply as plain words (for the screen without the web engine)."""
-    p = parse(content)
+    p = parse(content, cue=False)
     lines = [p["say"]] if p["say"] else []
     for b in p["blocks"]:
         if b["type"] == "passage":

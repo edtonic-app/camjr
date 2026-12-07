@@ -23,7 +23,7 @@ def a(text):
 
 def test_the_three_parts():
     p = notebook.parse(FIRST)
-    assert p["say"] == "Look at the two sides you know." and p["action"] == "new" and p["state"] == "open"
+    assert p["say"] == "Look at the two sides you know. " + notebook.CUE and p["action"] == "new" and p["state"] == "open"
     assert [b["type"] for b in p["blocks"]] == ["title", "diagram", "question", "table", "choices"]
     assert p["blocks"][3]["rows"] == [["a", "b"], ["6", "8"]] and p["blocks"][4]["options"] == ["10", "14"]
 
@@ -43,9 +43,9 @@ def test_keep_add_and_next():
 
 def test_replies_that_ignore_the_format_still_reach_the_learner():
     p = notebook.parse("Yes, that is right.\n---\nWhat is the Sun-centred model called?")
-    assert p["say"] == "Yes, that is right." and p["blocks"][0]["text"].startswith("What is")
+    assert p["say"] == "Yes, that is right. " + notebook.CUE and p["blocks"][0]["text"].startswith("What is")
     p = notebook.parse("What is 3 + 4?")
-    assert p["say"] == "" and p["blocks"] == [{"type": "text", "text": "What is 3 + 4?"}]
+    assert p["say"] == notebook.CUE and p["blocks"] == [{"type": "question", "text": "What is 3 + 4?"}]
     p = notebook.parse("<say>Here it is.</say>\nSolve 3x = 21")
     assert p["say"] == "Here it is." and p["blocks"][0]["text"] == "Solve 3x = 21" and p["action"] == "add"
     p = notebook.parse('<say>Cut off</say><notebook action="new">\n? Half a quest')
@@ -62,3 +62,23 @@ def test_the_report_is_never_shown_and_the_end_is_noticed():
 def test_maths_is_not_mistaken_for_marks():
     p = notebook.parse('<notebook action="new">\n|x| = 5\n2**3 and 4**2\n</notebook>')
     assert [b["text"] for b in p["blocks"]] == ["|x| = 5", "2**3 and 4**2"]
+
+
+def test_talk_leaves_the_notebook_and_is_spoken():
+    """The reply seen on the learner's computer (0.19.4): lead-in, activity heading and question without a mark."""
+    p = notebook.parse("""<say>Exactly right! It disproved the geocentric model [2 marks].</say>
+<notebook action="new">
+# Activity 3: Data, diagram or table
+Now, let's look at how scientists scrutinise new findings.
+A scientist in 1850 tested a new medicine on 10 sick patients.
+The scientist claimed: *"This medicine is 100% effective."*
+| Patients | Follow-up |
+| 10 | None |
+Why did others reject the claim? Give two reasons. [2 marks]
+</notebook><state>open</state>""")
+    assert p["say"] == ("Exactly right! It disproved the geocentric model. Now, let's look at how scientists "
+                        "scrutinise new findings. " + notebook.CUE)
+    assert [b["type"] for b in p["blocks"]] == ["text", "text", "table", "question"]
+    assert p["blocks"][1]["text"] == 'The scientist claimed: "This medicine is 100% effective."'
+    assert notebook.parse('<say>Have a go.</say><notebook action="new">\n? 3 * 4 * 5\n</notebook>')["say"] == "Have a go."
+    assert notebook.blocks("? 3 * 4 * 5")[0]["text"] == "3 * 4 * 5"
