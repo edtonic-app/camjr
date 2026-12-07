@@ -280,6 +280,18 @@ def unfinished_sessions(db: Database) -> list[dict]:
         f"WHERE s.status IN {OPEN_STATUSES} AND s.ended_without_report=0 ORDER BY s.updated_at DESC")]
 
 
+def open_session_for(db: Database, lo_id: int, session_type: str | None = None) -> int | None:
+    """The latest paused session on this objective (and kind of session, when given), so Start carries it on
+    instead of leaving another unfinished one behind."""
+    for s in unfinished_sessions(db):
+        if session_type and s["session_type"] != session_type:
+            continue
+        if db.student.execute("SELECT 1 FROM session_objectives WHERE session_id=? AND lo_id=? AND role='primary'",
+                              (s["session_id"], lo_id)).fetchone():
+            return s["session_id"]
+    return None
+
+
 def end_without_report(db: Database, session_id: int) -> None:
     """End a session now and upload its report later. Nothing counts until the report
     is attached; the session keeps its reference, objectives, plan and saved prompt."""

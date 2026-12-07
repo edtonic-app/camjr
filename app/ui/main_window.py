@@ -369,6 +369,11 @@ class MainWindow(QMainWindow):
             self._open_settings_card()
 
     def start_session(self, subject: str, lo_id: int, session_type: str | None):
+        from app.core import sessions
+        paused = sessions.open_session_for(self.ctx.db, lo_id, session_type)
+        if paused is not None:
+            self.show_page("session", {"resume": paused})
+            return
         self.show_page("session", {"subject": subject, "lo_id": lo_id, "session_type": session_type,
                                    "auto_create": True})
 
