@@ -107,7 +107,7 @@ def js(code):
 
 
 def check(ok, what):
-    print(("ok   " if ok else "FAIL ") + what)
+    print(("ok   " if ok else "FAIL ") + what, flush=True)
     if not ok:
         failures.append(what)
 
@@ -253,7 +253,7 @@ for theme in ("dark", "light"):
 
 errs = getattr(win.web.page(), "errors", [])
 check(not errs, "no script errors" + (": " + "; ".join(errs[:3]) if errs else ""))
-print(json.dumps({"failures": failures}))
+print(json.dumps({"failures": failures}), flush=True)
 win.shutdown()
 db.close()
 os._exit(1 if failures else 0)

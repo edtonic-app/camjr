@@ -1,5 +1,7 @@
 /* The lesson conversation: the app calls Lesson.set(...). The tutor's newest reply is typed out; a short verdict
-   ("That's right.") followed by "---" shows first, fades, and the next part is typed. A click shows everything. */
+   ("That's right.") followed by "---" shows first, fades, and the next part is typed. A click shows everything.
+   The typing does not follow Windows' "animation effects" switch (often off on school laptops): it is how the lesson
+   was asked to work. High contrast mode shows replies at once. */
 "use strict";
 const Lesson = (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -34,7 +36,6 @@ const Lesson = (() => {
     return m && m[1].trim() && m[1].trim().length <= 220 && m[2].trim() ? [m[1].trim(), m[2].trim()] : [null, String(text)];
   }
   let run = 0, finish = null;
-  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const bottom = () => window.scrollTo(0, document.body.scrollHeight);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   async function type(el, html, mine) {
@@ -82,7 +83,7 @@ const Lesson = (() => {
       else {
         d.className = "msg tutor" + (i < lastTutor ? " old" : "");
         d.innerHTML = `<span class="who" aria-label="Tutor">CJ</span><div class="said"></div>`;
-        if (i === lastTutor && data.animate && !calm()) newest = [d.lastChild, m.content];
+        if (i === lastTutor && data.animate && data.theme !== "hc") newest = [d.lastChild, m.content];
         else d.lastChild.innerHTML = format(m.content);
       }
       if (i < lastTutor && m.role === "user") d.classList.add("old");
