@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 
 from app.config import APP_VERSION, SUBJECTS
 from app.core import chapters, curriculum, pathway, planner, repository, sessions
+from app.premium.lesson import lesson_mode
 
 SUBJECT_KEYS = {"MATH": "math", "ENG": "eng", "SCI": "sci"}
 SUBJECT_SHORT = {"MATH": "Maths", "ENG": "English", "SCI": "Science"}
@@ -112,7 +113,7 @@ def shell(ctx, pending_update=None, pending_content=None) -> dict:
             "role": content.role(ctx.settings), "role_fixed": bool(__import__("app.edition", fromlist=["x"]).fixed_role()),
             "app_name": __import__("app.config", fromlist=["x"]).APP_NAME, "content_version": c.get("installed_version") or 0,
             "review": review, "update": pending_update, "content": pending_content,
-            "tutor_level": tutor_level(ctx.settings),
+            "tutor_level": tutor_level(ctx.settings), "learner": lesson_mode(),
             "backup": (ctx.settings.get("backup") or {}).get("last_success")}
 
 
@@ -120,6 +121,13 @@ def tutor_level(settings) -> str:
     """The level chosen in the sidebar (Lite / Standard / Premium); lessons start with it."""
     v = settings.get("tutor_level")
     return v if v in ("lite", "standard", "premium") else "standard"
+
+
+def lesson_title(db, session: dict) -> tuple[str, str]:
+    """(a few plain words, the full wording) for a session's main objective - students never need the codes."""
+    first = session["objectives"][0]
+    o = curriculum.objective(db, lo_id=first["lo_id"]) or first
+    return short_title(o), (o.get("lo_text") or "").strip()
 
 
 # ------------------------------------------------------------------ dashboard cards (Mary's redesign)
@@ -219,8 +227,11 @@ def today(ctx) -> dict:
     data["subjects"] = _subject_rings(db)
     data.update(_dashboard(db))
     for s in sessions.unfinished_sessions(db):
+        codes = s["lo_codes"] or ""
+        if lesson_mode():                               # a learner reads the topic, not the codes
+            codes = lesson_title(db, sessions.get_session(db, s["session_id"]))[0]
         data["unfinished"].append({"session_id": s["session_id"], "subject": SUBJECT_KEYS.get(s.get("subject_code"), "sci"),
-                                   "subject_name": s["subject_name"], "codes": s["lo_codes"] or "",
+                                   "subject_name": s["subject_name"], "codes": codes,
                                    "status": s["status"]})
     data["missing_reports"] = len(sessions.missing_reports(db))
     if planner.config(ctx.settings).get("enabled", True):

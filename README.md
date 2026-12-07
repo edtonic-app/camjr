@@ -1,4 +1,4 @@
-# CamJr - version 0.19.2
+# CamJr - version 0.19.3
 
 A Windows desktop app for the Cambridge Lower Secondary Stage 9 AI tutoring workflow
 (Mathematics 0862, English 0861, Science 0893), built from the five design documents:
@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.19.3** - Lesson screen: web chat view (`app/ui/lesson_view.py`, `app/web/lesson.*`), topic names instead of codes for learners, tutor style added by the credits server (`LESSON_STYLE`; deploy the server). Studio installers are published only when `STUDIO_RELEASE` is true (`app/config.py`).
 - **0.19.2** - Start resumes the paused session on the same objective and kind (`sessions.open_session_for`); Dashboard reads the ledger level as `level/SUBJECT`.
 - **0.19.1** - Dashboard: paused sessions in a small card (latest three) instead of full-width banners; compact sidebar below 820 px height.
 - **0.19.0** - Learner redesign step 1: Dashboard (replaces Today) and sidebar with tutor level and credits, ported from the learner prototype with real data only (`app/ui/web_api.py` `_dashboard`, `app/web`). Credits are read from `/v1/me` on a background thread (`Bridge.api_wallet`); the level is the `tutor_level` setting, shared with the lesson page. No server or database change.

@@ -450,7 +450,7 @@ document.addEventListener("click", async (e) => {
 function onEvent(name, payload) {
   let p = null; try { p = payload ? JSON.parse(payload) : null; } catch (e) { p = payload; }
   if (name === "shell") {
-    S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide();
+    S.shell = p; applyTheme(p.theme, p.high_contrast); document.body.dataset.learner = p.learner ? "1" : ""; renderSide();
   } else if (name === "wallet") {
     showWallet(p);
   } else if (name === "data") {
@@ -468,7 +468,7 @@ function boot() {
     bridge = ch.objects.bridge;
     bridge.event.connect(onEvent);
     const sh = await api("shell");
-    if (sh) { S.shell = sh; applyTheme(sh.theme, sh.high_contrast); }
+    if (sh) { S.shell = sh; applyTheme(sh.theme, sh.high_contrast); document.body.dataset.learner = sh.learner ? "1" : ""; }
     renderSide();
     loadWallet();
     await go("today", { fromApp: true });

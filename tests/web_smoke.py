@@ -107,7 +107,7 @@ def js(code):
 
 
 def check(ok, what):
-    print(("ok   " if ok else "FAIL ") + what)
+    print(("ok   " if ok else "FAIL ") + what, flush=True)
     if not ok:
         failures.append(what)
 
@@ -216,9 +216,44 @@ check(until(lambda: sp.session_id == first_sid and win._right.isVisible()) and c
       "Start on the same objective carries on the paused session")
 shot("07-session-light")
 
+# The lesson conversation, in both themes (sample words; the tutor is not called)
+from app.ui.lesson_view import ChatView  # noqa: E402
+
+sample = [{"role": "assistant", "content": "What do we call the model with the Earth at the centre?"},
+          {"role": "user", "content": "geocentric <b>x</b>"},
+          {"role": "assistant", "content": "Yes, that is right.\n---\nNow the next one: what is the **Sun-centred** model called?"}]
+for theme in ("dark", "light"):
+    settings.set("ui_theme", theme)
+    view = ChatView(settings)
+    view.resize(900, 460)
+    view.show()
+    box = {}
+
+
+    def run_js(code):
+        box.clear()
+        view.web.page().runJavaScript(code, 0, lambda v: box.setdefault("v", v))
+        until(lambda: "v" in box, 10)
+        return box.get("v")
+
+
+    view.show_chat(sample, animate=True)
+    check(until(lambda: run_js("!!document.querySelector('.verdict')")), theme + ": the verdict is typed first")
+    check(until(lambda: run_js("!document.querySelector('.verdict') && document.body.innerText.includes('model called?')")),
+          theme + ": it fades and the next question is typed")
+    check(run_js("document.querySelectorAll('.you b').length === 0 && !!document.querySelector('.said strong')"),
+          theme + ": the learner's text stays plain, the tutor's bold shows")
+    wait(500)
+    view.grab().save(str(out / f"08-lesson-{theme}.png"))
+    view.show_chat(sample[:2], waiting=True)
+    check(until(lambda: run_js("!!document.querySelector('.dots')")), theme + ": thinking dots while waiting")
+    errs2 = getattr(view.web.page(), "errors", [])
+    check(not errs2, theme + ": no lesson script errors " + "; ".join(errs2[:3]))
+    view.close()
+
 errs = getattr(win.web.page(), "errors", [])
 check(not errs, "no script errors" + (": " + "; ".join(errs[:3]) if errs else ""))
-print(json.dumps({"failures": failures}))
+print(json.dumps({"failures": failures}), flush=True)
 win.shutdown()
 db.close()
 os._exit(1 if failures else 0)

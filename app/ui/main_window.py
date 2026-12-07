@@ -350,6 +350,9 @@ class MainWindow(QMainWindow):
         if self.web:
             self.web.set_background("hc" if self.ctx.settings.get("high_contrast") else theme)
             self.web.bridge.send("shell", self.web.bridge.api_shell())
+        lesson = getattr(getattr(self, "pages", {}).get("session"), "lesson", None)
+        if lesson is not None:
+            lesson.view.retheme()
 
     def show_web(self, screen: str = "today", notify_web: bool = True, **args):
         if not self.web:

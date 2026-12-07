@@ -9,27 +9,16 @@ Google) and the message is sent again afterwards.
 """
 from __future__ import annotations
 
-import html
-
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.core import sessions
 from app.premium import rupees
+from app.ui.lesson_view import ChatView
 from app.ui import web_api
 from app.premium.client import PremiumError, client_for
 from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly
 from app.ui.widgets import ask, banner, button, clear_layout, hrow, info, label, run_responsive, show_error, warn
-
-
-def bubble(role: str, text: str) -> str:
-    """One chat message as HTML: plain text only (nothing the tutor writes is treated as markup)."""
-    body = html.escape(text).replace("\n", "<br>")
-    if role == "user":
-        return (f'<table width="100%"><tr><td width="18%"></td><td style="background:#e8f0fe; padding:8px;">'
-                f'<b>You</b><br>{body}</td></tr></table><br>')
-    return (f'<table width="100%"><tr><td style="background:#f4f4f2; padding:8px;"><b>Tutor</b><br>{body}</td>'
-            f'<td width="18%"></td></tr></table><br>')
 
 
 class LessonPanel(QWidget):
@@ -44,28 +33,35 @@ class LessonPanel(QWidget):
         self.busy = False
         v = QVBoxLayout(self)
         self.head = label("", "H2")
+        self.head.setWordWrap(True)
         v.addWidget(self.head)
+        self.sub = label("", "Muted")
+        self.sub.setWordWrap(True)
+        v.addWidget(self.sub)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Level:"))
+        # 0.19.3: no level box or credit line during a lesson (the level is chosen in the sidebar); both are still
+        # kept up to date for the messages that need them
         self.level = QComboBox()
         self.level.currentIndexChanged.connect(self._level_changed)
         self.level.activated.connect(self._level_picked)
-        top.addWidget(self.level)
+        self.level.setParent(self)
+        self.level.hide()
         self.balance = label("", "Muted")
-        top.addWidget(self.balance, 1)
+        self.balance.setParent(self)
+        self.balance.hide()
+        top.addStretch(1)
         self.topup_btn = button("Add credit...", None, self._topup)
         self.topup_btn.setVisible(False)
         top.addWidget(self.topup_btn)
         v.addLayout(top)
         self.note_box = QVBoxLayout()
         v.addLayout(self.note_box)
-        self.view = QTextBrowser()
-        self.view.setOpenLinks(False)
-        self.view.setMinimumHeight(320)
+        self.view = ChatView(self.ctx.settings)
+        self.view.setMinimumHeight(180)
         v.addWidget(self.view, 1)
         self.input = QPlainTextEdit()
         self.input.setPlaceholderText("Type your answer or question here. Ctrl+Enter sends.")
-        self.input.setFixedHeight(84)
+        self.input.setFixedHeight(64)
         v.addWidget(self.input)
         self.send_btn = button("Send", "Primary", self._send_clicked)
         self.end_btn = button("End session && save", None, self._end,
@@ -89,7 +85,9 @@ class LessonPanel(QWidget):
         db = self.ctx.db
         s = sessions.get_session(db, session_id)
         self.session = s
-        self.head.setText(f"{s['subject_name']} - {', '.join(o['lo_code'] for o in s['objectives'])}  ({s['session_ref']})")
+        title, wording = web_api.lesson_title(db, s)
+        self.head.setText(f"{s['subject_name']}: {title}")
+        self.sub.setText(wording)
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self._note("")
@@ -173,11 +171,8 @@ class LessonPanel(QWidget):
             text += f" (that message cost {rupees(charge)})"
         self.balance.setText(text)
 
-    def _render(self) -> None:
-        parts = [bubble(m["role"], m["content"]) for m in (self.chat.shown() if self.chat else [])]
-        self.view.setHtml("".join(parts) or "<p style='color:#777'>Your lesson starts here.</p>")
-        bar = self.view.verticalScrollBar()
-        bar.setValue(bar.maximum())
+    def _render(self, pending: str | None = None, waiting: bool = False, animate: bool = False) -> None:
+        self.view.show_chat(self.chat.shown() if self.chat else [], pending, waiting, animate)
 
     def _level_picked(self, *_):
         """The student chose a level here: the sidebar shows the same one."""
@@ -211,15 +206,18 @@ class LessonPanel(QWidget):
         text = self.input.toPlainText().strip()
         if not text or self.busy:
             return
-        if self._exchange(lambda: self.chat.send(text, self._net()), "Your tutor is thinking..."):
+        self.input.clear()
+        if self._exchange(lambda: self.chat.send(text, self._net()), "Your tutor is thinking...", text):
             self.input.clear()
         else:
             self.input.setPlainText(text)                  # kept, so nothing typed is lost
 
-    def _exchange(self, fn, busy_text: str) -> bool:
+    def _exchange(self, fn, busy_text: str, said: str | None = None) -> bool:
         """One message to the tutor and its reply. True when it worked. Handles the sign-in gate, no credit and offline."""
         self.busy = True
         self._enable(False)
+        self._render(pending=said, waiting=True)
+        answered = False
         try:
             for attempt in (1, 2):
                 try:
@@ -240,7 +238,8 @@ class LessonPanel(QWidget):
                 if self.account:
                     self.account.balance_paise = r.balance_paise
                 self._show_balance(r.charge_paise)
-                self._render()
+                self._render(animate=True)
+                answered = True
                 if r.finish == "length":
                     self._note("The tutor's last reply was cut short. You can ask it to carry on.", "info")
                 else:
@@ -248,6 +247,8 @@ class LessonPanel(QWidget):
                 return True
             return False
         finally:
+            if not answered:
+                self._render()
             self.busy = False
             on = bool(self.account and self.account.balance_paise > 0 and not self.account.blocked and self.level.count())
             self._enable(on)

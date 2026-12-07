@@ -29,7 +29,8 @@ from typing import Callable
 
 from app.config import APP_VERSION, GITHUB_REPO
 
-API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+# not every release carries both apps (a learner-only release has no Studio installer), so look through recent ones
+API_RELEASES = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=30"
 RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"
 from app.edition import app_id as _app_id
 
@@ -112,10 +113,11 @@ def record_check(settings, error: str | None = None) -> None:
 
 def check_for_update(current: str = APP_VERSION) -> Release | None:
     """Newer published release, or None. Raises OSError/ValueError on network or data problems."""
-    rel = parse_release(json.loads(_get(API_LATEST)))
-    if rel and is_newer(rel.version, current):
-        return rel
-    return None
+    data = json.loads(_get(API_RELEASES))
+    if not isinstance(data, list):
+        raise ValueError("the list of releases could not be read")
+    found = [r for r in (parse_release(d) for d in data) if r and is_newer(r.version, current)]
+    return max(found, key=lambda r: parse_version(r.version), default=None)
 
 
 def download(rel: Release, progress: Callable[[int, int], None] | None = None,

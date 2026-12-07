@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QProgressBar, QSpinBox, QStackedWidget, QTabWidget, QTableWidgetItem,
+                               QPlainTextEdit, QProgressBar, QSizePolicy, QSpinBox, QStackedWidget, QTabWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
@@ -594,6 +594,17 @@ STEPS_LESSON = ["1  Choose", "2  Plan", "3  Lesson", "4  Check", "5  Summary"]  
 LESSON_PAGE = 5                                                                    # stack index of the lesson screen
 
 
+class _Steps(QStackedWidget):
+    """The steps of a session. A stack asks for the height of its tallest page; during a lesson it must ask only for
+    what the window has, or the answer box ends up below the bottom of the screen."""
+
+    def hasHeightForWidth(self):  # noqa: N802 - Qt names
+        return self.currentIndex() != LESSON_PAGE and super().hasHeightForWidth()
+
+    def heightForWidth(self, width):  # noqa: N802
+        return -1 if self.currentIndex() == LESSON_PAGE else super().heightForWidth(width)
+
+
 class SessionPage(Page):
     def __init__(self, ctx: AppContext):
         super().__init__(ctx, "Session", ("Choose what to learn, then work through it with your tutor." if lesson_mode() else
@@ -614,7 +625,7 @@ class SessionPage(Page):
             self.steps.addSpacing(18)
         self.steps.addStretch(1)
         self.body.addLayout(self.steps)
-        self.stack = QStackedWidget()
+        self.stack = _Steps()
         self.body.addWidget(self.stack, 1)
         self._build_choose()
         self._build_plan()
@@ -635,6 +646,17 @@ class SessionPage(Page):
     # ----------------------------------------------------------- navigation
     def go(self, i: int):
         self.stack.setCurrentIndex(i)
+        if self.lessons:                                 # during the lesson the screen belongs to the conversation
+            full = i != LESSON_PAGE
+            for w in [self.title_label, self.subtitle_label, *self.step_labels]:
+                w.setVisible(full)
+            self.body.setContentsMargins(32, 26 if full else 10, 32, 26 if full else 12)
+            # a stack is as tall as its tallest page; only the page on show may decide, or the answer box of the
+            # lesson ends up below the bottom of the window
+            for n in range(self.stack.count()):
+                w = self.stack.widget(n)
+                w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Preferred if n == i else QSizePolicy.Ignored)
+            self.stack.updateGeometry()
         shown = 2 if i == LESSON_PAGE else i            # the lesson screen is step 3
         for n, lab in enumerate(self.step_labels):
             lab.setStyleSheet("font-weight:700;" if n == shown else "")
@@ -1057,14 +1079,20 @@ class SessionPage(Page):
         ev.addWidget(f)
         v.addWidget(self.eng_box)
         v.addLayout(hrow(button("Back", None, self._back_to_choose), None,
-                         button("Next: generate the prompt", "Primary", self._to_prompt)))
+                         button("Let's go" if self.lessons else "Next: generate the prompt", "Primary", self._to_prompt)))
         v.addStretch(1)
         self.stack.addWidget(w)
 
     def _fill_plan(self):
         s = sessions.get_session(self.ctx.db, self.session_id)
-        self.plan_head.setText(f"{s['session_ref']} - {s['subject_name']}: "
-                               f"{', '.join(o['lo_code'] for o in s['objectives'])} ({SESSION_TYPES[s['session_type']].split(' - ')[0]})")
+        kind = SESSION_TYPES[s['session_type']].split(' - ')[0]
+        if self.lessons:                    # a learner reads the topic, not codes and references
+            from app.ui import web_api
+            self.plan_head.setWordWrap(True)
+            self.plan_head.setText(f"{s['subject_name']}: {web_api.lesson_title(self.ctx.db, s)[0]} ({kind})")
+        else:
+            self.plan_head.setText(f"{s['session_ref']} - {s['subject_name']}: "
+                                   f"{', '.join(o['lo_code'] for o in s['objectives'])} ({kind})")
         self.plan = s["plan"]
         self._render_plan()
         is_eng = s["subject_code"] == "ENG"
@@ -1082,7 +1110,7 @@ class SessionPage(Page):
             cb.setChecked(not a.get("skip"))
             cb.toggled.connect(lambda on, i=r: self._set(i, "skip", not on))
             t.setCellWidget(r, 0, cb)
-            t.setItem(r, 1, QTableWidgetItem(f"{a['id']}  {a['title']}"))
+            t.setItem(r, 1, QTableWidgetItem(a['title'] if self.lessons else f"{a['id']}  {a['title']}"))
             sp = QSpinBox()
             sp.setRange(1, 90)
             sp.setValue(int(a["minutes"]))

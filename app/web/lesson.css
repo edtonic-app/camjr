@@ -1,0 +1,20 @@
+/* The lesson conversation (0.19.3). Colours come from the themes in styles.css. */
+body.lesson { overflow-y: auto; user-select: text; font-size: 16px; line-height: 1.6; }
+#chat { max-width: 820px; margin: 0 auto; padding: 20px 22px 32px; display: flex; flex-direction: column; gap: 18px; }
+.msg { animation: enter .32s cubic-bezier(.2,.7,.2,1) backwards; overflow-wrap: anywhere; }
+.msg.you { align-self: flex-end; max-width: 80%; background: var(--surf2); border: 1px solid var(--line2); border-radius: 16px 16px 4px 16px; padding: 10px 16px; white-space: pre-wrap; }
+.msg.tutor { display: flex; gap: 12px; align-items: flex-start; }
+.msg.old { opacity: .6; } .msg.old:hover { opacity: 1; }
+.who { flex: none; width: 32px; height: 32px; border-radius: 16px; background: var(--hl); color: var(--hlText); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.said { min-width: 0; flex: 1; }
+.said p, .said ul, .said ol { margin: 0 0 10px; } .said ul, .said ol { padding-left: 22px; }
+.said h4 { margin: 4px 0 8px; font-size: 17px; }
+.said code { background: var(--surf2); border-radius: 5px; padding: 0 5px; }
+.said hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.verdict { transition: opacity .6s; } .verdict.gone { opacity: 0; }
+.dots { display: inline-flex; gap: 5px; padding: 10px 0; }
+.dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--faint); animation: blink 1s infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 40% { opacity: .2; } }
+.empty-note { color: var(--faint); text-align: center; margin-top: 40px; }
+@media (prefers-reduced-motion: reduce) { .msg, .dots i { animation: none; } }
