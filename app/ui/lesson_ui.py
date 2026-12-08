@@ -112,6 +112,7 @@ class LessonPanel(QWidget):
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self.view.subject = s["subject_code"]
+        self.view.levels = web_api.thinking_steps(db, s["subject_code"], s["objectives"][0]["lo_id"])
         self.view.tier = self.chat.level.capitalize()
         self.view.set_marks(self.chat.marks)
         self._note("")
