@@ -111,7 +111,7 @@ ENGLISH_SPEC_DEFAULT = {
     "text_type": "non-fiction article",
     "purpose": "to inform and persuade",
     "audience": "readers aged 13-15",
-    "length": "350-450 words",
+    "length": "550-700 words",
     "difficulty": "Stage 9 reading level; some complex and compound-complex sentences",
     "vocabulary_targets": "",
     "grammar_targets": "",

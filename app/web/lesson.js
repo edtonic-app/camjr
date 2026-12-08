@@ -221,6 +221,8 @@ const Lesson = (() => {
     $("finish").disabled = !data.canEnd || data.waiting;
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     $("finish").hidden = !(data.state === "finished" && data.canEnd);
+    // the learner can always drop a question they find unfair or poor (0.27.0)
+    $("change").hidden = !(ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question"));
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
     $("mute").classList.toggle("on", !!data.voiceOn);
     $("mute").textContent = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on" : "Turn voice on";
@@ -300,6 +302,7 @@ const Lesson = (() => {
   $("backNow").addEventListener("click", () => show(null));
   $("send").addEventListener("click", () => send(answer.value));
   $("next").addEventListener("click", () => send("Next, please."));
+  $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("end").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });

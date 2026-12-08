@@ -42,6 +42,13 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python tests/ui_smoke.py build/ui_shots
 
+      # CamJr Studio is built only for a release that changes it (STUDIO_RELEASE in app/config.py); the tests above
+      # still cover its code. This saves a few minutes a build.
+      - name: Is the Studio part of this release?
+        id: studio
+        shell: pwsh
+        run: '"release=$(python tools/release.py studio)" >> $env:GITHUB_OUTPUT'
+
       # v0.11.0: two products from one code base
       - name: Build CamJr (Student)
         env:
@@ -49,6 +56,7 @@ jobs:
         run: pyinstaller packaging/camjr.spec --noconfirm --clean
 
       - name: Build CamJr Studio
+        if: steps.studio.outputs.release == 'yes'
         env:
           CAMJR_EDITION: studio
         run: pyinstaller packaging/camjr.spec --noconfirm --clean
@@ -60,9 +68,12 @@ jobs:
           $bad = $mods | Where-Object { $_ -match "^\s*app\.(cloud|ui\.google_ui|ui\.batch_dialogs|ui\.classify_ui|ui\.premium_ui|premium\.admin)\b" }
           if ($bad) { $bad | ForEach-Object { Write-Host $_ }; throw "Studio code found in the Student app" }
           if (-not ($mods | Where-Object { $_ -match "^\s*app\._edition_build\b" })) { throw "Student app has no edition" }
-          $studio = pyi-archive_viewer -r -b dist/CamJrStudio/CamJrStudio.exe
-          if (-not ($studio | Where-Object { $_ -match "^\s*app\.cloud\.google_drive\b" })) { throw "Studio app is missing the Google connection" }
-          Write-Host "ok: CamJr has no Studio code; CamJr Studio has the Google connection"
+          Write-Host "ok: CamJr has no Studio code"
+          if ("${{ steps.studio.outputs.release }}" -eq "yes") {
+            $studio = pyi-archive_viewer -r -b dist/CamJrStudio/CamJrStudio.exe
+            if (-not ($studio | Where-Object { $_ -match "^\s*app\.cloud\.google_drive\b" })) { throw "Studio app is missing the Google connection" }
+            Write-Host "ok: CamJr Studio has the Google connection"
+          }
 
       # v0.21.0: the tutor's voice pack, built from checksummed sources, and used to check the packaged app can speak
       - name: Build the voice pack
@@ -71,7 +82,9 @@ jobs:
       - name: Packaged apps open the new screens and read a scanned page
         shell: pwsh
         run: |
-          foreach ($app in @("CamJr", "CamJrStudio")) {
+          $apps = @("CamJr")
+          if ("${{ steps.studio.outputs.release }}" -eq "yes") { $apps += "CamJrStudio" }
+          foreach ($app in $apps) {
             $data = Join-Path $env:RUNNER_TEMP "s9-selftest-$app"
             New-Item -ItemType Directory -Force -Path $data | Out-Null
             '{"demo_mode": true, "display_name": "Test"}' | Set-Content -Path (Join-Path $data "settings.json") -Encoding utf8
@@ -136,15 +149,20 @@ jobs:
           }
           & $iscc packaging/installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $iscc /DEdition=studio packaging/installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ("${{ steps.studio.outputs.release }}" -eq "yes") {
+            & $iscc /DEdition=studio packaging/installer.iss
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Checksum
         id: ver
         shell: pwsh
         run: |
           $ver = python tools/release.py version
-          foreach ($app in @("CamJr", "CamJrStudio")) {
+          $studio = "${{ steps.studio.outputs.release }}" -eq "yes"
+          $apps = @("CamJr")
+          if ($studio) { $apps += "CamJrStudio" }
+          foreach ($app in $apps) {
             $exe = "dist/installer/$app-Setup-$ver.exe"
             if (-not (Test-Path $exe)) { throw "Installer $exe was not built" }
             $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
@@ -156,7 +174,7 @@ jobs:
           # those computers can still update. The new apps look for the CamJr names. Keep this until every computer has
           # been updated past the rename, then remove these lines.
           $legacy = [ordered]@{ "CamJr" = "Stage9Tutor"; "CamJrStudio" = "Stage9Studio" }
-          foreach ($app in $legacy.Keys) {
+          foreach ($app in $apps) {
             $old = $legacy[$app]
             Copy-Item "dist/installer/$app-Setup-$ver.exe" "dist/installer/$old-Setup-$ver.exe"
             $hash = (Get-FileHash "dist/installer/$old-Setup-$ver.exe" -Algorithm SHA256).Hash.ToLower()

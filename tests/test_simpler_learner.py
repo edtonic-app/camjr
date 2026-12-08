@@ -99,3 +99,22 @@ def test_learner_screens(student, tmp_path, monkeypatch):
     finally:
         win.shutdown()
         db.close()
+
+
+def test_footnote_links_open_when_clicked(student, tmp_path, monkeypatch):
+    """0.27.0: the links looked right but a click did nothing, so this clicks them."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from app.ui.widgets import label
+    link = label("<a href='privacy'>Privacy</a>")
+    opened = []
+    link.linkActivated.connect(opened.append)
+    link.resize(200, 30)
+    link.show()
+    app.processEvents()
+    QTest.mouseClick(link, Qt.LeftButton, Qt.NoModifier, QPoint(10, 15))
+    link.close()
+    assert opened == ["privacy"]

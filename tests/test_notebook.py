@@ -107,3 +107,13 @@ def test_handwriting_is_grouped_into_lines():
         ink.recognise([top_left])
     except ink.InkError as exc:
         assert str(exc)                          # no recogniser here: a plain sentence, never a crash
+
+
+def test_a_dropped_question_is_not_written_in_the_notebook():
+    first = '<say>Look.</say><notebook action="new">? Why is the sky blue?</notebook><state>open</state>'
+    second = '<say>Fair point.</say><notebook action="next">? What colour is it at dusk?</notebook><state>open</state>'
+    s = notebook.screen([{"role": "assistant", "content": first},
+                         {"role": "user", "content": "Give me a different question."},
+                         {"role": "assistant", "content": second}])
+    assert [b["type"] for b in s["board"]] == ["question"]
+    assert not any(b["type"] == "answer" for p in s["earlier"] for b in p["blocks"])

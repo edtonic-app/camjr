@@ -270,6 +270,7 @@ view.show_chat(first, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("!!document.querySelector('.b-question') && !document.getElementById('send').disabled")),
       "the notebook appears with the question")
+check(run_js("!document.getElementById('change').hidden"), "a question can be changed")
 check(until(lambda: run_js("document.querySelectorAll('.voice-text span.shown').length > 3")), "the spoken line is typed")
 check(run_js("!document.querySelector('.b-question').innerText.includes('Here is our first')"), "talk is not in the notebook")
 wait(3000)
@@ -287,6 +288,7 @@ view.show_chat(solved, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("!!document.querySelector('.b-result') && !document.getElementById('next').hidden")),
       "working is added and Next shows")
+check(run_js("document.getElementById('change').hidden"), "nothing to change once it is solved")
 check(run_js("!document.querySelector('#board b')"), "markup from the tutor stays text")
 check(until(lambda: run_js("document.querySelector('.b-result').getBoundingClientRect().bottom <= "
                            "document.getElementById('board').getBoundingClientRect().bottom + 1"), 10), "the new working is in view")
