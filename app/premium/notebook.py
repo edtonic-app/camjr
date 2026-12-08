@@ -160,7 +160,7 @@ def screen(messages: list[dict]) -> dict:
         if m.get("role") != "assistant":
             # the learner's own words stay in the notebook, under what they were answering
             text = m.get("content", "")
-            if board and text not in ("END SESSION", "Next, please.") and not text.startswith("<correction_request"):
+            if board and text not in ("END SESSION", "Next, please.", "Give me a different question.") and not text.startswith("<correction_request"):
                 board = board + [{"type": "answer", "text": text}]
             continue
         p = parse(m.get("content", ""))

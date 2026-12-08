@@ -11,6 +11,7 @@ report (the same report the copy-paste tutor wrote) and the app's own checker ac
 from __future__ import annotations
 
 import json
+import time
 
 from app.config import Settings
 from app.core import curriculum, repository, sessions
@@ -117,7 +118,11 @@ class LessonChat:
         return body
 
     def deliver(self, body: dict) -> Reply:
+        started = time.perf_counter()
         r = self.client.lesson(body)
+        get_logger().info("Tutor reply (%s, %s): %.1f s in all, %.1f s of it the AI; %d tokens in, %d out",
+                          body.get("subject"), body.get("level"), time.perf_counter() - started, r.ai_ms / 1000,
+                          r.tokens_in, r.tokens_out)
         if not r.text.strip():
             raise LessonError("The tutor sent an empty reply (nothing was lost). Please send your message again.")
         return r

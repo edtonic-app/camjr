@@ -131,7 +131,8 @@ def label(text: str, name: str | None = None, wrap: bool = True) -> QLabel:
     if name:
         lab.setObjectName(name)
     lab.setWordWrap(wrap)
-    lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    # 0.27.0: selectable text alone switches link clicking off
+    lab.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
     return lab
 
 

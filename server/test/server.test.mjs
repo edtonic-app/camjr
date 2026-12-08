@@ -970,3 +970,25 @@ test('lessons: the session report gets its own longer reply limit, and notes wri
     assert.equal(ai.calls.at(-1).body.max_tokens, 12000);
   }
 });
+
+test('lessons: the learner can drop a question; English gets its question rules and room for a full text', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-LS11'), hex('board-LS11'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  ai.calls.length = 0;
+  const maths = await lessonMsg(a.data.token, { screen: 'notebook2' });
+  assert.equal(maths.status, 200);
+  assert.ok(maths.data.ai_ms >= 0 && 'tokens_in' in maths.data && 'tokens_out' in maths.data);
+  await lessonMsg(a.data.token, { screen: 'notebook2', messages: [{ role: 'user', content: 'Give me a different question.' }] });
+  const [plain, dropped] = ai.calls.map((c) => c.body.messages[0].content);
+  assert.ok(plain.includes('The learner can drop any question') && !plain.includes('THE LEARNER HAS JUST DROPPED'));
+  assert.ok(dropped.includes('THE LEARNER HAS JUST DROPPED'));
+  assert.ok(!plain.includes('ENGLISH: QUESTIONS AND TEXTS') && !plain.includes('Keep every reply short'));
+  await publish({ objs: [lesson('E1.1', { subject: 'ENG', examples: [], scope: [], excerpts: [] })] });
+  const eng = await lessonMsg(a.data.token, { screen: 'notebook2', subject: 'ENG', level: 'lite', lo_codes: ['E1.1'] });
+  assert.equal(eng.status, 200);
+  const sent = ai.calls.at(-1).body;
+  assert.ok(sent.messages[0].content.includes('ENGLISH: QUESTIONS AND TEXTS'));
+  assert.equal(sent.max_tokens, 4000);
+});

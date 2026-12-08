@@ -109,6 +109,9 @@ class Reply:
     charge_paise: int
     balance_paise: int
     finish: str | None = None
+    ai_ms: int = 0                 # 0.27.0: time the model took, as the server measured it (0 = not told)
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
 def _levels(raw) -> list[Level]:
@@ -328,7 +331,7 @@ class PremiumClient:
         about those objectives (body["snapshot"]) and the chat so far."""
         d = self._authed("POST", "/v1/lesson", {**body, **({"max_tokens": int(max_tokens)} if max_tokens else {})})
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
-                     d.get("finish"))
+                     d.get("finish"), int(d.get("ai_ms") or 0), int(d.get("tokens_in") or 0), int(d.get("tokens_out") or 0))
 
 
 def client_for(ctx) -> PremiumClient:
