@@ -465,6 +465,13 @@ def test_learner_settings_consent_card(server, tmp_path, monkeypatch):
         _family(server, tmp_path, "mary-card", child="Mary", state_file=paths.root / "premium.json")
         page.refresh()
         assert cardw.state.text() == "Consent given for <b>Mary</b>."          # no balance, levels or top-up here
+        from app.premium import about
+        from app.premium.client import client_for
+        lite = client_for(win.ctx).account().levels[0]
+        assert lite.models and set(lite.models) == set(lite.subjects)
+        note = about.text([lite])
+        assert about.model_name(lite.models["MATH"]) in note and "endorsed" in note
+        assert "can't be shown" in about.text([]) and "not a person" in about.text([])
         if os.environ.get("CAMJR_SHOTS"):
             cardw.frame.grab().save(os.path.join(os.environ["CAMJR_SHOTS"], "consent_card.png"))
     finally:

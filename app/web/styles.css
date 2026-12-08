@@ -117,7 +117,7 @@ svg.i { flex: none; }
 /* ---------- tutor level and credits (sidebar) */
 .tierbox { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); background: var(--surf2); border-radius: 12px; padding: 8px; margin-bottom: 8px; }
 .tier { all: unset; cursor: pointer; display: block; padding: 5px 9px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); }
-.tier b { display: block; font-size: 12.5px; } .tier span { display: block; font-size: 11px; color: var(--faint); }
+.tier b { display: block; font-size: 12.5px; }
 .tier.on { border-color: var(--hl); background: var(--hlSoft); }
 .side-bal { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; border: 1px solid var(--line);
   border-radius: 10px; margin-bottom: 8px; font-size: 13px; }
@@ -127,7 +127,7 @@ svg.i { flex: none; }
 /* shorter windows: level names only, so the whole sidebar stays in view */
 @media (max-height: 820px) {
   #side { padding-top: 14px; } .brand { padding-bottom: 12px; } .nav { padding-top: 6px; padding-bottom: 6px; }
-  .tierbox { padding: 6px; gap: 3px; margin-bottom: 6px; } .tier { padding: 3px 9px; } .tier span { display: none; }
+  .tierbox { padding: 6px; gap: 3px; margin-bottom: 6px; } .tier { padding: 3px 9px; }
   .side-bal { padding: 6px 10px; margin-bottom: 4px; } .side-row .icon-btn { height: 32px; }
 }
 

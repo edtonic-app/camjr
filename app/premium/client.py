@@ -43,6 +43,7 @@ class Level:
     estimate_paise: int
     ready: bool
     subjects: tuple[str, ...] = ()      # subject codes (MATH, ENG, SCI) this level has a model for
+    models: dict = field(default_factory=dict)      # subject code -> model name (0.26.0, from /v1/me)
 
     def serves(self, subject: str) -> bool:
         return subject in self.subjects
@@ -115,7 +116,8 @@ def _levels(raw) -> list[Level]:
     for lv in raw or []:
         out.append(Level(str(lv.get("id", "")), str(lv.get("name", "")), bool(lv.get("images")),
                          int(lv.get("estimate_paise") or 0), bool(lv.get("ready")),
-                         tuple(str(s) for s in (lv.get("subjects") or []))))
+                         tuple(str(s) for s in (lv.get("subjects") or [])),
+                         {str(k): str(v) for k, v in (lv.get("models") or {}).items()}))
     return out
 
 

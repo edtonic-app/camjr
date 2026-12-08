@@ -13,7 +13,10 @@ from app import support
 from app.config import APP_NAME, APP_VERSION, PROVIDERS, SUBJECTS, set_data_dir
 from app.core import backup, curriculum, export, planner, repository
 from app.db.connection import integrity_check, now_iso
-from app.ui.widgets import (AppContext, Page, Table, ask, banner, button, card, hrow, info, label, show_error, warn)
+from app.premium import about
+from app.premium.client import PremiumError, client_for
+from app.ui.widgets import (AppContext, Page, Table, ask, banner, button, card, hrow, info, label, note, run_responsive,
+                            show_error, warn)
 
 PRIVACY = (
     "<b>Privacy and access - please read.</b><br>"
@@ -206,11 +209,13 @@ class SettingsPage(Page):
         lay.addLayout(hrow(*row))
         self.body.addWidget(f)
         if self.simple:
-            note = label("<a href='privacy' style='color:#8a93a8'>Privacy</a>", "Small")
-            note.setAlignment(Qt.AlignHCenter)
-            note.linkActivated.connect(lambda _: self._show_privacy())
-            self.privacy_link = note
-            self.body.addWidget(note)
+            link = "<a href='{}' style='color:#8a93a8'>{}</a>"
+            foot = label(link.format("privacy", "Privacy") + " &nbsp;&middot;&nbsp; " +
+                         link.format("tutor", "About the AI tutor and disclaimer"), "Small")
+            foot.setAlignment(Qt.AlignHCenter)
+            foot.linkActivated.connect(lambda k: self._show_privacy() if k == "privacy" else self._show_tutor_note())
+            self.privacy_link = foot
+            self.body.addWidget(foot)
         self.body.addStretch(1)
         self._apply_support()
 
@@ -314,7 +319,17 @@ class SettingsPage(Page):
 
     # ---------------------------------------------------------------- privacy and support (0.26.0)
     def _show_privacy(self):
-        info(self, "Privacy", PRIVACY_LEARNER)
+        note(self, "Privacy", PRIVACY_LEARNER)
+
+    def _show_tutor_note(self):
+        client = client_for(self.ctx)
+        levels = []
+        if client.is_linked():
+            try:
+                levels = run_responsive(client.account, busy_text="One moment...", parent=self).levels
+            except PremiumError:
+                pass                                    # offline: the note still shows the disclaimer
+        note(self, "About the AI tutor", about.text(levels))
 
     def _version_tapped(self, _event=None):
         """Five clicks on the version number within four seconds ask for the support code."""

@@ -356,7 +356,10 @@ async function me(request, env) {
     + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT " + HISTORY_LINES)
     .bind(acc.id).all();
   const st = await studentState(env.DB, acc.id);
-  return reply({ account: acc.id, balance_paise: acc.balance, levels: publicLevels(settings), recent: recent.results,
+  // 0.26.0: which model answers each subject, for the app's "About the tutor" note
+  const levels = publicLevels(settings).map((p) => ({ ...p, models: Object.fromEntries(
+    p.subjects.map((s) => [s, modelFor(settings.levels.find((l) => l.id === p.id), s)])) }));
+  return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results,
     blocked: await isBlocked(env.DB, acc.id), topup: topupInfo(settings, env),
     linked: !!acc.link_id, student: st.student, consent: st.consent });
 }

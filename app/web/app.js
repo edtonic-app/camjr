@@ -69,7 +69,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".menu") && !e
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
 
 // ------------------------------------------------------------------ sidebar
-const TIERS = [["lite", "Lite", "Essential support"], ["standard", "Standard", "Balanced guidance"], ["premium", "Premium", "Deep, adaptive"]];
+const TIERS = [["lite", "Lite"], ["standard", "Standard"], ["premium", "Premium"]];
 const tierName = (id) => (TIERS.find((t) => t[0] === id) || [id, id || "–"])[1];
 const levelOf = (r) => String(r.level || "").split("/")[0];          // the server records "lite/MATH"
 const subjectOf = (r) => ({ MATH: "Maths", ENG: "English", SCI: "Science" })[String(r.level || "").split("/")[1]] || "";
@@ -104,8 +104,8 @@ function renderSide() {
 function sideMoney() {
   const sh = S.shell || {};
   if (sh.role === "studio") return "";
-  const tiers = TIERS.map(([id, name, blurb]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
-    `<b>${name}</b><span>${blurb}</span></button>`).join("");
+  const tiers = TIERS.map(([id, name]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
+    `<b>${name}</b></button>`).join("");
   return `<div class="tierbox" role="radiogroup" aria-label="Tutor level"><span class="faint small">Tutor level</span>${tiers}</div>`;   // no balance here: see Credits
 }
 const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
