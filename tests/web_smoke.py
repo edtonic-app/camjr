@@ -137,6 +137,10 @@ for screen, ready, name in (
     js(f"document.querySelector('#side [data-nav={screen}]').click()")
     check(until(lambda: js(ready)), f"{screen} is shown")
     check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
+    moves = {"curriculum": "!!document.getElementById('map3d') && Explore.seen().drawn.length > 5",
+             "practice": "document.querySelectorAll('[data-orb]').length > 0", "history": "!!document.getElementById('timeRoad')",
+             "family": "document.querySelectorAll('#zoomTiles button').length === 3"}
+    check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
 
@@ -407,6 +411,22 @@ view.retheme()
 check(until(lambda: run_js("document.body.classList.contains('light')")), "the lesson follows the light theme")
 lesson_shot("14-lesson-tools-light")
 settings.set("ui_theme", "dark")
+# 0.29.0: the maths answer box, the drawing tools and the subject helps, in the real web engine
+view.subject = "MATH"
+view.show_chat(solved)
+view.set_controls(True, True)
+check(until(lambda: run_js("!document.getElementById('geoTools').hidden")), "maths has drawing tools")
+check(run_js("var a=document.getElementById('answer'); a.value=''; a.focus(); MathBox.template('frac'); "
+             "var f=a.querySelectorAll('.mf'); f[0].textContent='3'; f[1].textContent='4'; a.value") == "3/4", "a fraction is read as 3/4")
+check(run_js("var n=Tools.list().length; Tools.add({tool:'geo', k:'line', points:[[10,10],[90,10]], width:600}); "
+             "var m=Tools.list().length; document.getElementById('undo').click(); [m-n, Tools.list().length-n].join()") == "1,0",
+      "a drawn line can be undone")
+check(run_js("document.querySelector('[data-geo=compass]').click(); !!document.querySelector('#geo .g-pencil')"), "the compasses appear")
+view.subject = "ENG"
+view.show_chat(solved)
+check(until(lambda: run_js("!document.querySelector('[data-drawer=terms]').hidden && document.getElementById('geoTools').hidden")),
+      "English offers literary terms, not compasses")
+check(run_js("document.querySelector('[data-drawer=terms]').click(); document.querySelectorAll('#drawer .term').length") > 15, "the terms are listed")
 errs2 = getattr(view.web.page(), "errors", [])
 check(not errs2, "no lesson script errors " + "; ".join(errs2[:3]))
 view.close()

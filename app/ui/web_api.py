@@ -348,6 +348,7 @@ def objective(ctx, lo_id: int) -> dict:
     provider = (ctx.settings.get("providers") or {}).get(subject, "chatgpt")
     from app.config import PROVIDERS
     return {**b, "subject_code": subject, "state": _state(o), "session_type": stype,
+            "plain": (o.get("plain_language") or "").strip(), "steps": thinking_steps(db, subject, lo_id),
             "types": [{"key": k, "word": TYPE_WORD[k], "icon": TYPE_ICON[k]} for k in
                       ("retrieval", "practice", "tutoring", "reassessment", "diagnosis")],
             "last_score": o.get("latest_score_pct"), "sessions": n_sessions,

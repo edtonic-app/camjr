@@ -135,7 +135,7 @@ const MathBox = (() => {
     box.addEventListener("keydown", (e) => {
       const field = e.target.closest && e.target.closest(".mf");
       if (field && e.key === "Tab") { e.preventDefault(); step(field, e.shiftKey); return; }
-      if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); if (!field) { insert("\n"); if (!box.textContent.endsWith("\n​")) { const r = range(), z = document.createTextNode("​"); r.insertNode(z); r.setStart(z, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); saved = r.cloneRange(); } } }
+      if (e.key === "Enter" && e.shiftKey && field) e.preventDefault();      // a maths box holds one line; elsewhere the browser makes the new line
       if (field && e.key === "Backspace" && !clean(field.textContent) && field === field.closest(".mx").querySelector(".mf")) {
         const part = field.closest(".mx");
         if (![...part.querySelectorAll(".mf")].some((f) => clean(f.textContent))) { e.preventDefault(); box.focus(); const r = document.createRange(); r.setStartBefore(part); r.collapse(true); part.remove(); getSelection().removeAllRanges(); getSelection().addRange(r); saved = r.cloneRange(); changed(); }
