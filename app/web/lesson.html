@@ -22,6 +22,7 @@
       <button class="ctrl" id="end" disabled>Finish lesson</button>
     </div>
   </header>
+  <div class="steps" id="steps" hidden></div>
   <main class="stage">
     <section class="voice-column">
       <canvas id="ring" aria-hidden="true"></canvas>
@@ -30,17 +31,25 @@
     </section>
     <section class="notebook" id="shell" aria-label="Notebook">
       <div class="tools" role="toolbar" aria-label="Writing tools">
-        <button data-tool="pen">Pen</button><button data-tool="high">Highlighter</button><button data-tool="type">Type</button><button data-tool="erase">Eraser</button>
+        <button data-tool="pen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 22l1.5-6L16 3.500a2.1 2.1 0 013 0l1.5 1.5a2.1 2.1 0 010 3L8 20.5z" fill="#3b7cf0"/><path d="M2 22l1.5-6L8 20.5z" fill="#f2d3a0"/></svg>Pen</button><button data-tool="high"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 22l2-6 4 4z" fill="#ffd940"/><path d="M4 16L15 5l4 4L8 20z" fill="#ffd940"/><path d="M15 5l3-3 4 4-3 3z" fill="#66718a"/></svg>Highlighter</button><button data-tool="type"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h3m5 0h-3m-1 0v18m-4 0h3m5 0h-3M9 12h6"/></svg>Type</button><button data-tool="erase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18l5-5 6 6-3 3H6z" fill="#7fb2ff"/><path d="M7 13l9-10 6 6-9 10z" fill="#ff8fab"/></svg>Eraser</button>
         <button id="finger" aria-pressed="false" hidden>Draw with finger</button>
         <span class="grow"></span>
-        <button id="convert">Convert to text</button><button id="undo">Undo</button><button id="clear">Clear my marks</button>
+        <button id="convert">Convert to text</button><button id="undo">Undo</button><button id="redo">Redo</button><button class="help" data-drawer="terms" hidden>Literary terms</button><button class="help" data-drawer="science" hidden>Science reference</button><button class="help" data-drawer="graph" hidden>Graph plotter</button><button class="help" data-drawer="explore" hidden>Move it and see</button><button id="clear">Clear my marks</button>
       </div>
       <nav class="earlier" id="earlier" aria-label="Earlier questions" hidden>
         <button id="earlierBtn" aria-expanded="false"></button>
         <button id="backNow" hidden>Back to the current question</button>
         <ul id="earlierList" hidden></ul>
       </nav>
-      <div class="notebook-scroll" id="scroll"><div class="sheet" id="sheet"><div id="board"></div><canvas id="ink" aria-label="Your writing"></canvas><div id="notes"></div></div></div>
+      <div class="work">
+      <div class="tools rail" id="geoTools" role="toolbar" aria-label="Drawing tools" hidden>
+        <button data-geo="ruler"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17L17 2l5 5L7 22z" fill="#c9a45c"/><path d="M6 13l2 2M9 10l3 3M12 7l2 2M15 4l3 3"/></svg>Ruler</button><button data-geo="compass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="M11 6L5 21M13 6l5 11M8 13h8"/><path d="M18 17l1 5-3-3z" fill="#3b7cf0"/></svg>Compass</button><button data-geo="protractor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18a10 10 0 0120 0z" fill="rgba(120,180,255,.3)"/><path d="M12 18V8M12 18l7-7M12 18l-7-7"/></svg>Protractor</button><button data-geo="line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/></svg>Line</button><button data-geo="point"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="15" r="3" fill="currentColor"/><path d="M14 11l3-8 3 8m-5-3h4"/></svg>Point</button><button data-geo="tri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/></svg>Triangle</button><button data-geo="rtri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18h17zM4 16h5v5"/></svg>Right triangle</button><button data-geo="rect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/></svg>Rectangle</button><button data-geo="circle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1"/></svg>Circle</button>
+        <select id="paper" aria-label="Paper"><option value="">Plain</option><option value="squares">Squares</option><option value="dots">Dots</option></select>
+        <button id="exam" aria-pressed="false" title="Ruler and compasses only">Exam mode</button>
+      </div>
+      <div class="notebook-scroll" id="scroll"><div class="sheet" id="sheet"><div id="board"></div><canvas id="ink" aria-label="Your writing"></canvas><svg id="geo" aria-label="Drawing instruments"></svg><div id="notes"></div></div></div>
+      </div>
+      <aside class="drawer" id="drawer" aria-labelledby="drawerTitle" hidden><div class="d-top"><h2 id="drawerTitle"></h2><button id="drawerClose">Close</button></div><div class="d-body" id="drawerBody"></div></aside>
     </section>
     <aside class="side">
       <section class="learned" aria-label="Learned so far"><h2>Learned so far</h2><div class="count" id="count"></div><ul id="learned"></ul></section>
@@ -53,12 +62,12 @@
   </main>
   <footer class="dock">
     <div class="composer">
-      <textarea id="answer" rows="2" spellcheck="true" aria-label="Your answer"
-                placeholder="Type an answer, ask a question, or say you are stuck"></textarea>
+      <div id="answer" class="answer" role="textbox" aria-multiline="true" aria-label="Your answer" contenteditable="true" spellcheck="true"
+           data-placeholder="Type an answer, ask a question, or say you are stuck"></div>
+      <div class="keyboard" id="symbols" hidden></div>
       <div class="composer-row">
         <button class="chip" id="symbolsBtn" aria-expanded="false">√ x² π</button>
         <button class="chip" id="calcBtn" aria-pressed="false" hidden>Calculator</button>
-        <span class="symbols" id="symbols" hidden></span>
         <span class="grow"></span>
         <span class="hint">Enter sends · Shift+Enter new line</span>
         <button class="box-btn" id="change" hidden>New question</button>
@@ -81,6 +90,9 @@
     <div class="end-buttons" id="endButtons"></div>
   </div>
 </div>
+<script src="mathbox.js"></script>
+<script src="geometry.js"></script>
+<script src="subjects.js"></script>
 <script src="tools.js"></script>
 <script src="lesson.js"></script>
 </body>

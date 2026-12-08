@@ -69,9 +69,33 @@ def overview(ctx) -> dict:
                 word, tone = _status(o)
                 in_progress.append({"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
                                     "subject_code": code, "subject_name": NAMES[code], "status": word, "tone": tone})
-    return {"stats": {"started": started, "total": total, "mastered": mastered, "due": due, "gaps": len(errors)},
+    return {"route": _route(db, errors),
+            "stats": {"started": started, "total": total, "mastered": mastered, "due": due, "gaps": len(errors)},
             "subjects": subjects, "in_progress": in_progress[:5], "in_progress_total": len(in_progress),
             "planner": bool(planner.config(ctx.settings).get("enabled", True))}
+
+
+def _route(db, errors: list[dict], limit: int = 40) -> list[dict]:
+    """The stops on Overview's route (0.29.0): what is due, has an open gap or is under way, then what is mastered
+    and the next one suggested. Only objectives the records or the recommendations point to."""
+    gaps = {e["lo_id"] for e in errors}
+    stops = []
+    for code, _, _ in SUBJECTS:
+        next_ids = {r["lo_id"] for r in pathway.recommend(db, code, limit=1)}
+        for o in curriculum.objectives(db, code):
+            begun = chapters.bucket(o) != "not_started"
+            due = o.get("retention_status") == "due"
+            mastered = o.get("mastery_stage") == "confirmed"
+            if not (begun or due or o["lo_id"] in gaps or o["lo_id"] in next_ids):
+                continue
+            tags = [t for t, on in (("started", begun), ("mastered", mastered), ("due", due), ("gap", o["lo_id"] in gaps)) if on]
+            word, tone = _status(o)
+            rank = 0 if due else 1 if o["lo_id"] in gaps else 3 if mastered else 2 if begun else 4
+            stops.append((rank, {"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
+                                 "subject_name": NAMES[code], "status": "Revision due" if due else word,
+                                 "tone": tone, "tags": tags}))
+    stops.sort(key=lambda s: s[0])
+    return [s for _, s in stops[:limit]]
 
 
 def curriculum_map(ctx) -> dict:
@@ -87,7 +111,12 @@ def curriculum_map(ctx) -> dict:
             s = strands.setdefault((code, strand), {"subject_code": code, "name": strand, "total": 0, "started": 0})
             s["total"] += 1
             s["started"] += chapters.bucket(o) != "not_started"
-    return {"rows": rows, "strands": list(strands.values())}
+    # "builds on" lines are drawn only for links a person has verified
+    ids = {r["code"]: r["lo_id"] for r in rows}
+    links = [[ids[r["lo_code"]], ids[r["prerequisite_lo_code"]]] for r in db.repo.execute(
+        "SELECT lo_code, prerequisite_lo_code FROM lo_prerequisites WHERE status='verified'")
+        if r["lo_code"] in ids and r["prerequisite_lo_code"] in ids]
+    return {"rows": rows, "strands": list(strands.values()), "links": links}
 
 
 def practice(ctx) -> dict:

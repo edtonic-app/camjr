@@ -80,6 +80,7 @@ class ChatView(QWidget):
         self.title = ""
         self.tier = ""
         self.subject = ""
+        self.levels: dict | None = None
         self.marks: dict = {}
         self.end_screen: dict | None = None
         self.draft = False              # True: a new lesson is on show, so the answer box and marks start fresh
@@ -132,6 +133,7 @@ class ChatView(QWidget):
             bar.setValue(bar.maximum())
             return
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
+                      "subject": self.subject, "levels": self.levels,
                       "waiting": waiting, "speak": animate}
         self._push()
 

@@ -5,7 +5,7 @@
 const Tools = (() => {
   const $ = (id) => document.getElementById(id);
   let app = { post() {}, insert() {} };
-  let marks = {}, page = "0", tool = null, stroke = null, penSeen = false, finger = false, history = [], saveTimer = 0;
+  let marks = {}, page = "0", tool = null, stroke = null, penSeen = false, finger = false, history = [], future = [], saveTimer = 0;
   const list = () => (marks[page] = marks[page] || []);
   const sheet = () => $("sheet"), canvas = () => $("ink");
 
@@ -22,6 +22,21 @@ const Tools = (() => {
   function paint(g, m, scale) {
     if (!m.points) return;
     const css = getComputedStyle(document.body);
+    if (m.tool === "geo") {                       // drawn with an instrument: never stretched, so circles stay round
+      g.lineCap = g.lineJoin = "round";
+      g.strokeStyle = g.fillStyle = css.getPropertyValue("--text").trim();
+      g.lineWidth = 1.6; g.beginPath();
+      if (m.k === "point") {
+        const [x, y] = m.points[0];
+        g.arc(x, y, 3.5, 0, 7); g.fill();
+        g.font = "600 14px " + css.getPropertyValue("--sans"); g.fillText(m.label || "", x + 7, y - 7);
+        return;
+      }
+      m.points.forEach((p, i) => g[i ? "lineTo" : "moveTo"](p[0], p[1]));
+      g.stroke();
+      if (m.k === "arc") { g.beginPath(); g.arc(m.c[0], m.c[1], 2, 0, 7); g.fill(); }
+      return;
+    }
     g.lineCap = g.lineJoin = "round";
     g.strokeStyle = css.getPropertyValue(m.tool === "high" ? "--mark" : "--ink").trim();
     const width = m.tool === "high" ? 16 : 1 + 2.6 * (m.pressure || 0.5);
@@ -30,7 +45,7 @@ const Tools = (() => {
     if (m.points.length === 1) g.lineTo(m.points[0][0] * scale + 0.1, m.points[0][1]);
     g.stroke();
   }
-  const scaleOf = (m) => (m.width ? sheet().clientWidth / m.width : 1);     // the window may be wider or narrower now
+  const scaleOf = (m) => (m.tool === "geo" ? 1 : m.width ? sheet().clientWidth / m.width : 1);     // the window may be wider or narrower now
   function redraw() {
     size();
     const g = canvas().getContext("2d");
@@ -39,6 +54,8 @@ const Tools = (() => {
     const box = $("notes"); box.textContent = "";
     list().filter((m) => m.tool === "type").forEach((m) => box.appendChild(note(m)));
     $("undo").disabled = !history.length;
+    $("redo").disabled = !future.length;
+    Geometry.render();
     $("clear").disabled = !list().length;
     $("convert").disabled = !list().some((m) => m.tool === "pen");
   }
@@ -46,7 +63,7 @@ const Tools = (() => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => app.post({ type: "marks", marks }), 600);
   }
-  function remember() { history.push(JSON.stringify(list())); if (history.length > 60) history.shift(); }
+  function remember() { history.push(JSON.stringify(list())); if (history.length > 60) history.shift(); future = []; }
   function changed() { redraw(); save(); }
 
   function note(m) {
@@ -62,14 +79,30 @@ const Tools = (() => {
     return d;
   }
   const at = (e) => { const r = sheet().getBoundingClientRect(), z = r.width / sheet().clientWidth || 1; return [Math.round((e.clientX - r.left) / z), Math.round((e.clientY - r.top) / z)]; };
+  // near any part of a line, not only near its stored points
+  function touches(m, p) {
+    const k = scaleOf(m), q = m.points.map((v) => [v[0] * k, v[1]]);
+    if (q.length === 1) return Math.hypot(q[0][0] - p[0], q[0][1] - p[1]) < 12;
+    return q.some((b, i) => {
+      if (!i) return false;
+      const a = q[i - 1], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+      return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 10;
+    });
+  }
   function erase(p) {
-    const keep = list().filter((m) => !(m.points && m.points.some((q) => Math.hypot(q[0] * scaleOf(m) - p[0], q[1] - p[1]) < 12)));
+    const keep = list().filter((m) => !(m.points && touches(m, p)));
     if (keep.length !== list().length) { marks[page] = keep; redraw(); save(); }
   }
   function choose(next) {
     tool = tool === next ? null : next;
+    if (tool) Geometry.release();
+    pressed();
+  }
+  function pressed() {
     document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
     sheet().classList.toggle("drawing", tool === "pen" || tool === "high" || tool === "erase");
+    ["pen", "high", "erase"].forEach((t) => sheet().classList.toggle("use-" + t, tool === t));
     sheet().classList.toggle("typing", tool === "type");
     sheet().classList.toggle("pan", penSeen && !finger);
   }
@@ -182,7 +215,8 @@ const Tools = (() => {
     $("finger").addEventListener("click", () => {
       finger = !finger; $("finger").setAttribute("aria-pressed", String(finger)); sheet().classList.toggle("pan", penSeen && !finger);
     });
-    $("undo").addEventListener("click", () => { if (history.length) { marks[page] = JSON.parse(history.pop()); changed(); } });
+    $("undo").addEventListener("click", () => { if (history.length) { future.push(JSON.stringify(list())); marks[page] = JSON.parse(history.pop()); changed(); } });
+    $("redo").addEventListener("click", () => { if (future.length) { history.push(JSON.stringify(list())); marks[page] = JSON.parse(future.pop()); changed(); } });
     $("clear").addEventListener("click", () => { remember(); marks[page] = []; changed(); });
     $("convert").addEventListener("click", () => {
       const strokes = list().filter((m) => m.tool === "pen").map((m) => m.points.map((p) => [p[0] * scaleOf(m), p[1]]));
@@ -219,9 +253,11 @@ const Tools = (() => {
   }
 
   return {
-    init, redraw, evaluate,
+    init, redraw, evaluate, list,
+    add(m) { remember(); list().push(m); changed(); },
+    release() { if (tool) { tool = null; pressed(); } },
     read: words,
-    load(saved) { marks = JSON.parse(JSON.stringify(saved || {})); page = "0"; history = []; redraw(); },
-    page(n) { if (String(n) !== page) { page = String(n); history = []; } redraw(); },
+    load(saved) { marks = JSON.parse(JSON.stringify(saved || {})); page = "0"; history = []; future = []; Geometry.reset(); redraw(); },
+    page(n) { if (String(n) !== page) { page = String(n); history = []; future = []; Geometry.reset(); } redraw(); },
   };
 })();

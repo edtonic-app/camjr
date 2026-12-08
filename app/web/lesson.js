@@ -204,13 +204,8 @@ const Lesson = (() => {
     });
     ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
   }
-  function grow() { answer.style.height = "auto"; answer.style.height = answer.scrollHeight + "px"; }
-  function insert(text) {
-    if (answer.disabled) return;
-    const a = answer.selectionStart ?? answer.value.length, b = answer.selectionEnd ?? a;
-    answer.setRangeText(text, a, b, "end");
-    grow(); answer.focus();
-  }
+  function grow() {}                               // the answer box grows by itself
+  function insert(text) { MathBox.insert(text); }
 
   /* ---------------------------------------------------------------- state */
   function controls() {
@@ -265,7 +260,7 @@ const Lesson = (() => {
     const first = row.querySelector("button"); if (first) first.focus();
   }
 
-  /* d: {title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, downloading, voiceNote, speak} */
+  /* d: {subject, levels, title, board, fresh, say, state, turns, waiting, canType, canEnd, voice, voiceOn, downloading, voiceNote, speak} */
   function set(d) {
     data = Object.assign({}, data, d);
     $("topic").textContent = data.title || "";
@@ -289,7 +284,10 @@ const Lesson = (() => {
       } else if (!data.board.length) Voice.stop(false);
     }
     controls();
-    if (data.canType && !data.waiting && !app.inert && !boardEl.parentElement.classList.contains("typing")) answer.focus();
+    Subjects.set(data);
+    if (d.fresh_lesson) $("symbols").hidden = !data.maths || innerHeight < 700;   // maths starts with the keys on show, if there is room
+    $("symbolsBtn").setAttribute("aria-expanded", String(!$("symbols").hidden));
+    if (data.canType && !data.waiting && !app.inert && !boardEl.parentElement.classList.contains("typing") && !answer.contains(document.activeElement) && $("drawer").hidden) answer.focus();
   }
   function send(text) {
     const t = String(text || "").trim();
@@ -316,9 +314,7 @@ const Lesson = (() => {
   answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(answer.value); } });
   answer.addEventListener("input", grow);
   $("theme").addEventListener("click", () => { data.theme = data.theme === "light" ? "dark" : "light"; controls(); Tools.redraw(); post({ type: "theme", theme: data.theme }); });
-  ["√", "²", "³", "^", "π", "×", "÷", "≤", "≥", "≠", "°", "θ"].forEach((s) => {
-    const b = el("button", "", s); b.addEventListener("click", () => insert(s)); $("symbols").appendChild(b);
-  });
+  MathBox.init(answer, $("symbols"));
   $("symbolsBtn").addEventListener("click", () => { $("symbols").hidden = !$("symbols").hidden; $("symbolsBtn").setAttribute("aria-expanded", String(!$("symbols").hidden)); });
   answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor
 
@@ -332,6 +328,8 @@ const Lesson = (() => {
   });
 
   Tools.init({ post, insert });
+  Geometry.init();
+  Subjects.init({ insert });
   return {
     set, send, ending,
     controls(d) {

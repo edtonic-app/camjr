@@ -1,4 +1,4 @@
-/* CamJr screens (0.28.0). Plain JavaScript; data comes from the app through window.bridge. */
+/* CamJr screens (0.29.0). Plain JavaScript; data comes from the app through window.bridge. */
 "use strict";
 
 const S = {
@@ -176,19 +176,19 @@ async function load(screen) {
   const token = ++S.token, stale = () => token !== S.token || S.active !== screen;
   if (screen === "today") {
     const d = await api("today"), o = d && d.curriculum ? await api("overview") : null;
-    if (d && !stale()) { S.today = d; S.over = o; put(renderToday(d, o)); }
+    if (d && !stale()) { S.today = d; S.over = o; put(renderToday(d, o)); if (o) Explore.route(o); }
   } else if (screen === "curriculum") {
     const d = await api("curriculum_map");
     if (d && !stale()) { S.map.data = d; renderMap(); }
   } else if (screen === "practice") {
     const d = await api("practice");
-    if (d && !stale()) put(renderPractice(d));
+    if (d && !stale()) { put(renderPractice(d)); Explore.tray(d); }
   } else if (screen === "history") {
     const d = await api("history");
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
   } else if (screen === "family") {
-    const d = await api("family");
-    if (d && !stale()) { S.family = d; renderFamily(); }
+    const d = await api("family"), tree = d ? await api("curriculum_map") : null;
+    if (d && !stale()) { S.family = d; S.tree = tree; renderFamily(); }
   } else if (screen === "credits") {
     renderCredits(); loadWallet();
   } else if (screen === "settings") {
@@ -216,17 +216,17 @@ function renderToday(d, o) {
   const head = header("Your learning, in focus", hello, "A clear view of what you know, what you are building, and what comes next.", `<span class="pill">${esc(d.date)}</span>`);
   if (!d.curriculum || !o) return head + noCurriculum();
   const st = o.stats;
-  const stat = (label, value, foot) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
-  const stats = `<div class="grid stats-grid">${stat("Objectives started", `${st.started} <small>/ ${st.total}</small>`, "Mathematics, English &amp; Science")}` +
-    stat("Mastery confirmed", st.mastered, "Evidence-led, never guessed") + stat("Revision checks due", st.due, st.due ? "Worth doing soon" : "Nothing due right now") +
-    stat("Open learning gaps", st.gaps, "Misconceptions worth revisiting") + `</div>`;
+  const stat = (label, value, foot, key) => `<button class="stat-card pick" data-route="${key}" aria-pressed="false"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-foot">${foot}</span></button>`;
+  const stats = `<div class="grid stats-grid">${stat("Objectives started", `${st.started} <small>/ ${st.total}</small>`, "Mathematics, English &amp; Science", "started")}` +
+    stat("Mastery confirmed", st.mastered, "Evidence-led, never guessed", "mastered") + stat("Revision checks due", st.due, st.due ? "Worth doing soon" : "Nothing due right now", "due") +
+    stat("Open learning gaps", st.gaps, "Misconceptions worth revisiting", "gap") + `</div>`;
   const subjects = o.subjects.map((s) => `<button class="subject-row" data-subject="${s.code}">${subjectIcon(s.code)}<span class="grow"><strong>${esc(s.name)}</strong>` +
     `<span class="subtle block">${s.started} of ${s.total} objectives started${s.errors ? ` · ${s.errors} open difficulties` : ""}</span>` +
     `<span class="subject-bar"><span class="subject-fill s-${s.code}" style="width:${s.pct}%"></span></span></span>` +
     `<span class="right"><strong>${s.pct}%</strong><span class="subtle block">${s.started ? "Started" : "Not started"}</span></span></button>`).join("");
   const mins = d.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...d.week_days.map((w) => w.minutes));
   const rhythm = `<article class="card">${cardHead("Learning rhythm", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${d.streak ? d.streak + "-day streak" : "start a streak today"}`)}` +
-    `<div class="rhythm-bars">${d.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div></article>`;
+    `<div class="rhythm-bars">${d.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div></article>`;
   const todo = d.plan.filter((p) => !p.done), first = todo[0];
   const next = first ? `<article class="focus-card hero"><div class="eyebrow">Suggested next step</div><h3 title="${esc(first.text)}">${esc(first.title)}</h3>` +
       `<p>${esc(first.reason || "")}</p><div class="tag-row">${chipS(first.subject_code === "MATH" ? "Mathematics" : first.subject_code === "ENG" ? "English" : "Science")}${chipS(first.code)}${chipS(first.kind)}</div>` +
@@ -240,7 +240,7 @@ function renderToday(d, o) {
       `<span class="subtle">Nothing in progress yet.</span>`) + `</div></article>`;
   const missing = d.missing_reports ? `<button class="card notice" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
   const evidence = `<article class="card">${cardHead("Evidence first")}<p class="subtle">Coverage, mastery and revision are tracked separately. Time spent is shown for information and is not a measure of achievement.</p></article>`;
-  return head + stats + `<div class="grid two-col"><div class="stack"><article class="card syllabus">${cardHead("Curriculum progress", "Objectives started, by subject", `<button class="link-btn" data-nav="curriculum">Explore curriculum ↗</button>`)}<div class="subject-list">${subjects}</div></article>${rhythm}${progress}</div>` +
+  return head + stats + Explore.routeSlot() + `<div class="grid two-col"><div class="stack"><article class="card syllabus">${cardHead("Curriculum progress", "Objectives started, by subject", `<button class="link-btn" data-nav="curriculum">Explore curriculum ↗</button>`)}<div class="subject-list">${subjects}</div></article>${rhythm}${progress}</div>` +
     `<div class="stack">${next}${pausedCard(d)}${week}${missing}${evidence}</div></div>`;
 }
 
@@ -264,8 +264,9 @@ function renderMap() {
   put(header("Cambridge Checkpoint pathway", "Curriculum map", "Explore Year 9 objectives by subject and strand. Status reflects accepted learning evidence, not time spent.") +
     `<div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${m.subject === c ? "active" : ""}" role="tab" aria-selected="${m.subject === c}" data-map-subject="${c}">${n}</button>`).join("")}</div>` +
     (strands ? `<div class="grid strand-grid">${strands}</div>` : "") +
-    (m.data.rows.length ? "" : noCurriculum()) +
+    (m.data.rows.length ? Explore.mapSlot() : noCurriculum()) +
     `<article class="card">${cardHead("Objective explorer", "Search by objective code or description", `<input class="input-control" type="search" id="mapSearch" data-search="map" placeholder="Search objectives" value="${esc(m.query)}" aria-label="Search objectives">`)}<div id="mapTable">${mapTable()}</div></article>`);
+  Explore.map(m.data);
 }
 
 // ------------------------------------------------------------------ practise window
@@ -277,12 +278,13 @@ async function preview(loId, type = null) {
   closeModal();
   const m = document.createElement("div"); m.className = "modal-backdrop";
   m.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="eyebrow">${esc(o.code)} · ${esc(o.strand)}</div>` +
-    `<h2 id="mTitle">${esc(o.title)}</h2><p>${esc(o.text)}</p>${o.reason ? `<p class="subtle">${esc(o.reason)}</p>` : ""}` +
+    `<h2 id="mTitle">${esc(o.title)}</h2>${Explore.meaning(o)}${o.reason ? `<p class="subtle">${esc(o.reason)}</p>` : ""}` +
     `<div class="tab-group" role="radiogroup" aria-label="Lesson type">${o.types.map((t) => `<button class="tab-btn ${t.key === chosen ? "active" : ""}" role="radio" aria-checked="${t.key === chosen}" data-modal-type="${t.key}" data-lo="${o.lo_id}">${esc(t.word)}</button>`).join("")}</div>` +
     `<div class="modal-actions"><button class="btn secondary" data-act="close">Close</button>` +
     `<button class="btn" data-start="${esc(JSON.stringify({ subject: o.subject_code, lo_id: o.lo_id, session_type: chosen }))}">Open in learning session →</button></div></div>`;
   document.body.appendChild(m);
-  m.querySelector(".btn:not(.secondary)").focus();
+  Explore.bindMeaning(m, o);
+  m.querySelector(".btn:not(.secondary)").focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ practice studio
@@ -293,7 +295,7 @@ function renderPractice(d) {
   const mistakes = d.mistakes.map((m) => `<div class="task-item">${subjectIcon(m.subject_code)}<div class="grow"><strong>${esc(m.text)}</strong><p>${esc(m.subject_name)} · ${esc(m.code)}${m.times > 1 ? ` · seen ${m.times} times` : ""}</p></div>` +
     `<button class="btn secondary sm" data-preview="${m.lo_id}">Revisit</button></div>`).join("") || `<span class="subtle">No misconceptions recorded.</span>`;
   return header("Think · try · reflect", "Practice studio", "Focused activities built around Cambridge Checkpoint objectives and recorded misconceptions.") +
-    `<div class="grid two-col"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
+    Explore.traySlot() + `<div class="grid two-col"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
     `<div class="focus-card"><div class="eyebrow">Practice principle</div><h3>Understand it. Explain it. Use it.</h3><p>Checkpoint readiness is not just about the final answer. Build confidence by showing your method, selecting precise evidence and explaining ideas clearly.</p>` +
     `<div class="tag-row">${chipS("Worked examples")}${chipS("Hints when needed")}${chipS("Reflection prompts")}</div></div></div>` +
     `<article class="card gap-top">${cardHead("Common misconceptions to revisit", "From your recorded learning evidence")}<div class="task-list">${mistakes}</div></article>`;
@@ -301,10 +303,14 @@ function renderPractice(d) {
 
 // ------------------------------------------------------------------ session history
 const levelForRef = (ref) => { const r = ((S.wallet || {}).recent || []).find((x) => x.lesson === ref); return r && r.level ? tierName(levelOf(r)) : "–"; };
-function historyTable() {
+function historyRows() {
   const h = S.hist, q = h.query.trim().toLowerCase();
-  const rows = h.data.sessions.filter((s) => (!h.subject || s.subject_code === h.subject) && (!h.status || s.status === h.status) &&
+  return h.data.sessions.filter((s) => (!h.subject || s.subject_code === h.subject) && (!h.status || s.status === h.status) &&
     (!q || `${s.ref} ${s.codes} ${s.title}`.toLowerCase().includes(q)));
+}
+function drawHistory() { $("#histTable").innerHTML = historyTable(); Explore.timeRoad(historyRows()); }
+function historyTable() {
+  const h = S.hist, rows = historyRows();
   return table(["Date &amp; time", "Subject", "Objective", "Type", "AI tutor", "Status", "Reference", ""], rows.map((s) =>
     `<tr><td>${esc(s.when)}</td><td>${esc(s.subject_name)}</td><td>${esc(s.title)}<span class="subtle block">${esc(s.codes)}</span></td><td>${esc(s.type)}</td><td>${esc(levelForRef(s.ref))}</td>` +
     `<td>${chipS(s.status, /missing/.test(s.status) ? "missing" : s.status === "completed" ? "mastered" : s.status === "partial" ? "provisional" : s.open ? "learning" : "")}</td><td><span class="code-tag">${esc(s.ref)}</span></td>` +
@@ -320,7 +326,9 @@ function renderHistory() {
     `<div class="filter-bar"><select class="input-control" data-change="hist-subject" aria-label="Subject">${SUBJECT_TABS.map(([c, n]) => option(c, n, h.subject)).join("")}</select>` +
     `<select class="input-control" data-change="hist-status" aria-label="Status">${option("", "Any status", h.status)}${statuses.map((s) => option(s, s, h.status)).join("")}</select>` +
     `<input class="input-control grow" type="search" data-search="hist" placeholder="Search objective or session reference" value="${esc(h.query)}" aria-label="Search sessions"></div>` +
+    `<article class="card gap-bottom">${cardHead("Your time road", "Oldest on the left")}<div id="timeRoad"></div></article>` +
     `<article class="card">${cardHead("Sessions", "Newest first")}<div id="histTable">${historyTable()}</div></article>`);
+  Explore.timeRoad(historyRows());
 }
 
 // ------------------------------------------------------------------ family & teacher
@@ -335,9 +343,11 @@ function renderFamily() {
     `<div class="grid three-col gap-top"><article class="card">${cardHead("Strengths")}${li(d.strengths.map((s) => `<li><b>${esc(s.subject_name)} · ${esc(s.code)}:</b> ${esc(s.title)} (${esc(s.status)})</li>`), "No objective has reached 80% on a qualifying assessment yet.")}</article>` +
     `<article class="card">${cardHead("Priority learning gaps")}${li(d.gaps.map((g) => `<li><b>${esc(g.subject_name)} · ${esc(g.code)}:</b> ${esc(g.text)}</li>`), "No evidence-supported gaps recorded.")}</article>` +
     `<article class="card">${cardHead("Recommended support")}${li(d.support.map((s) => `<li><b>${esc(s.subject_name)}:</b> ${esc(s.text)}</li>`), "Nothing to suggest yet.")}</article></div>` +
+    (S.tree ? Explore.familySlot() : "") +
     `<article class="card gap-top">${cardHead("Readiness to move on", "Objectives worked on, and the next one in each subject")}` +
     table(["Objective", "Status", "Evidence", "Independent", "Open gaps", "Next step"], rows, "No evidence yet.") +
     (d.readiness.length > 12 ? `<button class="btn secondary sm gap-top" data-act="family-all">${S.familyAll ? "Show less" : `Show all ${d.readiness.length}`}</button>` : "") + `</article>`);
+  if (S.tree) Explore.family(S.tree);
 }
 
 // ------------------------------------------------------------------ credit usage
@@ -367,7 +377,7 @@ function renderCredits() {
   put(head + `<div class="grid stats-grid">${stat("Available credits", `<span class="balance">${credits(w.balance_paise)}</span>`, w.blocked ? "This account is paused" : isLow(w) ? "Low balance" : "Warns below 50 credits")}` +
     stat("Used this month", usedThisMonth(w), "Lessons and tutor voice") + stat("Used in these dates", credits(total), `${all.length} session${all.length === 1 ? "" : "s"}${added ? ` · added ${credits(added)}` : ""}`) +
     stat("Current AI tutor", tierName((S.shell || {}).tutor_level || "standard"), "Same as the left sidebar") + `</div>` +
-    `<div class="grid two-col"><article class="card">${cardHead("Usage by level", "In the dates chosen", w.topup ? `<button class="btn sm" data-act="topup">Add credits</button>` : "")}` +
+    Explore.monthSlot() + `<div class="grid two-col"><article class="card">${cardHead("Usage by level", "In the dates chosen", w.topup ? `<button class="btn sm" data-act="topup">Add credits</button>` : "")}` +
     `<div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width:${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>` +
     use.map(([id, label, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${label}</span><b>${credits(v)}</b></div>`).join("") + `</article>` +
     `<div class="focus-card"><div class="eyebrow">Credit tip</div><h3>Make each session count</h3><p>Focus on one objective at a time.</p><button class="btn" data-nav="practice">Explore practice studio →</button></div></div>` +
@@ -375,6 +385,7 @@ function renderCredits() {
     table(["Activity", "AI tutor", "Date", `<span class="num block">Credits</span>`], body, "No sessions in these dates.") +
     (all.length > 10 ? `<button class="btn secondary sm gap-top" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button>` : "") +
     (short ? `<p class="subtle">The list goes back to ${new Date(every[every.length - 1].at * 1000).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</p>` : "") + `</article>`);
+  Explore.months(every);
 }
 
 // ------------------------------------------------------------------ settings
@@ -391,7 +402,7 @@ function planCard() {
     `<button class="btn secondary sm" data-plan-move="${i}" data-dir="1" ${i === p.rows.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></span></div>`).join("");
   return `<article class="card span-full" id="planCard"><div class="card-header"><div><div class="eyebrow">Tutoring format</div><h2>Session plan</h2><div class="subtle">The activities in each lesson, for each subject and lesson type.</div></div>` +
     `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}<span class="status-chip provisional" id="planTotal">${planTotal()} minutes</span></div></div>` +
-    `<div class="session-plan-table"><div class="sp-head"><span>Do</span><span>Activity</span><span>Minutes</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
+    Explore.stripSlot() + `<div class="session-plan-table"><div class="sp-head"><span>Do</span><span>Activity</span><span>Minutes</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
     `<div class="modal-actions"><button class="btn" data-act="plan-save">Save session plan</button></div></article>`;
 }
 function renderSettings() {
@@ -416,14 +427,17 @@ function renderSettings() {
     `<div class="danger-zone"><span class="subtle">Removes every learning record on this computer.</span>${action("delete_all", "Delete all student data…", "danger")}</div></article></div>` +
     `<div class="settings-footer"><button class="link-btn" data-setting="privacy">Privacy</button> · <button class="link-btn" data-setting="tutor_note">About the AI tutor and disclaimer</button>` +
     `${d.support || d.more ? ` · <button class="link-btn" data-act="sharing">${d.support ? "Support tools" : "More settings"}</button>` : ""}</div>`);
+  Explore.blocks();
 }
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
+  if (ds.route) { Explore.routeFilter(ds.route); return; }
+  if (ds.rhythm !== undefined) { toast(`${t.querySelector("span").textContent}: ${ds.rhythm} minutes of learning`); return; }
   if (ds.legacy) { api("open_legacy", { page: ds.legacy }); return; }
   if (ds.menu === "mode") { modeMenu(t); return; }
   if (ds.menu === "unfinished") {
@@ -490,16 +504,19 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => {
   const ds = e.target.dataset;
-  if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); }
-  else if (ds.search === "hist") { S.hist.query = e.target.value; $("#histTable").innerHTML = historyTable(); }
-  else if (ds.planMin !== undefined) { S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").textContent = planTotal() + " minutes"; }
+  if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); Explore.paint(); }
+  else if (ds.search === "hist") { S.hist.query = e.target.value; drawHistory(); }
+  else if (ds.planMin !== undefined) {
+    S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").textContent = planTotal() + " minutes";
+    const b = $(`[data-block="${ds.planMin}"]`); if (b) { b.style.flexGrow = Math.max(1, Number(e.target.value) || 1); b.querySelector("small").textContent = (e.target.value || 0) + " min"; }
+  }
 });
 document.addEventListener("change", async (e) => {
   const ds = e.target.dataset, v = e.target.value;
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
   else if (ds.change === "level") await api("set_level", { level: v });
-  else if (ds.change === "hist-subject") { S.hist.subject = v; $("#histTable").innerHTML = historyTable(); }
-  else if (ds.change === "hist-status") { S.hist.status = v; $("#histTable").innerHTML = historyTable(); }
+  else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }
+  else if (ds.change === "hist-status") { S.hist.status = v; drawHistory(); }
   else if (ds.change === "plan-subject" || ds.change === "plan-type") {
     const p = await api("plan", { subject: ds.change === "plan-subject" ? v : S.plan.subject, session_type: ds.change === "plan-type" ? v : S.plan.session_type });
     if (p) { S.plan = p; keepScroll(renderSettings); }

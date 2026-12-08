@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 from app import support
 from app.config import APP_VERSION, SUBJECTS
-from app.core import chapters, curriculum, pathway, planner, repository, sessions
+from app.core import chapters, curriculum, pathway, planner, repository, scoring, sessions
 from app.premium.lesson import lesson_mode
 
 SUBJECT_KEYS = {"MATH": "math", "ENG": "eng", "SCI": "sci"}
@@ -136,6 +136,21 @@ def lesson_title(db, session: dict) -> tuple[str, str]:
     first = session["objectives"][0]
     o = curriculum.objective(db, lo_id=first["lo_id"]) or first
     return short_title(o), (o.get("lo_text") or "").strip()
+
+
+def thinking_steps(db, subject: str, lo_id: int) -> dict:
+    """Which of the six thinking steps this objective's accepted records touch (0.29.0). A step with no record is
+    left out, so the screen says nothing is recorded rather than guessing."""
+    out: dict = {}
+    rows = [r for r in scoring.evidence_rows(db, subject, lo_id=lo_id)
+            if r["review_status"] == "accepted" and r.get("bloom_level") in scoring.BLOOM_ORDER]
+    for level in scoring.BLOOM_ORDER:
+        mine = [r for r in rows if r["bloom_level"] == level]
+        if mine:
+            alone = [r for r in mine if r["support_level"] == "independent" and (r["available"] or 0) > 0]
+            marks = sum(r["available"] for r in alone)
+            out[level] = {"shown": bool(marks) and sum(r["awarded"] or 0 for r in alone) / marks >= 0.6}
+    return out
 
 
 # ------------------------------------------------------------------ dashboard cards
@@ -333,6 +348,7 @@ def objective(ctx, lo_id: int) -> dict:
     provider = (ctx.settings.get("providers") or {}).get(subject, "chatgpt")
     from app.config import PROVIDERS
     return {**b, "subject_code": subject, "state": _state(o), "session_type": stype,
+            "plain": (o.get("plain_language") or "").strip(), "steps": thinking_steps(db, subject, lo_id),
             "types": [{"key": k, "word": TYPE_WORD[k], "icon": TYPE_ICON[k]} for k in
                       ("retrieval", "practice", "tutoring", "reassessment", "diagnosis")],
             "last_score": o.get("latest_score_pct"), "sessions": n_sessions,
