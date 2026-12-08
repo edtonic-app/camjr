@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from app import edition
 from app.config import APP_VERSION, Paths, Settings
 from app.db.connection import Database, integrity_check, now_iso
 from app.logging_setup import get_logger
@@ -216,7 +217,7 @@ def apply_retention(paths: Paths, settings: Settings, demo: bool, dest_dir: Path
 
 def auto_backup_due(settings: Settings) -> bool:
     b = settings.get("backup") or {}
-    if not b.get("auto_enabled", True):
+    if not b.get("auto_enabled", True) and not edition.is_student():   # 0.26.0: always on in CamJr
         return False
     last = b.get("last_success")
     if not last:

@@ -1,13 +1,11 @@
-"""Settings > Premium tutor on a learner's computer (CamJr; 5 Dec 2026).
+"""Settings > Consent on a learner's computer, and the UPI top-up window (CamJr).
 
-Shows which child this computer is linked to, the balance, and which subjects each level (Lite / Standard /
-Premium) is ready for. 0.17.0 (item G): a computer has no account of its own - a parent signs in with Google and
-links it to their child (app/ui/account_ui.py); "Account..." opens that, for adding a child, removing computers or
-taking consent back. Nothing here holds a key: the learner's app only ever has its own account token.
+A computer has no account of its own - a parent signs in with Google and links it to their child
+(app/ui/account_ui.py); "Account..." opens that. Nothing here holds a key: the learner's app only ever has its
+own account token.
 
-0.16.8 (owner, 5 Dec 2026): "Top up with UPI" when the owner has switched top-ups on. The server makes a
-Razorpay payment link for the chosen amount; this window shows it as a QR code (scan with the phone's camera)
-and opens the payment page, where Razorpay shows its own UPI QR code for GPay, PhonePe, Paytm or BHIM. The
+Top up (0.16.8, opened from the Credits page): the server makes a Razorpay payment link for the chosen amount;
+this window shows it as a QR code and opens the payment page, where Razorpay shows its own UPI QR code. The
 window asks the server every few seconds until Razorpay says it was paid, then shows the new balance.
 """
 from __future__ import annotations
@@ -23,36 +21,20 @@ from app.premium.client import PremiumError, client_for
 from app.ui.widgets import button, card, hrow, label, run_responsive, warn
 
 
-def levels_text(levels) -> str:
-    """'Lite: Mathematics, English · Standard: not ready yet · ...' for the card."""
-    from app.config import SUBJECT_NAMES
-    parts = []
-    for lv in levels:
-        subs = [SUBJECT_NAMES.get(s, s) for s in lv.subjects]
-        parts.append(f"<b>{lv.name}</b>: {', '.join(subs) if subs else 'not ready yet'}")
-    return " · ".join(parts)
+class ConsentCard:
+    """Settings > Consent (0.26.0): the account this computer is linked to - it can only be linked with consent.
+    Credits live on the Credits page."""
 
-
-class LearnerPremiumCard:
     def __init__(self, page):
         self.page = page
         self.ctx = page.ctx
-        self.frame, lay = card("Premium tutor")
-        from app.premium.lesson import lesson_mode
-        lay.addWidget(label("The tutor inside the app, paid with credits." if lesson_mode() else
-                            "The tutor inside the app, paid with credits. Copy-paste with your own AI stays free.", "Small"))
+        self.frame, lay = card("Consent")
         self.state = label("")
         self.state.setWordWrap(True)
         lay.addWidget(self.state)
-        self.levels = label("", "Small")
-        self.levels.setWordWrap(True)
-        lay.addWidget(self.levels)
-        self.btn = button("Check credits", "Primary", self.check)
-        self.topup_btn = button("Top up with UPI...", None, self.topup)
-        self.topup_btn.setVisible(False)
-        self.account_btn = button("Account...", None, self.open_account, "Add a child, remove a computer, or take consent back (a parent signs in with Google)")
-        self.account = None
-        lay.addLayout(hrow(self.account_btn, None, self.topup_btn, self.btn))
+        self.account_btn = button("Account...", None, self.open_account,
+                                  "A parent signs in with Google to see or take back consent, or remove a computer")
+        lay.addLayout(hrow(None, self.account_btn))
 
     def refresh(self):
         from app.core import content
@@ -61,14 +43,10 @@ class LearnerPremiumCard:
         if not learner:
             return
         c = client_for(self.ctx)
-        acc = c.saved_account()
-        if acc:
-            who = c.student_name()
-            self.state.setText(f"Linked to <b>{who or acc}</b>. Click <b>Check credits</b> to see the balance.")
+        if c.is_linked():
+            self.state.setText(f"Consent given for <b>{c.student_name() or c.saved_account()}</b>.")
         else:
-            self.state.setText("This computer is not linked to a CamJr account yet. Click <b>Account...</b> - a parent or "
-                               "guardian signs in with Google to set it up.")
-        self.levels.setText("")
+            self.state.setText("No consent yet. A parent or guardian signs in with Google under <b>Account...</b>.")
 
     def open_account(self):
         from app.ui.account_ui import AccountDialog, open_gate
@@ -76,41 +54,6 @@ class LearnerPremiumCard:
         if not client_for(self.ctx).is_linked():
             open_gate(self.page.window(), self.ctx)          # this computer was removed: CamJr locks until it is linked again
         self.refresh()
-
-    def check(self):
-        from app.premium.lesson import lesson_mode
-        c = client_for(self.ctx)
-        try:
-            a = run_responsive(c.account, busy_text="Checking credits...", parent=self.page)
-        except PremiumError as exc:
-            if exc.code in ("needs_sign_in", "consent_needed"):
-                self.state.setText(f"<b>{exc}</b> Click <b>Account...</b>.")
-            else:
-                self.state.setText(f"<b>Could not connect:</b> {exc}")
-            self.levels.setText("")
-            return None
-        who = a.student or a.account
-        if a.blocked:
-            self.state.setText(f"Linked to <b>{who}</b>. Balance <b>{rupees(a.balance_paise)}</b> - this account "
-                               "is paused. Ask the person who runs CamJr.")
-        elif a.premium:
-            self.state.setText(f"Linked to <b>{who}</b>. Balance <b>{rupees(a.balance_paise)}</b> - "
-                               "the Premium tutor is on.")
-        else:
-            self.state.setText(f"Linked to <b>{who}</b>. Balance <b>{rupees(a.balance_paise)}</b> - "
-                               "no credit yet." + (" Add credit to start a lesson." if lesson_mode() else
-                                                    " The free copy-paste tutor is used."))
-        self.levels.setText(levels_text(a.levels))
-        self.account = a
-        self.topup_btn.setVisible(a.topup.enabled and not a.blocked)
-        return a
-
-    def topup(self):
-        a = self.account or self.check()
-        if not a or not a.topup.enabled:
-            return
-        TopupDialog(self.page, client_for(self.ctx), a).exec()
-        self.check()
 
 
 def qr_pixmap(text: str, scale: int = 6) -> QPixmap | None:

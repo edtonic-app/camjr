@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QSizePolicy, QTabWidget, QVBoxLayout,
                                QWidget)
 
+from app import support
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
 from app.core import curriculum, export, pathway, scoring, sessions
 from app.ui import theme
@@ -508,7 +509,8 @@ class ParentPage(Page):
                 l3.addWidget(label(f"<b>{SUBJECT_NAMES[subj]}:</b> {r['action']} {r['lo_code']} - {r['reason']}"))
         pend = len(sessions.pending_evidence(db))
         iss = len(sessions.report_issues(db))
-        l3.addWidget(label(f"Review queue: {pend} evidence item(s), {iss} report issue(s).", "Small"))
+        if support.shown():
+            l3.addWidget(label(f"Review queue: {pend} evidence item(s), {iss} report issue(s).", "Small"))
         for i, (fr, lay_) in enumerate(((f1, l1), (f2, l2), (f3, l3))):
             lay_.addStretch(1)
             row.addWidget(fr, 0, i)

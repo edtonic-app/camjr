@@ -29,8 +29,8 @@ def done(summary: dict, topic: str) -> dict:
         parts.append(f"{summary['minutes']} minutes")
     note = ""
     if waiting:
-        note = ("One answer is still to be checked, so it doesn't count yet." if waiting == 1 else
-                f"{waiting} answers are still to be checked, so they don't count yet.")
+        note = ("One answer couldn't be marked, so it doesn't count." if waiting == 1 else
+                f"{waiting} answers couldn't be marked, so they don't count.")
     return {"kind": "done", "title": ("Nice work." if out_of and got / out_of >= 0.6 else "Lesson done."),
             "topic": topic, "score": f"{got:g} / {out_of:g}" if out_of else "",
             "meta": " \u00b7 ".join((["marks"] if out_of else []) + parts),

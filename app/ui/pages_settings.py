@@ -1,17 +1,22 @@
 """Settings and data management."""
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLineEdit,
                                QListWidget, QRadioButton, QSpinBox, QVBoxLayout)
 
+from app import support
 from app.config import APP_NAME, APP_VERSION, PROVIDERS, SUBJECTS, set_data_dir
 from app.core import backup, curriculum, export, planner, repository
 from app.db.connection import integrity_check, now_iso
-from app.ui.widgets import (AppContext, Page, Table, ask, banner, button, card, hrow, info, label, show_error, warn)
+from app.premium import about
+from app.premium.client import PremiumError, client_for
+from app.ui.widgets import (AppContext, Page, Table, ask, banner, button, card, hrow, info, label, note, run_responsive,
+                            show_error, warn)
 
 PRIVACY = (
     "<b>Privacy and access - please read.</b><br>"
@@ -28,6 +33,17 @@ PRIVACY = (
     "&bull; Logs stay on this computer and may contain file paths; they are only shared if you export them yourself.")
 
 
+PRIVACY_LEARNER = (
+    "<b>On this computer.</b> Schoolwork, answers and progress are kept here, with backups. Anyone who can use this "
+    "Windows account can see them; the files are not encrypted.<br><br>"
+    "<b>The tutor.</b> It needs the internet. What you type in a lesson is sent to an AI service (OpenRouter and the "
+    "model company behind it) so it can answer. CamJr's server does not store your questions or its replies.<br><br>"
+    "<b>The account.</b> CamJr's server keeps the child's first name and birth year, the credit balance, top-ups and "
+    "tutor charges, and the parent's Google name and email.<br><br>"
+    "No ads, no tracking, nothing is sold. Payments are handled by Razorpay. A parent can take consent back in "
+    "Settings &gt; Consent. Questions: privacy@edtonic.com")
+
+
 class SettingsPage(Page):
     def __init__(self, ctx: AppContext):
         super().__init__(ctx, "Settings", f"{APP_NAME} {APP_VERSION}")
@@ -37,18 +53,29 @@ class SettingsPage(Page):
         # everything about a learner (copy-paste tutor per subject, demo/real student data, exporting or deleting
         # student data, wellbeing, revision planner). CamJr keeps them all.
         self.lean = edition.is_studio()
-        if not self.lean:
+        # 0.26.0 (owner, 8 Dec 2026): CamJr's Settings hold only what a family needs. Updates, content and backups
+        # happen by themselves; the connection file and restoring a backup are in the support view (app/support.py).
+        self.simple = edition.is_student()
+        self._taps = []
+        if not self.lean and not self.simple:
             self.body.addWidget(banner(PRIVACY, "info"))
 
         # About / version identification
-        f, lay = card("About this version")
+        f, lay = card("Updates" if self.simple else "About this version")
         self.about = label("")
+        if self.simple:
+            self.about.setCursor(Qt.ArrowCursor)
+            self.about.mousePressEvent = self._version_tapped
         lay.addWidget(self.about)
         self.auto_update = QCheckBox("Check for updates automatically (once a day, needs internet)")
         self.auto_update.setChecked(bool((s.get("updates") or {}).get("auto_check", True)))
         self.auto_update.toggled.connect(self._save_update_cfg)
         self.update_status = label("")
-        lay.addLayout(hrow(button("Check for updates now", "Primary", self._check_updates), self.auto_update, None))
+        if self.simple:
+            self.auto_update.setParent(f)
+            self.auto_update.hide()
+        lay.addLayout(hrow(button("Check for updates", "Primary", self._check_updates),
+                           None if self.simple else self.auto_update, None))
         lay.addWidget(self.update_status)
         self.body.addWidget(f)
 
@@ -80,7 +107,7 @@ class SettingsPage(Page):
 
         # Providers
         self.prov = {}
-        if not self.lean:
+        if not self.lean and not self.simple:
             self._providers_card(s)
         self._rest_of_page(ctx, s)
 
@@ -139,12 +166,13 @@ class SettingsPage(Page):
                 self.body.addWidget(self.premium_card.frame)
         self.learner_premium_card = None
         if not edition.is_studio():           # 5 Dec 2026: a learner's computer connects to the Premium tutor
-            from app.ui.premium_learner_ui import LearnerPremiumCard
-            self.learner_premium_card = LearnerPremiumCard(self)
+            from app.ui.premium_learner_ui import ConsentCard
+            self.learner_premium_card = ConsentCard(self)
             self.body.addWidget(self.learner_premium_card.frame)
 
         # Backups
         f, lay = card("Backups")
+        self.backup_frame = f
         lay.addWidget(label("Automatic backups run once a day while the app is open; the last 14 are kept. Manual backups are "
                             "kept until you delete them. Backups are ordinary unencrypted .zip files - anyone with the file "
                             "can read it, so store external copies somewhere protected.", "Muted"))
@@ -165,9 +193,10 @@ class SettingsPage(Page):
 
         # Export
         self.levels, self.counts = {}, None
-        if not lean:
+        if not lean and not self.simple:
             self._export_card()
-        self._rules_card(s)
+        if not self.simple:
+            self._rules_card(s)
         if not lean:
             self._learner_cards(s)
 
@@ -179,7 +208,16 @@ class SettingsPage(Page):
             row.append(button("Delete all student data...", "Danger", self._delete_all))
         lay.addLayout(hrow(*row))
         self.body.addWidget(f)
+        if self.simple:
+            link = "<a href='{}' style='color:#8a93a8'>{}</a>"
+            foot = label(link.format("privacy", "Privacy") + " &nbsp;&middot;&nbsp; " +
+                         link.format("tutor", "About the AI tutor and disclaimer"), "Small")
+            foot.setAlignment(Qt.AlignHCenter)
+            foot.linkActivated.connect(lambda k: self._show_privacy() if k == "privacy" else self._show_tutor_note())
+            self.privacy_link = foot
+            self.body.addWidget(foot)
         self.body.addStretch(1)
+        self._apply_support()
 
     def _export_card(self):
         f, lay = card("Export student data")
@@ -235,7 +273,11 @@ class SettingsPage(Page):
         self.body.addWidget(f)
 
     def _learner_cards(self, s):
-        # Wellbeing
+        if not self.simple:
+            self._wellbeing_card(s)
+        self._planner_card(s)
+
+    def _wellbeing_card(self, s):
         f, lay = card("Wellbeing")
         wb = s.get("wellbeing") or {}
         self.wb_on = QCheckBox("Show rest-day, curfew and break reminders before starting a session")
@@ -256,6 +298,7 @@ class SettingsPage(Page):
         lay.addLayout(hrow(None, button("Save", "Primary", self._save_wb)))
         self.body.addWidget(f)
 
+    def _planner_card(self, s):
         # Revision planner (v0.5.0)
         f, lay = card("Revision planner")
         pl = {**planner.DEFAULTS, **(s.get("planner") or {})}
@@ -268,11 +311,51 @@ class SettingsPage(Page):
         form.addRow("", self.pl_on)
         form.addRow("Sessions per study day", self.pl_n)
         lay.addLayout(form)
-        lay.addWidget(label("The rest day comes from Wellbeing above. Revision checks are placed on the day they fall "
-                            "due; the rest is filled from the recommended next objectives. The plan is worked out "
+        lay.addWidget(label(("" if self.simple else "The rest day comes from Wellbeing above. ") +
+                            "Revision checks are placed on the day they fall due; the rest is filled from the recommended next objectives. The plan is worked out "
                             "fresh each time, so it adapts as results come in. Nothing is stored.", "Small"))
         lay.addLayout(hrow(None, button("Save", "Primary", self._save_planner)))
         self.body.addWidget(f)
+
+    # ---------------------------------------------------------------- privacy and support (0.26.0)
+    def _show_privacy(self):
+        note(self, "Privacy", PRIVACY_LEARNER)
+
+    def _show_tutor_note(self):
+        client = client_for(self.ctx)
+        levels = []
+        if client.is_linked():
+            try:
+                levels = run_responsive(client.account, busy_text="One moment...", parent=self).levels
+            except PremiumError:
+                pass                                    # offline: the note still shows the disclaimer
+        note(self, "About the AI tutor", about.text(levels))
+
+    def _version_tapped(self, _event=None):
+        """Five clicks on the version number within four seconds ask for the support code."""
+        now = time.monotonic()
+        self._taps = [t for t in self._taps if now - t < 4] + [now]
+        if len(self._taps) < 5:
+            return
+        self._taps = []
+        if support.unlocked():
+            support.lock()
+            info(self, "Support view", "The support view is closed.")
+        else:
+            code, ok = QInputDialog.getText(self, "Support view", "Support code", QLineEdit.Password)
+            if not ok:
+                return
+            if not support.unlock(code):
+                warn(self, "Support view", "That code is not right.")
+                return
+        self._apply_support()
+        self.ctx.notify("support")
+        self.refresh()
+
+    def _apply_support(self):
+        if self.simple:
+            self.content_card.frame.setVisible(support.shown())
+            self.backup_frame.setVisible(support.shown())
 
     # ---------------------------------------------------------------- refresh
     def refresh(self):
@@ -288,6 +371,15 @@ class SettingsPage(Page):
         except Exception as exc:  # noqa: BLE001 - the rest of Settings must still show
             from app.logging_setup import log_error
             log_error("Shared content status could not be shown", exc)
+        self._apply_support()
+        if self.simple:
+            self.about.setText(f"<b>{APP_NAME} {APP_VERSION}</b>")
+        else:
+            self._about_text()
+        self._refresh_rest()
+
+    def _about_text(self):
+        db = self.ctx.db
         from app.config import WHATS_NEW
         from app.core import upgrade
         sv = upgrade.schema_versions(db)
@@ -303,6 +395,9 @@ class SettingsPage(Page):
             + f"<br><b>What's new in {APP_VERSION}:</b><ul>{notes}</ul>"
             "New versions are offered here automatically (or press <i>Check for updates now</i>). You choose when to "
             "install; your data is backed up first and is never changed by installing.")
+
+    def _refresh_rest(self):
+        db = self.ctx.db
         u = self.ctx.settings.get("updates") or {}
         if not self.update_status.text():
             self.update_status.setText("Last checked for updates: " + (self.ctx.fmt_date(u["last_check"], True)

@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from app import edition
 from app.config import SUBJECTS, Settings
 from app.core import curriculum, pathway
 from app.db.connection import Database
@@ -65,7 +66,7 @@ def config(settings: Settings) -> dict:
 
 def _rest_day(settings: Settings) -> int | None:
     wb = settings.get("wellbeing") or {}
-    return int(wb.get("rest_day", 6)) if wb.get("enabled", True) else None
+    return int(wb.get("rest_day", 6)) if wb.get("enabled", True) and not edition.is_student() else None
 
 
 def _sessions_by_day(db: Database, start: date, end: date) -> dict[date, list[dict]]:

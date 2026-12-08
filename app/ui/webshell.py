@@ -39,6 +39,30 @@ STUDIO_HEADER = 88                      # v0.16.3: --head + --pipe in app/web/st
 BG = {"dark": "#0B1020", "light": "#F5F6FA", "hc": "#000000"}
 
 
+SESSION_GAP = 30 * 60      # seconds: charges closer together than this are one session
+
+
+def by_session(rows: list[dict]) -> list[dict]:
+    """One line for each session (0.26.0). The server groups a lesson's charges under its reference; older charges
+    carry none, so those made close together at the same level are put together here. Newest first, as sent."""
+    out, last = [], None
+    for r in rows:
+        loose = r.get("kind") == "chat" and not r.get("lesson")
+        if loose and last is not None and r.get("level") == last.get("level") and \
+                0 <= (last["first"] - (r.get("at") or 0)) <= SESSION_GAP:
+            last["amount"] += r.get("amount") or 0
+            last["first"] = r.get("at") or 0
+            continue
+        r = {**r, "amount": r.get("amount") or 0}
+        last = None
+        if loose:
+            r["first"] = r.get("at") or 0
+            r["session"] = True
+            last = r
+        out.append(r)
+    return out
+
+
 class Notice(Exception):
     """Raised by a bridge action to tell the person something (shown as a toast), not logged as an error."""
 
@@ -130,6 +154,7 @@ class Bridge(QObject):
                    "topup": bool(a.topup.enabled and not a.blocked),
                    "recent": [{"at": r.get("at"), "kind": r.get("kind"), "amount": r.get("amount"),
                                "level": r.get("level"), "lesson": r.get("lesson")} for r in a.recent]}
+            out["recent"] = by_session(out["recent"])
         except PremiumError as exc:
             out = {"state": "error", "message": str(exc)}
         except Exception as exc:  # noqa: BLE001

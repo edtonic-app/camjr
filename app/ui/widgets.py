@@ -833,6 +833,29 @@ def warn(parent, title: str, text: str) -> None:
         QMessageBox.warning(parent, title, text)
 
 
+def note(parent, title: str, html: str) -> None:
+    """Something to read (0.26.0): a card with formatted text that scrolls when it is long."""
+    d = QDialog(parent)
+    d.setWindowTitle(title)
+    as_card(d)
+    lay = QVBoxLayout(d)
+    lay.setContentsMargins(22, 18, 22, 18)
+    lay.addWidget(label(title, "CardTitle"))
+    body = label(html)
+    body.setTextFormat(Qt.RichText)
+    body.setAlignment(Qt.AlignTop)
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.NoFrame)
+    area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+    area.setWidget(body)
+    lay.addWidget(area, 1)
+    ok = button("OK", "Primary", d.accept)
+    lay.addLayout(hrow(None, ok))
+    d.resize(520, 540)
+    d.exec()
+
+
 def toast(parent, text: str, ms: int = 4000) -> QLabel:
     """Something happened and nothing is needed: a line at the bottom of the window that goes away by itself."""
     win = parent.window()

@@ -175,7 +175,7 @@ def test_the_end_screens_never_show_the_report():
                         "strengths": "Squaring", "gaps": "disengaged later", "student_well": "You squared well (T2).",
                         "student_next": ""}, "Maths")
     assert done["good"] == "You squared well." and done["practise"] == "" and "disengaged" not in str(done)
-    assert done["title"] == "Nice work." and done["score"] == "6 / 8" and "count yet" in done["note"]
+    assert done["title"] == "Nice work." and done["score"] == "6 / 8" and "doesn't count" in done["note"]
     assert ending.done({"objectives": []}, "Maths")["score"] == ""
     assert "hasn't counted" in ending.pending(True)["note"] and "Home" in ending.pending(False)["note"]
 

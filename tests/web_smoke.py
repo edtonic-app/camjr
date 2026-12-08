@@ -121,7 +121,9 @@ check(win.web is not None, "web screens are in use")
 if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
-check(js("document.querySelectorAll('#side .nav').length") >= 5, "sidebar has the main sections")
+check(js("document.querySelectorAll('#side .nav').length") >= 4, "sidebar has the main sections")
+if os.environ.get("CAMJR_EDITION") == "student":
+    check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
 check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard shows the syllabus card")
 shot("01-today-dark")
 
@@ -158,18 +160,23 @@ class _FakeCredits:
     def account(self):
         n = int(time.time())
         rows = [{"at": n - a, "kind": k, "amount": m, "level": lv} for a, k, m, lv in (
-            (600, "chat", -1450, "premium/MATH"), (4000, "chat", -600, "standard/ENG"), (9000, "chat", -100, "lite/SCI"),
-            (90000, "topup", 50000, None))]
+            (60, "chat", -1450, "premium/MATH"), (70, "chat", -600, "standard/ENG"), (80, "chat", -100, "lite/SCI"),
+            (90, "topup", 50000, None))]
         return premium_client.Account("S-TEST", 51200, recent=rows, topup=premium_client.Topup(True))
 
 
 premium_client.client_for = lambda ctx: _FakeCredits()
 js("go('credits')")                           # the real path: background thread, then the "wallet" event
-check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 4 && !!document.querySelector('.balance')")),
+check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 3 && !!document.querySelector('.balance')")),
       "credit wallet and usage are shown on the Credits page")
 check(js("[...document.querySelectorAll('.swatch.t-premium')][0].parentElement.querySelector('b').textContent") == "14.5",
       "usage by level reads the server's level/subject form")
 shot("04b-credits-dark")
+js("var f=document.querySelector('[data-range=to]'); f.value='2000-01-01'; f.dispatchEvent(new Event('change', {bubbles: true}))")
+check(until(lambda: js("document.querySelector('.ledger tbody').textContent.includes('No sessions in these dates')")),
+      "a date range filters the sessions")
+js("document.querySelector('[data-v=month][data-act=range]').click()")
+check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 3")), "back to this month")
 check(win.current == "credits", "the app knows the Credits page is on show")
 js("go('today')")
 check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard is back from Credits")

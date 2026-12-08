@@ -69,7 +69,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".menu") && !e
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
 
 // ------------------------------------------------------------------ sidebar
-const TIERS = [["lite", "Lite", "Essential support"], ["standard", "Standard", "Balanced guidance"], ["premium", "Premium", "Deep, adaptive"]];
+const TIERS = [["lite", "Lite"], ["standard", "Standard"], ["premium", "Premium"]];
 const tierName = (id) => (TIERS.find((t) => t[0] === id) || [id, id || "–"])[1];
 const levelOf = (r) => String(r.level || "").split("/")[0];          // the server records "lite/MATH"
 const subjectOf = (r) => ({ MATH: "Maths", ENG: "English", SCI: "Science" })[String(r.level || "").split("/")[1]] || "";
@@ -83,7 +83,7 @@ function renderSide() {
   if (sh.update) extra.push(`<button class="pill-btn" data-act="update">${ic("spark", 16)}Update ${esc(sh.update)}</button>`);
   if (sh.content) extra.push(`<button class="pill-btn" data-act="content">${ic("cloud", 16)}New content v${esc(sh.content)}</button>`);
   // v0.11.1: CamJr (Student) has no Library - books and sources stay on the Studio.
-  const nav = NAV.filter(([k]) => !(k === "library" && sh.role === "student") && !(k === "credits" && (S.wallet || {}).state === "off"));
+  const nav = NAV.filter(([k]) => !(k === "review" && !sh.show_review) && !(k === "library" && sh.role === "student") && !(k === "credits" && (S.wallet || {}).state === "off"));
   // v0.16.1: CamJr Studio is for content only - Library (with Overview first) and Settings.
   const studioApp = sh.role === "studio" && sh.role_fixed;
   const shownNav = studioApp ? nav.filter(([k]) => k === "library") : nav;
@@ -104,8 +104,8 @@ function renderSide() {
 function sideMoney() {
   const sh = S.shell || {};
   if (sh.role === "studio") return "";
-  const tiers = TIERS.map(([id, name, blurb]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
-    `<b>${name}</b><span>${blurb}</span></button>`).join("");
+  const tiers = TIERS.map(([id, name]) => `<button class="tier ${sh.tutor_level === id ? "on" : ""}" role="radio" aria-checked="${sh.tutor_level === id}" data-level="${id}">` +
+    `<b>${name}</b></button>`).join("");
   return `<div class="tierbox" role="radiogroup" aria-label="Tutor level"><span class="faint small">Tutor level</span>${tiers}</div>`;   // no balance here: see Credits
 }
 const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
@@ -186,24 +186,48 @@ function walletCard() {
   return `<article class="panel card"><h3 class="card-h serif">Credit wallet</h3>${body}</article>`;
 }
 const LEDGER_NAME = { chat: "Tutor", voice: "Tutor voice", topup: "Top-up", admin: "Added by CamJr", starter: "Welcome credit", transfer: "Credit moved", consent: "Consent payment" };
+// v0.26.0: usage is listed by session, for the dates chosen
+const USED = (r) => (r.kind === "chat" || r.kind === "voice");
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function rangeOf(key) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  if (key === "month") return { key, from: ymd(new Date(y, m, 1)), to: ymd(now) };
+  if (key === "last") return { key, from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
+  if (key === "30") return { key, from: ymd(new Date(y, m, now.getDate() - 29)), to: ymd(now) };
+  return { key: "all", from: "", to: "" };
+}
 function usageCards() {
   const w = S.wallet || {};
   if (w.state !== "ok") return "";
-  const all = w.recent || [], rows = S.ledgerAll ? all : all.slice(0, 10);
+  const range = S.range || (S.range = rangeOf("month"));
+  const inRange = (r) => { const d = ymd(new Date(r.at * 1000)); return (!range.from || d >= range.from) && (!range.to || d <= range.to); };
+  const every = w.recent || [], shown = every.filter(inRange);
+  const all = shown.filter(USED), rows = S.ledgerAll ? all : all.slice(0, 10);
+  const total = all.reduce((a, r) => a - r.amount, 0);
+  const added = shown.filter((r) => !USED(r) && r.amount > 0).reduce((a, r) => a + r.amount, 0);
   const when = (at) => new Date(at * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-  const body = rows.map((r) => `<tr><td><b>${esc(r.lesson ? "Lesson" : LEDGER_NAME[r.kind] || r.kind)}</b>${r.title ? ` <span class="faint">· ${esc(r.title)}</span>` : ""}${subjectOf(r) ? ` <span class="faint">· ${subjectOf(r)}</span>` : ""}</td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(levelOf(r))) : "–"}</td>` +
-    `<td class="num ${r.amount < 0 ? "debit" : "credit"}">${r.amount < 0 ? "−" : "+"}${credits(r.amount)}</td></tr>`).join("") ||
-    `<tr><td colspan="4" class="faint">No activity yet.</td></tr>`;
-  const use = TIERS.map(([id, name]) => [id, name, all.filter((r) => r.kind === "chat" && levelOf(r) === id).reduce((a, r) => a - r.amount, 0)]);
+  const name = (r) => (r.lesson || r.session ? "Lesson" : LEDGER_NAME[r.kind] || r.kind);
+  const body = rows.map((r) => `<tr><td><b>${esc(name(r))}</b>${r.title ? ` <span class="faint">· ${esc(r.title)}</span>` : ""}${subjectOf(r) ? ` <span class="faint">· ${subjectOf(r)}</span>` : ""}</td><td>${when(r.at)}</td><td>${r.level ? esc(tierName(levelOf(r))) : "–"}</td>` +
+    `<td class="num debit">${credits(r.amount)}</td></tr>`).join("") ||
+    `<tr><td colspan="4" class="faint">No sessions in these dates.</td></tr>`;
+  const use = TIERS.map(([id, label]) => [id, label, all.filter((r) => levelOf(r) === id).reduce((a, r) => a - r.amount, 0)]);
   const tot = use.reduce((a, u) => a + u[2], 0);
-  return `<div class="grid2 mid">
-    <article class="panel card"><h3 class="card-h serif">Credit usage</h3>
-      <table class="ledger"><thead><tr><th>Activity</th><th>When</th><th>Level</th><th class="num">Credits</th></tr></thead><tbody>${body}</tbody></table>
-      ${all.length > 10 ? `<div><button class="ghost" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button></div>` : ""}</article>
+  // the server sends only the latest lines: say so when the dates chosen reach further back than they do
+  const oldest = every.length ? ymd(new Date(every[every.length - 1].at * 1000)) : "";
+  const short = every.length >= 15 && (!range.from || range.from < oldest);
+  const chip = (key, text) => `<button class="ghost ${range.key === key ? "on" : ""}" data-act="range" data-v="${key}" aria-pressed="${range.key === key}">${text}</button>`;
+  const date = (id, text, v) => `<label class="faint small">${text} <input type="date" data-range="${id}" value="${v}"></label>`;
+  return `<article class="panel card"><div class="row wrap range">${chip("month", "This month")}${chip("last", "Last month")}${chip("30", "Last 30 days")}${chip("all", "All")}
+      <span class="grow"></span>${date("from", "From", range.from)}${date("to", "To", range.to)}</div></article>
+    <div class="grid2 mid">
+    <article class="panel card"><div class="row" style="justify-content: space-between"><h3 class="card-h serif">Credit usage</h3>
+        <span><span class="faint small">${all.length} session${all.length === 1 ? "" : "s"} · used </span><b>${credits(total)}</b>${added ? ` <span class="faint small">· added ${credits(added)}</span>` : ""}</span></div>
+      <table class="ledger"><thead><tr><th>Session</th><th>When</th><th>Level</th><th class="num">Credits</th></tr></thead><tbody>${body}</tbody></table>
+      ${all.length > 10 ? `<div><button class="ghost" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button></div>` : ""}
+      ${short ? `<span class="faint small">The list goes back to ${new Date(every[every.length - 1].at * 1000).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.</span>` : ""}</article>
     <article class="panel card"><h3 class="card-h serif">Usage by level</h3>
       <div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width: ${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>
-      ${use.map(([id, name, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${name}</span><b>${credits(v)}</b></div>`).join("")}
-      <span class="faint small">From your last ${all.length} entries</span></article></div>`;
+      ${use.map(([id, label, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${label}</span><b>${credits(v)}</b></div>`).join("")}</article></div>`;
 }
 function syllabusCard(d) {
   const y = d.syllabus;
@@ -379,6 +403,13 @@ async function pickObjective(lo) {
 }
 
 // ------------------------------------------------------------------ clicks
+document.addEventListener("change", (e) => {                 // v0.26.0: the Credits date range
+  const id = e.target.dataset && e.target.dataset.range;
+  if (!id) return;
+  S.range = { ...(S.range || rangeOf("month")), key: "", [id]: e.target.value };
+  S.ledgerAll = false;
+  showWallet(S.wallet);
+});
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button, a");
   if (!t) return;
@@ -443,6 +474,7 @@ document.addEventListener("click", async (e) => {
     case "topup": await api("topup"); break;
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
     case "ledger": S.ledgerAll = !S.ledgerAll; showWallet(S.wallet); break;
+    case "range": S.range = rangeOf(ds.v); S.ledgerAll = false; showWallet(S.wallet); break;
     case "content": api("open_content"); break;
   }
 });
