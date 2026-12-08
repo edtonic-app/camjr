@@ -274,3 +274,22 @@ def test_the_lesson_names_the_topic_not_codes_and_hides_level_and_credit(env, qa
     p = page.lesson
     assert "DEMO-M1.1" not in p.head.text() and "(" not in p.head.text().split(":")[0]
     assert p.level.isHidden() and p.balance.isHidden()
+
+
+def test_start_goes_straight_to_the_lesson_with_the_plan_from_settings(env, qapp, monkeypatch):
+    from app.core import session_plan
+    page, fake, sid, ctx = _page(env, qapp, monkeypatch)
+    sessions.abandon_session(ctx.db, sid)
+    page.session_id = None
+    rows = session_plan.get_plan(ctx.settings, "MATH", "tutoring")
+    rows[0], rows[1] = rows[1], rows[0]
+    rows[0]["minutes"] = 11
+    session_plan.save_plan(ctx.settings, "MATH", "tutoring", rows)
+    o = curriculum.objective(ctx.db, lo_code="DEMO-M1.1")
+    monkeypatch.setattr(pages_learn, "ask", lambda *a, **k: True)
+    monkeypatch.setattr(lesson_ui.LessonPanel, "open", lambda self, session_id: None)
+    page.open_with({"subject": "MATH", "lo_id": o["lo_id"], "session_type": "tutoring", "auto_create": True})
+    assert page.stack.currentIndex() == pages_learn.LESSON_PAGE
+    plan = sessions.get_session(ctx.db, page.session_id)["plan"]
+    assert [a["id"] for a in plan][:2] == ["A2", "A1"] and plan[0]["minutes"] == 11
+    assert sessions.get_session(ctx.db, page.session_id)["status"] == "in_progress"

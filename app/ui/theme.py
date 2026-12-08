@@ -4,12 +4,12 @@ from __future__ import annotations
 # v0.7.0 design tokens. Ink on paper, a fountain-pen blue for actions, one highlighter yellow for "today" and
 # "suggested", and one colour per subject used everywhere (dots, rings, stripes).
 STANDARD = {
-    "bg": "#f6f7f9", "panel": "#ffffff", "text": "#1b2236", "muted": "#5d6678", "faint": "#8a93a5",
-    "border": "#e3e6ec", "border_strong": "#cfd4dd", "hover": "#f1f3f7",
-    "side_bg": "#141b2d", "side_text": "#b9c2d6", "side_head": "#6f7a93", "side_active": "#222c45",
-    "side_active_text": "#ffffff", "side_line": "#26304a",
-    "accent": "#2350b8", "accent_hover": "#1c4296", "accent_text": "#ffffff", "accent_soft": "#eaf0fc",
-    "highlight": "#ffe27a", "highlight_text": "#3d3000",
+    "bg": "#f3f6fb", "panel": "#ffffff", "text": "#142136", "muted": "#566885", "faint": "#8a93a5",
+    "border": "#e2e8f2", "border_strong": "#cdd7e6", "hover": "#f1f3f7",
+    "side_bg": "#f8fafd", "side_text": "#374966", "side_head": "#566885", "side_active": "#e3ebfa",
+    "side_active_text": "#1d5fbf", "side_line": "#e2e8f2",
+    "accent": "#1d5fbf", "accent_hover": "#164fa3", "accent_text": "#ffffff", "accent_soft": "#eaf0fc",
+    "highlight": "#1d5fbf", "highlight_text": "#ffffff",
     "warn_bg": "#fff7e3", "warn_text": "#6b4b00", "warn_border": "#f1d995",
     "err_bg": "#fdeeee", "err_text": "#8a1c1c", "err_border": "#f1bcbc",
     "ok_bg": "#eaf6ef", "ok_text": "#14532d", "ok_border": "#b3dcc3",
@@ -31,17 +31,17 @@ HIGH_CONTRAST = {
 }
 # v0.8.0: classic pages shown beside the new dark screens use the same "Night study" colours.
 DARK = {
-    "bg": "#0b1020", "panel": "#11182a", "text": "#e9edf5", "muted": "#b7c0d4", "faint": "#95a0b8",
-    "border": "#1f2840", "border_strong": "#2a3452", "hover": "#161f35",
-    "side_bg": "#0a0e1c", "side_text": "#b7c0d4", "side_head": "#95a0b8", "side_active": "#161f35",
-    "side_active_text": "#ffffff", "side_line": "#1f2840",
-    "accent": "#ffd95a", "accent_hover": "#ffe27f", "accent_text": "#1a1500", "accent_soft": "#2a2410",
-    "highlight": "#ffd95a", "highlight_text": "#1a1500",
+    "bg": "#090e1a", "panel": "#111a2c", "text": "#eef3fb", "muted": "#b6c4dc", "faint": "#8496b4",
+    "border": "#1e2c44", "border_strong": "#293a57", "hover": "#162238",
+    "side_bg": "#0c1322", "side_text": "#b6c4dc", "side_head": "#8496b4", "side_active": "#162238",
+    "side_active_text": "#ffffff", "side_line": "#1e2c44",
+    "accent": "#63a4ff", "accent_hover": "#7eb5ff", "accent_text": "#071224", "accent_soft": "#14233c",
+    "highlight": "#63a4ff", "highlight_text": "#071224",
     "warn_bg": "#2a2410", "warn_text": "#ffd95a", "warn_border": "#5a4c14",
     "err_bg": "#2b1418", "err_text": "#f5a3a3", "err_border": "#5a2a2a",
     "ok_bg": "#0e3024", "ok_text": "#43d399", "ok_border": "#1d5a44",
     "info_bg": "#18224a", "info_text": "#aec0ff", "info_border": "#2a3a72",
-    "demo_bg": "#1c1630", "demo_text": "#cdb8ff", "demo_border": "#3a2c66", "input_bg": "#0e1424", "sel": "#22305a",
+    "demo_bg": "#1c1630", "demo_text": "#cdb8ff", "demo_border": "#3a2c66", "input_bg": "#0b1220", "sel": "#22305a",
 }
 SUBJECT_COLOURS = {"MATH": "#2350b8", "ENG": "#a23b72", "SCI": "#1f8a70"}
 SUBJECT_COLOURS_HC = {"MATH": "#00ffff", "ENG": "#ff66ff", "SCI": "#7cfc00"}

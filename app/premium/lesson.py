@@ -65,7 +65,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     s = sessions.get_session(db, session_id)
     body = {"level": level, "subject": s["subject_code"], "lo_codes": [o["lo_code"] for o in s["objectives"]],
             "session_type": s["session_type"], "session_ref": s["session_ref"],
-            "plan": [{"id": a["id"], "skip": bool(a.get("skip"))} for a in s["plan"]],
+            "plan": [{"id": a["id"], "skip": bool(a.get("skip")), "minutes": a.get("minutes")} for a in s["plan"]],
             "snapshot": snapshot(db, session_id), "messages": messages, "screen": SCREEN}
     if s.get("english_spec_json"):
         body["english_spec"] = json.loads(s["english_spec_json"])

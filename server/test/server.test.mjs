@@ -992,3 +992,16 @@ test('lessons: the learner can drop a question; English gets its question rules 
   assert.ok(sent.messages[0].content.includes('ENGLISH: QUESTIONS AND TEXTS'));
   assert.equal(sent.max_tokens, 4000);
 });
+
+test("lessons: the learner's session plan sets the minutes and the order (0.28.0)", async () => {
+  await publish();
+  const p = await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {
+    subject: 'MATH', lo_codes: ['M2.1'], session_type: 'tutoring', session_ref: 'S9-MATH-PLAN',
+    plan: [{ id: 'A3', minutes: 20 }, { id: 'A1', minutes: 500 }, { id: 'A2', skip: true }] } });
+  assert.equal(p.status, 200);
+  const t = p.data.text;
+  assert.ok(t.includes('A3 Step 3 (~20 min)') && t.includes('A1 Step 1 (~90 min)'));
+  assert.ok(t.indexOf('A3 Step 3') < t.indexOf('A1 Step 1'), 'order follows the learner');
+  assert.ok(!t.includes('A2 Step 2'));
+  assert.ok(t.includes('Planned total about 110 minutes'));
+});

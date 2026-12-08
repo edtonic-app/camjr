@@ -269,6 +269,7 @@ const Lesson = (() => {
   function set(d) {
     data = Object.assign({}, data, d);
     $("topic").textContent = data.title || "";
+    $("tier").textContent = data.tier || "";
     app.classList.toggle("opening", !data.board.length);
     if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; Tools.load(d.marks || {}); }
     if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now

@@ -39,7 +39,7 @@ def readable(messages: list[dict]) -> list[dict]:
     return out
 
 
-BACKGROUND = {"dark": "#07090d", "light": "#f5f6fa"}      # must match --bg in app/web/lesson.css
+BACKGROUND = {"dark": "#090e1a", "light": "#f3f6fb"}      # must match --bg in app/web/lesson.css
 MAX_MARKS = 400_000                                      # characters of saved writing in one lesson
 
 
@@ -78,6 +78,7 @@ class ChatView(QWidget):
         self.settings = settings
         self.messages: list[dict] = []
         self.title = ""
+        self.tier = ""
         self.subject = ""
         self.marks: dict = {}
         self.end_screen: dict | None = None
@@ -130,7 +131,7 @@ class ChatView(QWidget):
             bar = self.text.verticalScrollBar()
             bar.setValue(bar.maximum())
             return
-        self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "maths": self.subject == "MATH",
+        self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
                       "waiting": waiting, "speak": animate}
         self._push()
 

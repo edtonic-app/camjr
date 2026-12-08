@@ -15,6 +15,7 @@ from app import support
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
 from app.core import chapters, curriculum, demo, pathway, planner, repository, scoring, sessions
 from app.core.prompts import ENGLISH_SPEC_DEFAULT, SESSION_TYPES, default_plan
+from app.core import session_plan
 from app.premium import ending
 from app.premium.lesson import LESSON_PROVIDER, lesson_mode
 from app.ui import theme, web_api
@@ -594,7 +595,7 @@ class ObjectiveDialog(QDialog):
 
 # ================================================================= SESSION
 STEPS = ["1  Choose", "2  Plan", "3  Prompt", "4  Report", "5  Summary"]
-STEPS_LESSON = ["1  Choose", "2  Plan", "3  Lesson", "", "4  Summary"]      # 0.18.0: the tutor is inside CamJr
+STEPS_LESSON = ["1  Choose", "", "2  Lesson", "", "3  Summary"]            # 0.28.0: the plan is set in Settings
 LESSON_PAGE = 5                                                                    # stack index of the lesson screen
 
 
@@ -670,7 +671,10 @@ class SessionPage(Page):
                 w = self.stack.widget(n)
                 w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Preferred if n == i else QSizePolicy.Ignored)
             self.stack.updateGeometry()
-        shown = 2 if i == LESSON_PAGE else i            # the lesson screen is step 3
+            fill = getattr(self.window(), "lesson_fills_window", None)
+            if fill is not None and self.window().current == "session":
+                fill(i == LESSON_PAGE)
+        shown = 2 if i == LESSON_PAGE else i            # the lesson screen shares the place of the prompt step
         for n, lab in enumerate(self.step_labels):
             lab.setStyleSheet("font-weight:700;" if n == shown else "")
             lab.setObjectName("H2" if n == shown else "Muted")
@@ -765,7 +769,7 @@ class SessionPage(Page):
         v.addWidget(f)
         self.wb_box = QVBoxLayout()
         v.addLayout(self.wb_box)
-        v.addLayout(hrow(None, button("Next: plan the session", "Primary", self._create)))
+        v.addLayout(hrow(None, button("Start lesson" if self.lessons else "Next: plan the session", "Primary", self._create)))
         v.addStretch(1)
         self.stack.addWidget(w)
         self.ov: list = []
@@ -1047,7 +1051,8 @@ class SessionPage(Page):
         rec = next((r for r in self.recs if r["lo_id"] == lo_id), None)
         top = self._top_rec()
         subject = self.subj.currentData()
-        plan = default_plan(subject, stype)
+        plan = (session_plan.get_plan(self.ctx.settings, subject, stype) if self.lessons
+                else default_plan(subject, stype))
         spec = dict(ENGLISH_SPEC_DEFAULT) if subject == "ENG" else None
         reason = rec["reason"] if rec else "Chosen by the student."
         try:
@@ -1061,6 +1066,9 @@ class SessionPage(Page):
             return
         self.skip_reason.clear()
         self._fill_plan()
+        if self.lessons:                    # 0.28.0: straight into the lesson, with the plan from Settings
+            self._to_prompt()
+            return
         self.go(1)
         self.ctx.notify("session")
 
@@ -1605,10 +1613,11 @@ class SessionPage(Page):
         self.subj.blockSignals(False)
         self._fill_plan()
         if self.lessons:
-            if sessions.get_draft(self.ctx.db, session_id) and s["status"] != "prepared":
-                self._open_lesson()
+            if s["status"] == "prepared":                # not begun: it takes the plan as it is set now
+                self.plan = session_plan.get_plan(self.ctx.settings, s["subject_code"], s["session_type"])
+                self._to_prompt()
             else:
-                self.go(1)
+                self._open_lesson()
             return
         p = sessions.latest_prompt(self.ctx.db, session_id)
         if not p:

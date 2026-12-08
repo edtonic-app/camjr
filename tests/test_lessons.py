@@ -129,7 +129,7 @@ def test_the_snapshot_holds_only_this_objective_and_its_direct_prerequisites(env
     assert list(snap["evidence"]) == ["DEMO-M1.1"] and list(snap["prereq_status"]) == ["DEMO-M1.2"]
     body = lesson_body(db, sid, "standard", [{"role": "user", "content": "hi"}])
     assert body["lo_codes"] == ["DEMO-M1.1"] and body["subject"] == "MATH" and body["session_type"] == "tutoring"
-    assert [a["id"] for a in body["plan"]][:2] == ["A1", "A2"] and all(set(a) == {"id", "skip"} for a in body["plan"])
+    assert [a["id"] for a in body["plan"]][:2] == ["A1", "A2"] and all(set(a) == {"id", "skip", "minutes"} for a in body["plan"])
     text = json.dumps(body)
     assert "DEMO-M2.1" not in text and "DEMO-E1.1" not in text                      # no other objective
     assert "body_text" not in text and "mark_scheme" not in text                      # no content from this computer

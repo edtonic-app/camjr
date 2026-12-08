@@ -112,6 +112,7 @@ class LessonPanel(QWidget):
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self.view.subject = s["subject_code"]
+        self.view.tier = self.chat.level.capitalize()
         self.view.set_marks(self.chat.marks)
         self._note("")
         self._render()
@@ -212,6 +213,7 @@ class LessonPanel(QWidget):
 
     def use_level(self, level: str):
         """The sidebar changed the level while a lesson is open."""
+        self.view.tier = str(level).capitalize()
         i = self.level.findData(level)
         if i >= 0:
             self.level.setCurrentIndex(i)

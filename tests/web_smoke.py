@@ -121,35 +121,60 @@ check(win.web is not None, "web screens are in use")
 if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
-check(js("document.querySelectorAll('#side .nav').length") >= 4, "sidebar has the main sections")
+navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).join()")
+check(navs.startswith("today,curriculum,practice,history,family,credits,settings"), f"the seven destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
-check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard shows the syllabus card")
-shot("01-today-dark")
+check(until(lambda: js("document.querySelectorAll('.subject-row').length === 3 && document.querySelectorAll('.stat-card').length === 4")),
+      "Overview shows four numbers and three subjects")
+shot("01-overview-dark")
 
-js("document.querySelector('[data-nav=learn]').click()")
-check(until(lambda: js("!!document.querySelector('.strands .strand')")), "Learn shows strand cards")
-shot("02-learn-dark")
-js("document.querySelector('.strands .strand').click()")
-check(until(lambda: js("document.querySelectorAll('.cpill').length > 0")), "a strand opens its chapters")
-js("var p=document.querySelector('.cpill'); p && p.click()")
-check(until(lambda: js("document.querySelectorAll('.node').length > 0")), "a chapter shows its objectives")
-js("var n=document.querySelector('.node'); n && n.click()")
-check(until(lambda: js("!!document.querySelector('.detail .stats3')")), "an objective shows its detail")
-shot("03-objective-dark")
+for screen, ready, name in (
+        ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 3", "02-curriculum"),
+        ("practice", "!!document.querySelector('.focus-card')", "03-practice"),
+        ("history", "!!document.querySelector('#histTable table')", "04-history"),
+        ("family", "document.querySelector('#page').textContent.includes('Readiness to move on')", "05-family")):
+    js(f"document.querySelector('#side [data-nav={screen}]').click()")
+    check(until(lambda: js(ready)), f"{screen} is shown")
+    check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
+    check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
+    shot(name)
 
-# Switching to a classic page and back
-js("document.querySelector('[data-nav=progress]').click()")
-check(until(lambda: win._right.isVisible() and win.current == "progress"), "Progress opens beside the new sidebar")
-shot("04-progress-dark")
-js("document.querySelector('[data-nav=today]').click()")
-check(until(lambda: not win._right.isVisible()), "back to Today hides the classic page")
+js("go('curriculum')")
+until(lambda: js("!!document.querySelector('#mapSearch')"))
+total = js("document.querySelectorAll('#mapTable tbody tr').length")
+js("var f=document.querySelector('#mapSearch'); f.value='zzzz'; f.dispatchEvent(new Event('input', {bubbles: true}))")
+check(js("document.querySelector('#mapTable').textContent.includes('No objectives match')"), "the search filters objectives")
+js("var f=document.querySelector('#mapSearch'); f.value=''; f.dispatchEvent(new Event('input', {bubbles: true}))")
+check(js("document.querySelectorAll('#mapTable tbody tr').length") == total, "clearing the search brings them back")
+js("document.querySelector('#mapTable [data-preview]').click()")
+check(until(lambda: js("!!document.querySelector('.modal-card [data-start]')")), "Practise opens the window with Start")
+shot("06-practise-window")
+js("document.querySelector('.modal-card [data-act=close]').click()")
 
-# Tutor level in the sidebar, and the credit cards (sample figures; the test never calls the server)
-js("document.querySelector('[data-level=premium]').click()")
-check(until(lambda: settings.get("tutor_level") == "premium" and js("!!document.querySelector('.tier.on[data-level=premium]')")),
-      "the sidebar level is saved and shown")
-check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard is back")
+# Settings: the session plan
+os.environ["CAMJR_LESSONS"] = "1"
+js("go('settings')")
+check(until(lambda: js("document.querySelectorAll('#planCard .sp-row').length === 4")), "Settings shows the four practice activities")
+check(js("document.querySelector('#planTotal').textContent") == "43 minutes", "the plan adds up to 43 minutes")
+check(js("document.querySelector('.sp-row [data-dir=\"-1\"]').disabled"), "the first activity cannot move up")
+js("document.querySelector('#planCard').scrollIntoView()")
+shot("07-settings-plan")
+js("document.querySelector('[data-plan-move=\"0\"][data-dir=\"1\"]').click()")
+js("var m=document.querySelector('[data-plan-min=\"0\"]'); m.value=20; m.dispatchEvent(new Event('input', {bubbles: true}))")
+js("var c=document.querySelector('[data-plan-do=\"2\"]'); c.click()")
+js("document.querySelector('[data-act=plan-save]').click()")
+check(until(lambda: bool(settings.get("session_plans"))), "the plan is saved")
+saved = (settings.get("session_plans") or {}).get("MATH/practice") or []
+check([r["id"] for r in saved][:2] == ["P2", "P1"] and saved[0]["minutes"] == 20 and saved[2]["skip"],
+      "order, minutes and ticks are kept")
+js("document.querySelector('#view').scrollTop = 0")
+shot("08-settings-top")
+os.environ.pop("CAMJR_LESSONS", None)
+
+# Tutor level in the sidebar, and Credit usage (sample figures; the test never calls the server)
+js("var s=document.querySelector('[data-change=level]'); s.value='premium'; s.dispatchEvent(new Event('change', {bubbles: true}))")
+check(until(lambda: settings.get("tutor_level") == "premium"), "the sidebar level is saved")
 from app.premium import client as premium_client  # noqa: E402
 
 
@@ -167,51 +192,47 @@ class _FakeCredits:
 
 premium_client.client_for = lambda ctx: _FakeCredits()
 js("go('credits')")                           # the real path: background thread, then the "wallet" event
-check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 3 && !!document.querySelector('.balance')")),
-      "credit wallet and usage are shown on the Credits page")
-check(js("[...document.querySelectorAll('.swatch.t-premium')][0].parentElement.querySelector('b').textContent") == "14.5",
+check(until(lambda: js("document.querySelectorAll('#page tbody tr').length === 3 && !!document.querySelector('.balance')")),
+      "credit balance and usage are shown on Credit usage")
+check(js("document.querySelector('.swatch.t-premium').parentElement.querySelector('b').textContent") == "14.5",
       "usage by level reads the server's level/subject form")
-shot("04b-credits-dark")
+check(until(lambda: js("!!document.querySelector('.side-credits')")), "the sidebar shows My credits")
+shot("09-credits")
 js("var f=document.querySelector('[data-range=to]'); f.value='2000-01-01'; f.dispatchEvent(new Event('change', {bubbles: true}))")
-check(until(lambda: js("document.querySelector('.ledger tbody').textContent.includes('No sessions in these dates')")),
+check(until(lambda: js("document.querySelector('#page tbody').textContent.includes('No sessions in these dates')")),
       "a date range filters the sessions")
-js("document.querySelector('[data-v=month][data-act=range]').click()")
-check(until(lambda: js("document.querySelectorAll('.ledger tbody tr').length === 3")), "back to this month")
-check(win.current == "credits", "the app knows the Credits page is on show")
-js("go('today')")
-check(until(lambda: js("!!document.querySelector('.subj-row')")), "Dashboard is back from Credits")
-check(js("!document.querySelector('.balance, .ledger, .side-bal')"), "no money on the Dashboard or the sidebar")
-shot("04c-dashboard")
+check(win.current == "credits", "the app knows Credit usage is on show")
 
-# Many paused sessions on a short window (seen on a learner's computer): the Dashboard and sidebar must stay in view
+# Many paused sessions on a short window (seen on a learner's computer): the screen and sidebar must stay in view
 win.resize(1313, 650)
-wait(500)
-js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_name: 'Mathematics', codes: '9Gg.10'})); document.querySelector('#view').innerHTML = renderToday(S.today, '')")
+js("go('today')")
+check(until(lambda: js("!!document.querySelector('.subject-row')")), "Overview is back")
+js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject: 'math', subject_name: 'Mathematics', codes: '9Gg.10'})); put(renderToday(S.today, S.over))")
 check(until(lambda: js("document.querySelectorAll('.paused [data-act=resume]').length === 3")), "only three paused sessions are listed")
-check(js("document.querySelectorAll('#view .banner').length === 0"), "no full-width paused banners")
-check(js("document.querySelector('.paused').offsetWidth < document.querySelector('#view').clientWidth / 2"), "the paused card is narrow")
-check(js("document.querySelector('.subj-row').getBoundingClientRect().top < innerHeight"), "the syllabus card is on the first screen")
 check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the whole sidebar fits")
-shot("04d-short-window")
-js("document.querySelector('.paused').scrollIntoView({block: 'center'})")
-shot("04e-paused-card")
+shot("10-short-window")
 win.resize(1440, 920)
 
+# The support tools open the classic Settings page, and the sidebar leads back
+js("go('settings')")
+until(lambda: js("!!document.querySelector('.settings-footer')"))
+win.web.bridge.api_open_legacy("settings", "content")
+check(until(lambda: win._right.isVisible() and win.current == "settings"), "support tools open the classic Settings page")
+js("document.querySelector('#side [data-nav=settings]').click()")
+check(until(lambda: not win._right.isVisible()), "Settings in the sidebar returns to the new page")
+
 # Light theme
-js("document.querySelector('[data-act=theme]').click()")
+js("document.querySelector('#topbar [data-act=theme]').click()")
 check(until(lambda: settings.get("ui_theme") == "light"), "theme switch is saved")
 check(until(lambda: js("document.body.classList.contains('t-light')")), "page switched to light")
-shot("05-today-light")
-js("document.querySelector('[data-nav=learn]').click()")
-until(lambda: js("!!document.querySelector('.strands .strand')"))
-js("document.querySelector('.strands .strand').click()")
-until(lambda: js("document.querySelectorAll('.node').length > 0"))
-js("var n=document.querySelector('.node'); n && n.click()")
-until(lambda: js("!!document.querySelector('.detail .stats3')"))
-shot("06-learn-light")
+shot("11-overview-light")
 
-# Starting a session goes straight to the plan in the session page
-js("var b=document.querySelector('.detail [data-start]'); b && b.click()")
+# Starting from the Curriculum map opens the session page
+js("go('curriculum')")
+until(lambda: js("!!document.querySelector('#mapTable [data-preview]')"))
+js("document.querySelector('#mapTable [data-preview]').click()")
+until(lambda: js("!!document.querySelector('.modal-card [data-start]')"))
+js("document.querySelector('.modal-card [data-start]').click()")
 check(until(lambda: win.current == "session" and win._right.isVisible()), "Start opens the session")
 sp = win.pages["session"]
 check(getattr(sp, "session_id", None) is not None, "the session was created")
