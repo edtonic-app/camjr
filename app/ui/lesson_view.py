@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import threading
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal, Slot
@@ -41,6 +42,8 @@ def readable(messages: list[dict]) -> list[dict]:
 
 BACKGROUND = {"dark": "#090e1a", "light": "#f3f6fb"}      # must match --bg in app/web/lesson.css
 MAX_MARKS = 400_000                                      # characters of saved writing in one lesson
+MAX_PICTURE = 1_200_000                                  # characters of the notebook picture sent to the tutor
+_PICTURE = re.compile(r"data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}")
 
 
 class _Host(QObject):
@@ -81,6 +84,9 @@ class ChatView(QWidget):
         self.tier = ""
         self.subject = ""
         self.levels: dict | None = None
+        self.tools: list | None = None  # the lesson tools chosen in Settings
+        self.pictures = True            # False: the chosen tutor level cannot see drawings
+        self.picture = ""               # the notebook picture that came with the message being sent
         self.marks: dict = {}
         self.end_screen: dict | None = None
         self.draft = False              # True: a new lesson is on show, so the answer box and marks start fresh
@@ -133,7 +139,7 @@ class ChatView(QWidget):
             bar.setValue(bar.maximum())
             return
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
-                      "subject": self.subject, "levels": self.levels,
+                      "subject": self.subject, "levels": self.levels, "tools": self.tools, "pictures": self.pictures,
                       "waiting": waiting, "speak": animate}
         self._push()
 
@@ -242,6 +248,12 @@ class ChatView(QWidget):
         self._controls = {"canType": bool(can_type), "canEnd": bool(can_end)}
         self._call("controls", self._controls)
 
+    def set_pictures(self, on: bool) -> None:
+        self.pictures = bool(on)
+        if self._data is not None:
+            self._data["pictures"] = self.pictures
+        self._call("controls", {"pictures": self.pictures})
+
     def restore(self, text: str) -> None:
         """A message that did not get through goes back into the answer box."""
         self._call("restore", text)
@@ -249,6 +261,8 @@ class ChatView(QWidget):
     def handle(self, m: dict) -> None:
         kind = m.get("type")
         if kind == "send" and isinstance(m.get("text"), str):
+            p = m.get("picture")
+            self.picture = p if isinstance(p, str) and len(p) <= MAX_PICTURE and _PICTURE.fullmatch(p) else ""
             self.send.emit(m["text"][:4000])
         elif kind == "ending" and m.get("action") in ("again", "home", "retry", "back"):
             self.chosen.emit(m["action"])

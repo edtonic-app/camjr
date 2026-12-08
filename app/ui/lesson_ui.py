@@ -12,12 +12,12 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from app.core import sessions
+from app.core import lesson_tools, sessions
 from app.premium import rupees
 from app.ui.lesson_view import ChatView
 from app.ui import web_api
 from app.premium.client import PremiumError, client_for
-from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly
+from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly, noted
 from app.premium import ending, notebook
 from app.ui.widgets import ask, banner, button, clear_layout, hrow, label, run_responsive, show_error, toast, warn
 
@@ -71,6 +71,7 @@ class LessonPanel(QWidget):
                                 "Your chat is saved on this computer. Open it again from Home > Unfinished sessions.")
         v.addLayout(hrow(self.later_btn, None, self.end_btn, self.send_btn))
         self.input.installEventFilter(self)
+        self._picture = ""
         self.view.send.connect(self._web_send)
         self.view.end.connect(self._end)
         self.view.later.connect(self._later)
@@ -114,6 +115,8 @@ class LessonPanel(QWidget):
         self.view.subject = s["subject_code"]
         self.view.levels = web_api.thinking_steps(db, s["subject_code"], s["objectives"][0]["lo_id"])
         self.view.tier = self.chat.level.capitalize()
+        self.view.tools = lesson_tools.chosen(self.ctx.settings, s["subject_code"])
+        self.view.pictures, self.view.picture, self._picture = True, "", ""
         self.view.set_marks(self.chat.marks)
         self._note("")
         self._render()
@@ -222,6 +225,12 @@ class LessonPanel(QWidget):
     def _level_changed(self, *_):
         if self.chat and self.level.currentData():
             self.chat.level = self.level.currentData()
+            self.view.set_pictures(self._can_see(self.chat.level))
+
+    def _can_see(self, level: str) -> bool:
+        """Whether this tutor level can be shown a picture (True until the account says otherwise)."""
+        levels = self.account.levels if self.account else []
+        return next((bool(lv.images) for lv in levels if lv.id == level), True)
 
     def _topup(self) -> None:
         from app.ui.premium_learner_ui import TopupDialog
@@ -236,14 +245,17 @@ class LessonPanel(QWidget):
     def _web_send(self, text: str) -> None:
         if self.input.isEnabled() and not self.busy:
             self.input.setPlainText(text)
+            self._picture, self.view.picture = self.view.picture, ""
             self._send_clicked()
 
     def _send_clicked(self) -> None:
         text = self.input.toPlainText().strip()
         if not text or self.busy:
             return
+        picture, self._picture = self._picture if self.chat and self._can_see(self.chat.level) else "", ""
+        said = noted(text) if picture else text
         self.input.clear()
-        if self._exchange(lambda: self.chat.send(text, self._net()), "Your tutor is thinking...", text):
+        if self._exchange(lambda: self.chat.send(text, self._net(), picture=picture), "Your tutor is thinking...", said):
             self.input.clear()
         else:
             self.input.setPlainText(text)                  # kept, so nothing typed is lost

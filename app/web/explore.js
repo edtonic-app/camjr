@@ -89,6 +89,24 @@ const Explore = (() => {
     });
     (data.links || []).forEach(([from, to]) => { if (byLo[from] !== undefined && byLo[to] !== undefined) edges.push([byLo[from], byLo[to], "link"]); });
   }
+  // the picked dot with what it belongs to and what it builds on
+  function focused() {
+    if (state.pick === null || !nodes[state.pick]) return null;
+    const set = new Set([state.pick]);
+    const down = (i) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && a === i) { set.add(b); down(b); } });
+    const up = (i) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && b === i) { set.add(a); up(a); } });
+    up(state.pick);
+    if (nodes[state.pick].kind === "lo") edges.forEach(([a, b, kind]) => { if (kind === "link" && (a === state.pick || b === state.pick)) { set.add(a); set.add(b); } });
+    else down(state.pick);
+    return set;
+  }
+  const FILLER = new Set("a an the of to and or in on for with how what why that is are be as by from their its some different use using".split(" "));
+  function brief(name) {
+    const words = String(name).replace(/…$/, "").split(/\s+/);
+    const kept = words.filter((w) => !FILLER.has(w.toLowerCase()));
+    const out = (kept.length ? kept : words).slice(0, 3).join(" ").replace(/[,;:.]$/, "");
+    return out.length > 28 ? out.slice(0, 26) + "…" : out;
+  }
   function paint() {
     if (!canvas || !canvas.isConnected) return;
     const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
@@ -105,24 +123,45 @@ const Explore = (() => {
     });
     const q = (S.map.query || "").trim().toLowerCase();
     const hit = (n) => !q || (n.kind === "lo" && `${n.row.code} ${n.row.title} ${n.row.text} ${n.row.strand}`.toLowerCase().includes(q));
+    // what is in focus stays clear; everything else all but disappears
+    const focus = q ? null : focused();
+    const clear = (i) => (focus ? focus.has(i) : hit(nodes[i]));
     edges.forEach(([a, b, kind]) => {
       const p = drawn[a], r = drawn[b], link = kind === "link";
-      g.strokeStyle = link ? "#ffd866" : css.color; g.globalAlpha = link ? 0.85 : 0.14; g.lineWidth = link ? 1.4 : 1;
+      const on = !focus && !q ? true : clear(a) && clear(b);
+      g.strokeStyle = link ? "#ffd866" : css.color; g.globalAlpha = !on ? 0.03 : link ? 0.85 : focus ? 0.45 : 0.14; g.lineWidth = link ? 1.4 : 1;
       g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(r.x, r.y); g.stroke();
       if (link) { const t = Math.atan2(r.y - p.y, r.x - p.x); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t - 0.4), p.y + 9 * Math.sin(t - 0.4)); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t + 0.4), p.y + 9 * Math.sin(t + 0.4)); g.stroke(); }
     });
-    nodes.map((n, i) => i).sort((a, b) => drawn[b].z - drawn[a].z).forEach((i) => {
+    const order = nodes.map((n, i) => i).sort((a, b) => drawn[b].z - drawn[a].z);
+    order.forEach((i) => {
       const n = nodes[i], p = drawn[i], depth = Math.max(0.35, Math.min(1, 1 - p.z / 900));
-      p.r = Math.max(2.5, (n.kind === "subject" ? 15 : n.kind === "strand" ? 9 : 6) * p.k);
-      g.globalAlpha = depth * (hit(n) || !q ? 1 : 0.15);
+      p.r = Math.max(2.5, Math.min(n.kind === "subject" ? 17 : n.kind === "strand" ? 11 : 8, (n.kind === "subject" ? 15 : n.kind === "strand" ? 9 : 6) * p.k));
+      g.globalAlpha = !focus && !q ? depth : clear(i) ? 1 : 0.07;
       g.fillStyle = n.kind === "lo" ? TONE[n.row.tone] || TONE[""] : n.kind === "subject" ? "#63a4ff" : "#9d8cff";
       g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
       if (state.pick === i || (q && hit(n))) { g.strokeStyle = css.color; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, p.r + 4, 0, 7); g.stroke(); }
-      if (n.kind === "subject" || (n.kind === "strand" && (state.zoom > 1.1 || S.map.subject)) || state.pick === i || (n.kind === "lo" && state.zoom > 2.4)) {
-        g.fillStyle = css.color; g.font = `${n.kind === "subject" ? "600 14px" : "11.5px"} Inter, "Segoe UI", sans-serif`; g.textAlign = "center";
-        g.globalAlpha = Math.max(0.55, depth);
-        g.fillText(n.name.length > 38 ? n.name.slice(0, 36) + "…" : n.name, p.x, p.y - p.r - 6);
-      }
+    });
+    // names last, a few words each, the most important first, and never on top of one another
+    const wants = (i) => {
+      const n = nodes[i];
+      if (i === state.pick) return 0;
+      if (focus) return focus.has(i) ? (n.kind === "lo" ? 2 : 1) : null;
+      if (q) return hit(n) && n.kind === "lo" ? 2 : null;
+      if (n.kind === "subject") return 1;
+      if (n.kind === "strand") return state.zoom > 1.1 || S.map.subject ? 2 : null;
+      return state.zoom > 2.4 ? 3 : null;
+    };
+    const taken = [];
+    order.slice().reverse().map((i) => [wants(i), i]).filter(([w]) => w !== null).sort((a, b) => a[0] - b[0]).forEach(([, i]) => {
+      const n = nodes[i], p = drawn[i], text = i === state.pick || n.kind === "lo" ? brief(n.name) : n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
+      g.font = `${n.kind === "subject" ? "600 14px" : i === state.pick ? "600 13px" : "11.5px"} Inter, "Segoe UI", sans-serif`;
+      const w = g.measureText(text).width, box = [p.x - w / 2 - 3, p.y - p.r - 18, p.x + w / 2 + 3, p.y - p.r - 3];
+      if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) return;
+      if (i !== state.pick && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
+      taken.push(box);
+      g.globalAlpha = 1; g.fillStyle = css.color; g.textAlign = "center";
+      g.fillText(text, p.x, p.y - p.r - 6);
     });
     g.globalAlpha = 1;
   }

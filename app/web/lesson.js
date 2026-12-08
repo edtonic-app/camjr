@@ -136,7 +136,19 @@ const Lesson = (() => {
     if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
     else if (b.type === "table") {
       const table = el("table");
-      b.rows.forEach((cells, r) => { const tr = el("tr"); cells.forEach((c) => tr.appendChild(el(r ? "td" : "th", "", c))); table.appendChild(tr); });
+      b.rows.forEach((cells, r) => {
+        const tr = el("tr");
+        cells.forEach((c, i) => {
+          const td = el(r ? "td" : "th", "", c);
+          // a cell the tutor left empty (or marked "?") is for the learner to fill in
+          if (r && /^\s*(\?|_+|…)?\s*$/.test(c)) {
+            td.textContent = ""; td.dataset.fill = `${b.rows[0].join("|")}#${r},${i}`; td.contentEditable = "plaintext-only";
+            td.setAttribute("aria-label", `Fill in row ${r}, ${b.rows[0][i] || "column " + (i + 1)}`);
+          }
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
       d.appendChild(table);
     } else if (b.type === "choices") b.options.forEach((o) => { const btn = el("button", "", o); btn.addEventListener("click", () => send(o)); d.appendChild(btn); });
     else if (b.type === "diagram") {
@@ -205,6 +217,20 @@ const Lesson = (() => {
     ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
   }
   function grow() {}                               // the answer box grows by itself
+  /* the notebook goes to the tutor as a picture, with the answer, when there is something new in it */
+  let withWork = true, sentWork = {};
+  function work() {
+    const b = $("workBtn"), here = viewing === null && Tools.worked();
+    b.hidden = !here;
+    if (!here) { withWork = true; return; }
+    const same = sentWork[data.title + "|" + (data.page || 0)] === Tools.signature();
+    if (data.pictures === false) { b.disabled = true; b.setAttribute("aria-pressed", "false"); b.textContent = "This tutor level cannot see drawings"; return; }
+    b.disabled = false;
+    const on = withWork && !same;
+    b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "✓ My notebook work goes too" : same ? "Notebook work already sent · send again" : "Send my notebook work too";
+    b.dataset.same = same ? "1" : "";
+  }
   function insert(text) { MathBox.insert(text); }
 
   /* ---------------------------------------------------------------- state */
@@ -228,8 +254,7 @@ const Lesson = (() => {
     $("again").disabled = !data.say || data.waiting;
     document.body.classList.toggle("light", data.theme === "light");
     $("theme").textContent = data.theme === "light" ? "Dark theme" : "Light theme";
-    $("calcBtn").hidden = !data.maths;
-    if (!data.maths) $("calc").hidden = true;
+    work();
   }
   /* ---------------------------------------------------------------- the end of the lesson (0.24.0) */
   function ending(e) {
@@ -266,7 +291,7 @@ const Lesson = (() => {
     $("topic").textContent = data.title || "";
     $("tier").textContent = data.tier || "";
     app.classList.toggle("opening", !data.board.length);
-    if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; Tools.load(d.marks || {}); }
+    if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; sentWork = {}; withWork = true; Picture.reset(); Tools.load(d.marks || {}); }
     if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now
     if (d.waiting) viewing = null;
     drawEarlier();
@@ -285,21 +310,38 @@ const Lesson = (() => {
     }
     controls();
     Subjects.set(data);
-    if (d.fresh_lesson) $("symbols").hidden = !data.maths || innerHeight < 700;   // maths starts with the keys on show, if there is room
+    work();
+    if (d.fresh_lesson) $("symbols").hidden = !data.maths || innerHeight < 700 || $("symbolsBtn").hidden;   // maths starts with the keys on show, if there is room
     $("symbolsBtn").setAttribute("aria-expanded", String(!$("symbols").hidden));
     if (data.canType && !data.waiting && !app.inert && !boardEl.parentElement.classList.contains("typing") && !answer.contains(document.activeElement) && $("drawer").hidden) answer.focus();
   }
-  function send(text) {
-    const t = String(text || "").trim();
-    if (!t || !data.canType || data.waiting) return;
+  function send(text, own) {
+    let t = String(text || "").trim();
+    if (!data.canType || data.waiting) return;
+    const b = $("workBtn"), attach = own && !b.hidden && b.getAttribute("aria-pressed") === "true";
+    const filled = own && viewing === null ? Picture.tables() : "";
+    if (!t && !attach && !filled) return;
+    if (filled) t = (t ? t + "\n\n" : "") + filled;
+    const message = { type: "send", text: t || "Here is my work in the notebook." };
+    if (attach) {
+      const picture = Picture.make();
+      if (picture) { message.picture = picture; sentWork[data.title + "|" + (data.page || 0)] = Tools.signature(); withWork = true; }
+    }
     Voice.stop(false);
     answer.value = ""; grow();
-    post({ type: "send", text: t });
+    post(message);
+    work();
   }
 
   $("earlierBtn").addEventListener("click", () => openList($("earlierList").hidden));
   $("backNow").addEventListener("click", () => show(null));
-  $("send").addEventListener("click", () => send(answer.value));
+  $("send").addEventListener("click", () => send(answer.value, true));
+  $("workBtn").addEventListener("click", () => {
+    const b = $("workBtn");
+    if (b.dataset.same) { delete sentWork[data.title + "|" + (data.page || 0)]; withWork = true; }
+    else withWork = b.getAttribute("aria-pressed") !== "true";
+    work();
+  });
   $("next").addEventListener("click", () => send("Next, please."));
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
@@ -311,7 +353,7 @@ const Lesson = (() => {
     post({ type: "voice", on: !(data.voiceOn || data.downloading) });
   });
   // Enter sends; Shift+Enter starts a new line
-  answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(answer.value); } });
+  answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(answer.value, true); } });
   answer.addEventListener("input", grow);
   $("theme").addEventListener("click", () => { data.theme = data.theme === "light" ? "dark" : "light"; controls(); Tools.redraw(); post({ type: "theme", theme: data.theme }); });
   MathBox.init(answer, $("symbols"));
@@ -327,7 +369,7 @@ const Lesson = (() => {
     post({ type: "ready" });
   });
 
-  Tools.init({ post, insert });
+  Tools.init({ post, insert, work });
   Geometry.init();
   Subjects.init({ insert });
   return {
@@ -339,7 +381,7 @@ const Lesson = (() => {
       if (was && !data.voiceOn) Voice.stop(true);
       else if (!was && data.voiceOn && data.say && !data.waiting) Voice.say(data.say);   // hear the line on screen straight away
     },
-    restore(text) { answer.value = text; grow(); },
+    restore(text) { answer.value = text; sentWork = {}; Picture.reset(); grow(); work(); },
     hush() { Voice.stop(true); },
   };
 })();

@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.29.0"
+APP_VERSION = "0.30.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = False
@@ -27,6 +27,12 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.30.0": [
+        "Your drawings, graphs and tables can now go to the tutor with your answer (Standard and Premium).",
+        "More like a geometry program: move, turn, flip and copy shapes, draw any angle and right triangles in any direction, graph paper, x-y axes and tables.",
+        "Fractions, powers and brackets grow to fit, and delete with Backspace and Delete. The answer box is bigger.",
+        "A much bigger science reference. Choose the lesson tools for each subject in Settings. Practise any topic from Practice studio.",
+    ],
     "0.29.0": [
         "In a lesson: type fractions, mixed numbers, powers and roots, and see everything you type. Ruler, compasses, protractor and shapes for maths and science.",
         "English lessons have a list of literary terms. Science has a periodic table, units and key words. There is also a graph plotter.",

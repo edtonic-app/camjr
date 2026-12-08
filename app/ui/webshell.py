@@ -213,6 +213,13 @@ class Bridge(QObject):
         p.pl_n.setValue(new["sessions_per_day"])
         return True
 
+    def api_save_tools(self, tools):
+        from app.core import lesson_tools
+        p = self._settings
+        p._audit("lesson_tools", self.ctx.settings.get("lesson_tools"), tools)
+        lesson_tools.save(self.ctx.settings, tools if isinstance(tools, dict) else {})
+        return lesson_tools.screen(self.ctx.settings)
+
     def api_settings_action(self, name):
         p = self._settings
         if name == "updates":

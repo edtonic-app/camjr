@@ -422,6 +422,11 @@ check(run_js("var n=Tools.list().length; Tools.add({tool:'geo', k:'line', points
              "var m=Tools.list().length; document.getElementById('undo').click(); [m-n, Tools.list().length-n].join()") == "1,0",
       "a drawn line can be undone")
 check(run_js("document.querySelector('[data-geo=compass]').click(); !!document.querySelector('#geo .g-pencil')"), "the compasses appear")
+# 0.30.0: paper, a table, and the notebook as a picture, in the real web engine
+check(run_js("Tools.setPaper('graph'); document.getElementById('addTable').click(); document.querySelectorAll('.mytable').length") == 1,
+      "graph paper and a table")
+check(str(run_js("Picture.make().slice(0, 22)")).startswith("data:image/"), "the notebook becomes a picture")
+check(run_js("Picture.make().length") > 3000, "the picture is not empty")
 view.subject = "ENG"
 view.show_chat(solved)
 check(until(lambda: run_js("!document.querySelector('[data-drawer=terms]').hidden && document.getElementById('geoTools').hidden")),

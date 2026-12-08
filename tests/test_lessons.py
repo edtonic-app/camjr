@@ -151,7 +151,7 @@ class FakeServer:
         if self.fail:
             raise self.fail
         last = body["messages"][-1]["content"]
-        if last == END_TEXT or "correction" in last.lower():
+        if last == END_TEXT or "correction" in str(last).lower():
             text = self.reports.pop(0) if self.reports else self.good
         else:
             text = f"Tutor reply {len(body['messages'])}"
@@ -339,3 +339,16 @@ def test_a_real_lesson_message_is_charged_and_the_brief_never_reaches_the_app(en
     with pytest.raises(PremiumError) as e2:
         LessonChat(db, settings, stray, sid, "standard").send("hello")
     assert e2.value.code == "needs_sign_in"
+
+
+def test_a_notebook_picture_goes_once_and_the_saved_chat_stays_text(env):
+    db, _, settings = env
+    sid = _new_session(db)
+    srv = FakeServer(db, sid)
+    chat = LessonChat(db, settings, srv, sid)
+    chat.send("here", picture="data:image/png;base64,AAAA")
+    parts = srv.bodies[-1]["messages"][-1]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url"]
+    assert all(isinstance(m["content"], str) for m in chat.messages) and "notebook work" in chat.messages[0]["content"]
+    chat.send("next")
+    assert all(isinstance(m["content"], str) for m in srv.bodies[-1]["messages"])

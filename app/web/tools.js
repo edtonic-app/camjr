@@ -8,16 +8,66 @@ const Tools = (() => {
   let marks = {}, page = "0", tool = null, stroke = null, penSeen = false, finger = false, history = [], future = [], saveTimer = 0;
   const list = () => (marks[page] = marks[page] || []);
   const sheet = () => $("sheet"), canvas = () => $("ink");
+  const CM = 38;
+  const paper = () => list().find((m) => m.tool === "paper") || { kind: "" };
 
   function size() {
     const c = canvas(), s = sheet(), board = $("board");
-    const w = s.clientWidth, h = Math.max($("scroll").clientHeight, board.offsetHeight + 160,
-      ...list().map((m) => (m.points ? Math.max(...m.points.map((p) => p[1])) : m.y) + 60));
+    const w = s.clientWidth, h = Math.max($("scroll").clientHeight, board.offsetHeight + 160, ...list().map(bottom));
     s.style.height = h + "px";
     const dpr = window.devicePixelRatio || 1;
-    c.style.width = w + "px"; c.style.height = h + "px";
-    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-    c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+    [c, $("grid")].forEach((x) => {
+      x.style.width = w + "px"; x.style.height = h + "px";
+      x.width = Math.round(w * dpr); x.height = Math.round(h * dpr);
+      x.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+    });
+  }
+  function bottom(m) {
+    if (m.tool === "paper") return m.kind === "axes" ? m.oy + 7 * CM : 0;
+    if (m.tool === "table") return m.y + m.cells.length * 34 + 90;
+    if (m.tool === "fill") return 0;
+    return (m.points ? Math.max(...m.points.map((p) => p[1])) : m.y) + 60;
+  }
+  /* the paper under the writing: squares, dots, graph paper or a pair of axes */
+  function ruled(g, w, h) {
+    const m = paper();
+    if (!m.kind) return;
+    const css = getComputedStyle(document.body), faint = css.getPropertyValue("--line").trim(), firm = css.getPropertyValue("--line2").trim(), ink = css.getPropertyValue("--text").trim();
+    const across = (y, colour, width) => { g.strokeStyle = colour; g.lineWidth = width; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); };
+    const down = (x, colour, width, from) => { g.strokeStyle = colour; g.lineWidth = width; g.beginPath(); g.moveTo(x, from || 0); g.lineTo(x, h); g.stroke(); };
+    if (m.kind === "dots") {
+      g.fillStyle = firm;
+      for (let x = 0; x <= w; x += CM / 2) for (let y = 0; y <= h; y += CM / 2) { g.beginPath(); g.arc(x, y, 1.2, 0, 7); g.fill(); }
+      return;
+    }
+    if (m.kind === "squares" || m.kind === "graph") {
+      g.globalAlpha = m.kind === "graph" ? 0.55 : 0.9;      // faint enough to read the question through it
+      const step = m.kind === "graph" ? CM / 5 : CM;
+      for (let i = 0; i * step <= w; i++) { const big = m.kind === "graph" && i % 5 === 0; down(i * step, big ? firm : faint, big ? 1.2 : 0.6); }
+      for (let i = 0; i * step <= h; i++) { const big = m.kind === "graph" && i % 5 === 0; across(i * step, big ? firm : faint, big ? 1.2 : 0.6); }
+      g.globalAlpha = 1;
+      return;
+    }
+    // axes: begin below the question, so the writing above stays clear
+    const top = Math.max(0, m.oy - 6 * CM);
+    for (let x = m.ox % CM; x <= w; x += CM) down(x, faint, 0.8, top);
+    for (let y = m.oy - 6 * CM; y <= h; y += CM) if (y >= top) across(y, faint, 0.8);
+    across(m.oy, ink, 1.4); down(m.ox, ink, 1.4, top);
+    g.fillStyle = ink; g.font = "12px " + css.getPropertyValue("--sans"); g.textAlign = "center";
+    for (let x = m.ox % CM; x <= w; x += CM) { const n = Math.round((x - m.ox) / CM); if (n) g.fillText(String(n), x, m.oy + 14); }
+    g.textAlign = "right";
+    for (let y = top; y <= h; y += CM) { const n = Math.round((m.oy - y) / CM); if (n) g.fillText(String(n), m.ox - 6, y + 4); }
+    g.fillText("0", m.ox - 6, m.oy + 14); g.textAlign = "left"; g.fillText("x", w - 12, m.oy - 6); g.fillText("y", m.ox + 8, top + 12);
+  }
+  function setPaper(kind) {
+    remember();
+    marks[page] = list().filter((m) => m.tool !== "paper");
+    if (kind) {
+      const w = sheet().clientWidth, s = $("scroll"), under = $("board").offsetHeight + 6 * CM + 10;
+      list().unshift({ tool: "paper", kind, ox: Math.round(w / 2 / CM) * CM, oy: Math.round(Math.max(under, s.scrollTop + s.clientHeight / 2) / CM) * CM });
+    }
+    changed();
+    if (kind === "axes") $("scroll").scrollTop = Math.max(0, paper().oy - $("scroll").clientHeight / 2);
   }
   function paint(g, m, scale) {
     if (!m.points) return;
@@ -35,6 +85,32 @@ const Tools = (() => {
       m.points.forEach((p, i) => g[i ? "lineTo" : "moveTo"](p[0], p[1]));
       g.stroke();
       if (m.k === "arc") { g.beginPath(); g.arc(m.c[0], m.c[1], 2, 0, 7); g.fill(); }
+      if (m.k === "arrow") {
+        const a = m.points[0], b = m.points[1], d = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        g.beginPath(); g.moveTo(b[0], b[1]);
+        [-0.45, 0.45].forEach((x) => g.lineTo(b[0] - 12 * Math.cos(d + x), b[1] - 12 * Math.sin(d + x)));
+        g.closePath(); g.fill();
+      }
+      if (m.k === "angle") {
+        const [a, v, b] = m.points, p = Math.atan2(a[1] - v[1], a[0] - v[0]), q = Math.atan2(b[1] - v[1], b[0] - v[0]);
+        let turn = q - p;
+        while (turn > Math.PI) turn -= 2 * Math.PI;
+        while (turn < -Math.PI) turn += 2 * Math.PI;
+        g.beginPath(); g.arc(v[0], v[1], 24, p, p + turn, turn < 0); g.stroke();
+        if (!Geometry.exam) {
+          g.font = "600 13px " + css.getPropertyValue("--sans"); g.textAlign = "center";
+          g.fillText(Math.round(Geometry.between(a, v, b)) + "°", v[0] + 40 * Math.cos(p + turn / 2), v[1] + 40 * Math.sin(p + turn / 2) + 4);
+          g.textAlign = "left";
+        }
+      }
+      // the small square at a right angle, for as long as it still is one
+      (m.right || []).forEach((i) => {
+        const c = m.points.slice(0, -1), v = c[i], a = c[(i + c.length - 1) % c.length], b = c[(i + 1) % c.length];
+        if (!v || Math.abs(Geometry.between(a, v, b) - 90) > 0.6) return;
+        const to = (t) => { const l = Math.hypot(t[0] - v[0], t[1] - v[1]) || 1; return [(t[0] - v[0]) / l * 10, (t[1] - v[1]) / l * 10]; };
+        const s = to(a), t = to(b);
+        g.beginPath(); g.moveTo(v[0] + s[0], v[1] + s[1]); g.lineTo(v[0] + s[0] + t[0], v[1] + s[1] + t[1]); g.lineTo(v[0] + t[0], v[1] + t[1]); g.stroke();
+      });
       return;
     }
     g.lineCap = g.lineJoin = "round";
@@ -50,16 +126,22 @@ const Tools = (() => {
     size();
     const g = canvas().getContext("2d");
     g.clearRect(0, 0, canvas().width, canvas().height);
+    ruled($("grid").getContext("2d"), sheet().clientWidth, sheet().clientHeight);
+    $("paper").value = paper().kind;
     list().forEach((m) => paint(g, m, scaleOf(m)));
     const box = $("notes"); box.textContent = "";
     list().filter((m) => m.tool === "type").forEach((m) => box.appendChild(note(m)));
+    list().filter((m) => m.tool === "table").forEach((m) => box.appendChild(grid(m)));
+    fills();
     $("undo").disabled = !history.length;
     $("redo").disabled = !future.length;
     Geometry.render();
-    $("clear").disabled = !list().length;
+    $("clear").disabled = !list().some((m) => m.tool !== "paper");
+    if (app.work) app.work();
     $("convert").disabled = !list().some((m) => m.tool === "pen");
   }
   function save() {
+    if (app.work) app.work();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => app.post({ type: "marks", marks }), 600);
   }
@@ -78,6 +160,66 @@ const Tools = (() => {
     });
     return d;
   }
+  /* a table of the learner's own, for results, tallies and values */
+  function grid(m) {
+    const d = document.createElement("div"); d.className = "mytable";
+    d.style.left = Math.max(4, Math.min(m.x, sheet().clientWidth - 120)) + "px"; d.style.top = m.y + "px";
+    const bar = document.createElement("div"); bar.className = "mt-bar";
+    const button = (label, title, run) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.addEventListener("click", () => { remember(); run(); changed(); }); bar.appendChild(b); };
+    const handle = document.createElement("span"); handle.className = "mt-move"; handle.textContent = "✥ Move"; bar.appendChild(handle);
+    button("+ row", "Add a row", () => { if (m.cells.length < 20) m.cells.push(m.cells[0].map(() => "")); });
+    button("− row", "Remove the last row", () => { if (m.cells.length > 1) m.cells.pop(); });
+    button("+ column", "Add a column", () => { if (m.cells[0].length < 8) m.cells.forEach((r) => r.push("")); });
+    button("− column", "Remove the last column", () => { if (m.cells[0].length > 1) m.cells.forEach((r) => r.pop()); });
+    button("Delete", "Delete this table", () => { list().splice(list().indexOf(m), 1); });
+    const table = document.createElement("table");
+    m.cells.forEach((cells, r) => {
+      const tr = document.createElement("tr");
+      cells.forEach((text, c) => {
+        const td = document.createElement(r ? "td" : "th");
+        td.textContent = text; td.contentEditable = "plaintext-only"; td.setAttribute("aria-label", `Row ${r + 1}, column ${c + 1}`);
+        td.addEventListener("input", () => { m.cells[r][c] = td.innerText.replace(/\n/g, " ").slice(0, 60); save(); });
+        td.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const next = table.rows[r + 1]; if (next) next.cells[c].focus(); } });
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+    d.append(bar, table);
+    d.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      if (e.target !== handle) return;
+      e.preventDefault(); remember();
+      const from = at(e), was = [m.x, m.y];
+      handle.setPointerCapture(e.pointerId);
+      const slide = (v) => { const p = at(v); m.x = Math.max(0, was[0] + p[0] - from[0]); m.y = Math.max(0, was[1] + p[1] - from[1]); d.style.left = m.x + "px"; d.style.top = m.y + "px"; };
+      const drop = () => { handle.removeEventListener("pointermove", slide); handle.removeEventListener("pointerup", drop); changed(); };
+      handle.addEventListener("pointermove", slide); handle.addEventListener("pointerup", drop);
+    });
+    return d;
+  }
+  function addTable() {
+    // below the question and anything already drawn, so it covers nothing
+    const s = $("scroll"), used = list().map((m) => (m.points ? Math.max(...m.points.map((p) => p[1])) + 20 : m.tool === "table" ? bottom(m) - 50 : m.tool === "type" ? m.y + 34 : m.kind === "axes" ? m.oy + 6 * CM + 12 : 0));
+    const y = Math.round(Math.max($("board").offsetHeight + 12, s.scrollTop + 12, ...used));
+    remember(); list().push({ tool: "table", x: 20, y, cells: [["", "", ""], ["", "", ""], ["", "", ""]] }); changed();
+    const d = $("notes").querySelector(".mytable:last-of-type");
+    if (d) { d.scrollIntoView({ block: "nearest" }); d.querySelector("th").focus(); }
+  }
+  // empty cells in the tutor's tables can be filled in
+  function fills() {
+    $("board").querySelectorAll("td[data-fill]").forEach((td) => {
+      const m = list().find((x) => x.tool === "fill" && x.key === td.dataset.fill);
+      if (document.activeElement !== td) td.textContent = m ? m.text : "";
+      td.oninput = () => {
+        let found = list().find((x) => x.tool === "fill" && x.key === td.dataset.fill);
+        if (!found) { found = { tool: "fill", key: td.dataset.fill, text: "" }; list().push(found); }
+        found.text = td.innerText.replace(/\n/g, " ").slice(0, 60); save();
+      };
+    });
+  }
+  // is there anything of the learner's on this page?
+  const worked = () => list().some((m) => m.tool !== "paper" && (m.tool !== "type" || m.text.trim()) && (m.tool !== "fill" || m.text.trim()) && (m.tool !== "table" || m.cells.some((r) => r.some((c) => c.trim()))));
+
   const at = (e) => { const r = sheet().getBoundingClientRect(), z = r.width / sheet().clientWidth || 1; return [Math.round((e.clientX - r.left) / z), Math.round((e.clientY - r.top) / z)]; };
   // near any part of a line, not only near its stored points
   function touches(m, p) {
@@ -217,7 +359,8 @@ const Tools = (() => {
     });
     $("undo").addEventListener("click", () => { if (history.length) { future.push(JSON.stringify(list())); marks[page] = JSON.parse(history.pop()); changed(); } });
     $("redo").addEventListener("click", () => { if (future.length) { history.push(JSON.stringify(list())); marks[page] = JSON.parse(future.pop()); changed(); } });
-    $("clear").addEventListener("click", () => { remember(); marks[page] = []; changed(); });
+    $("clear").addEventListener("click", () => { remember(); marks[page] = list().filter((m) => m.tool === "paper"); changed(); });
+    $("addTable").addEventListener("click", addTable);
     $("convert").addEventListener("click", () => {
       const strokes = list().filter((m) => m.tool === "pen").map((m) => m.points.map((p) => [p[0] * scaleOf(m), p[1]]));
       if (!strokes.length) return;
@@ -253,7 +396,10 @@ const Tools = (() => {
   }
 
   return {
-    init, redraw, evaluate, list,
+    init, redraw, evaluate, list, paper, setPaper, worked,
+    begin: remember, commit: changed,
+    remove(m) { const i = list().indexOf(m); if (i >= 0) list().splice(i, 1); },
+    signature: () => JSON.stringify(list().filter((m) => m.tool !== "paper")),
     add(m) { remember(); list().push(m); changed(); },
     release() { if (tool) { tool = null; pressed(); } },
     read: words,

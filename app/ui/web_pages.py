@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS
-from app.core import chapters, curriculum, pathway, planner, scoring, session_plan, sessions
+from app.core import chapters, curriculum, lesson_tools, pathway, planner, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
 from app.premium.client import client_for
 from app.premium.lesson import lesson_mode
@@ -121,9 +121,14 @@ def curriculum_map(ctx) -> dict:
 
 def practice(ctx) -> dict:
     db = ctx.db
-    recommended = []
+    recommended, subjects, topics = [], [], []
     for code, _, _ in SUBJECTS:
-        for r in pathway.recommend(db, code, limit=2):
+        mine = curriculum.objectives(db, code)
+        subjects.append({"code": code, "name": NAMES[code], "total": len(mine)})
+        topics += [{"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o), "text": o.get("lo_text") or "",
+                    "subject_code": code, "strand": chapters.strand_of(code, o["lo_code"], o.get("topic_name") or "")}
+                   for o in mine]
+        for r in pathway.recommend(db, code, limit=5):
             o = curriculum.objective(db, lo_id=r["lo_id"])
             if o:
                 recommended.append({"lo_id": r["lo_id"], "code": o["lo_code"], "title": short_title(o),
@@ -133,7 +138,7 @@ def practice(ctx) -> dict:
                  "text": e["description"], "times": e["recurrence_count"]} for e in _open_errors(db)[:8]]
     for m in mistakes:
         m["subject_name"] = NAMES.get(m["subject_code"], m["subject_code"])
-    return {"recommended": recommended, "mistakes": mistakes}
+    return {"recommended": recommended, "mistakes": mistakes, "subjects": subjects, "topics": topics}
 
 
 def _status_label(r: dict) -> str:
@@ -213,6 +218,7 @@ def settings_page(ctx) -> dict:
             "data_folder": str(ctx.paths.root), "demo": bool(ctx.db.demo), "consent": consent,
             "planner": bool(pl.get("enabled", True)), "per_day": int(pl.get("sessions_per_day", 2)),
             "lessons": lesson_mode(), "support": support.shown(), "more": not edition.is_student(),
+            "tools": lesson_tools.screen(s),
             "subjects": [{"code": c, "name": NAMES[c]} for c, _, _ in SUBJECTS],
             "types": [{"key": k, "name": v.split(" - ")[0]} for k, v in SESSION_TYPES.items()]}
 
