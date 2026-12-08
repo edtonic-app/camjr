@@ -6,15 +6,17 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QTableWidgetItem, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLineEdit,
                                QListWidget, QRadioButton, QSpinBox, QVBoxLayout)
 
 from app import support
 from app.config import APP_NAME, APP_VERSION, PROVIDERS, SUBJECTS, set_data_dir
-from app.core import backup, curriculum, export, planner, repository
+from app.core import backup, curriculum, export, planner, repository, session_plan
+from app.core.prompts import SESSION_TYPES
 from app.db.connection import integrity_check, now_iso
 from app.premium import about
 from app.premium.client import PremiumError, client_for
+from app.premium.lesson import lesson_mode
 from app.ui.widgets import (AppContext, Page, Table, ask, banner, button, card, hrow, info, label, note, run_responsive,
                             show_error, warn)
 
@@ -275,7 +277,82 @@ class SettingsPage(Page):
     def _learner_cards(self, s):
         if not self.simple:
             self._wellbeing_card(s)
+        if lesson_mode():
+            self._session_plan_card()
         self._planner_card(s)
+
+    # ---------------------------------------------------------------- session plan (0.28.0)
+    def _session_plan_card(self):
+        """The classic layout's version of the card; the new screens draw their own (app/web/app.js)."""
+        f, lay = card("Session plan")
+        lay.addWidget(label("The activities of a lesson, for each subject and lesson type.", "Muted"))
+        self.sp_subject, self.sp_type = QComboBox(), QComboBox()
+        for code, name, _ in SUBJECTS:
+            self.sp_subject.addItem(name, code)
+        for k, v in SESSION_TYPES.items():
+            self.sp_type.addItem(v.split(" - ")[0], k)
+        self.sp_type.setCurrentIndex(self.sp_type.findData(session_plan.DEFAULT_TYPE))
+        self.sp_subject.currentIndexChanged.connect(self._load_session_plan)
+        self.sp_type.currentIndexChanged.connect(self._load_session_plan)
+        lay.addLayout(hrow(self.sp_subject, self.sp_type, None))
+        self.sp_table = Table(["Do", "Activity", "Minutes", "Purpose"], stretch=3)
+        self.sp_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.sp_table.setMinimumHeight(260)
+        lay.addWidget(self.sp_table)
+        self.sp_total = label("", "Muted")
+        lay.addLayout(hrow(button("Move up", None, lambda: self._move_activity(-1)),
+                           button("Move down", None, lambda: self._move_activity(1)), self.sp_total, None,
+                           button("Save session plan", "Primary", self._save_session_plan)))
+        self.body.addWidget(f)
+        self._load_session_plan()
+
+    def _load_session_plan(self, *_):
+        self.sp_rows = session_plan.get_plan(self.ctx.settings, self.sp_subject.currentData(), self.sp_type.currentData())
+        self._draw_session_plan()
+
+    def _draw_session_plan(self):
+        t = self.sp_table
+        t.setRowCount(len(self.sp_rows))
+        for r, a in enumerate(self.sp_rows):
+            cb = QCheckBox()
+            cb.setChecked(not a.get("skip"))
+            cb.toggled.connect(lambda on, i=r: self._set_activity(i, "skip", not on))
+            t.setCellWidget(r, 0, cb)
+            t.setItem(r, 1, QTableWidgetItem(a["title"]))
+            sp = QSpinBox()
+            sp.setRange(1, 90)
+            sp.setValue(int(a["minutes"]))
+            sp.valueChanged.connect(lambda val, i=r: self._set_activity(i, "minutes", val))
+            t.setCellWidget(r, 2, sp)
+            t.setItem(r, 3, QTableWidgetItem(a["purpose"]))
+        t.resizeRowsToContents()
+        self._total_session_plan()
+
+    def _set_activity(self, i, key, value):
+        self.sp_rows[i][key] = value
+        self._total_session_plan()
+
+    def _total_session_plan(self):
+        total = sum(a["minutes"] for a in self.sp_rows if not a.get("skip"))
+        self.sp_total.setText(f"{total} minutes")
+
+    def _move_activity(self, d):
+        r = self.sp_table.currentRow()
+        j = r + d
+        if r < 0 or j < 0 or j >= len(self.sp_rows):
+            return
+        self.sp_rows[r], self.sp_rows[j] = self.sp_rows[j], self.sp_rows[r]
+        self._draw_session_plan()
+        self.sp_table.selectRow(j)
+
+    def _save_session_plan(self):
+        try:
+            session_plan.save_plan(self.ctx.settings, self.sp_subject.currentData(), self.sp_type.currentData(),
+                                   self.sp_rows)
+        except ValueError as exc:
+            warn(self, "Session plan", str(exc))
+            return
+        info(self, "Saved", "New lessons will use this plan.")
 
     def _wellbeing_card(self, s):
         f, lay = card("Wellbeing")

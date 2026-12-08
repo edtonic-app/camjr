@@ -7,31 +7,12 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-DARK = {"card": "#11182A", "border": "#1F2840", "text": "#E9EDF5", "muted": "#95A0B8", "badge": "#FFD95A",
-        "ink": "#1A1500", "track": "#1F2840", "bar": "#FFD95A"}
-LIGHT = {"card": "#FFFFFF", "border": "#E3E6EC", "text": "#141A2B", "muted": "#5D6678", "badge": "#FFD24A",
-         "ink": "#8A6100", "track": "#EEF1F8", "bar": "#3B5BDB"}
-
-_serif: str | None = None
-
-
-def _serif_family() -> str:
-    """The app's display serif if Qt can load it here, else a close system serif."""
-    global _serif
-    if _serif is None:
-        _serif = "Georgia"
-        try:
-            from app.config import resource_path
-            fid = QFontDatabase.addApplicationFont(str(resource_path("web/fonts/instrument-serif-latin-400-normal.woff2")))
-            fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-            if fams:
-                _serif = fams[0]
-        except Exception:  # noqa: BLE001 - a font is never worth failing over
-            pass
-    return _serif
+DARK = {"card": "#0c1322", "border": "#293a57", "text": "#eef3fb", "muted": "#8496b4", "badge": "#63a4ff",
+        "ink": "#071224", "track": "#1e2c44", "bar": "#63a4ff"}
+LIGHT = DARK                    # 0.28.0: the start-up signature is dark in both themes (design package)
 
 
 class Splash(QWidget):
@@ -43,10 +24,10 @@ class Splash(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.c = DARK if dark else LIGHT
         self.version = version
-        self.status = "Starting..."
+        self.status = "Starting CamJr..."
         from app.config import APP_NAME
         self.title = APP_NAME
-        self.subtitle = "Library and publishing" if APP_NAME.endswith("Studio") else "Checkpoint preparation"
+        self.subtitle = "LIBRARY AND PUBLISHING" if APP_NAME.endswith("Studio") else "CAMBRIDGE CHECKPOINT  \u25c7  YEAR 9"
         self.setFixedSize(self.W, self.H)
         self._t0 = time.monotonic()
         self._timer = QTimer(self)
@@ -87,32 +68,29 @@ class Splash(QWidget):
         p.setPen(QPen(QColor(c["border"]), 1))
         p.drawPath(path)
 
-        # the 9 badge
-        badge = QRectF(card.left() + 36, card.top() + 44, 56, 56)
-        bp = QPainterPath()
-        bp.addRoundedRect(badge, 14, 14)
-        p.fillPath(bp, QColor(c["badge"]))
+        # 0.28.0: the wordmark and descriptor from the design package (the Studio keeps its own subtitle)
+        left, width = card.left() + 36, card.width() - 72
         f = QFont()
-        f.setPixelSize(30)
+        f.setPixelSize(38)
         f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor(c["ink"]))
-        p.drawText(badge, Qt.AlignCenter, "C")
-
-        # title and subtitle
-        f = QFont(_serif_family())
-        f.setPixelSize(34)
-        p.setFont(f)
         p.setPen(QColor(c["text"]))
-        x = badge.right() + 20
-        p.drawText(QRectF(x, badge.top() - 4, card.right() - x - 24, 40), Qt.AlignLeft | Qt.AlignVCenter,
-                   self.title)
+        p.drawText(QRectF(left, card.top() + 26, width, 48), Qt.AlignLeft | Qt.AlignVCenter, self.title)
         f = QFont()
-        f.setPixelSize(14)
+        f.setPixelSize(11)
+        f.setBold(True)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 2)
+        p.setFont(f)
+        p.setPen(QColor(c["badge"]))
+        p.drawText(QRectF(left, card.top() + 78, width, 18), Qt.AlignLeft | Qt.AlignVCenter, self.subtitle)
+        f = QFont()
+        f.setPixelSize(13)
         p.setFont(f)
         p.setPen(QColor(c["muted"]))
-        p.drawText(QRectF(x, badge.top() + 34, card.right() - x - 24, 22), Qt.AlignLeft | Qt.AlignVCenter,
-                   self.subtitle)
+        if not self.title.endswith("Studio"):
+            p.drawText(QRectF(left, card.top() + 104, width, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                       "Mathematics \u00b7 English \u00b7 Science")
+        p.drawText(QRectF(left, card.bottom() - 36, width, 18), Qt.AlignLeft | Qt.AlignVCenter, "by Edtonic")
 
         # status line and an indeterminate bar
         p.setPen(QColor(c["muted"]))

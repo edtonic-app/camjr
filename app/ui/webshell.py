@@ -34,9 +34,9 @@ def usable() -> bool:
     return QCoreApplication.testAttribute(Qt.AA_ShareOpenGLContexts)
 
 
-SIDEBAR_WIDTH = 224                     # must match #side in app/web/styles.css
+SIDEBAR_WIDTH = 252                     # must match #side in app/web/styles.css
 STUDIO_HEADER = 88                      # v0.16.3: --head + --pipe in app/web/studio.css
-BG = {"dark": "#0B1020", "light": "#F5F6FA", "hc": "#000000"}
+BG = {"dark": "#090E1A", "light": "#F3F6FB", "hc": "#090E1A"}
 
 
 SESSION_GAP = 30 * 60      # seconds: charges closer together than this are one session
@@ -129,7 +129,111 @@ class Bridge(QObject):
         from app.ui import web_api
         return web_api.objective(self.ctx, int(lo_id))
 
-    # ------------------------------------------------- credits (sidebar and dashboard)
+    # ------------------------------------------------- 0.28.0 screens
+    def api_overview(self):
+        from app.ui import web_pages
+        return web_pages.overview(self.ctx)
+
+    def api_curriculum_map(self):
+        from app.ui import web_pages
+        return web_pages.curriculum_map(self.ctx)
+
+    def api_practice(self):
+        from app.ui import web_pages
+        return web_pages.practice(self.ctx)
+
+    def api_history(self):
+        from app.ui import web_pages
+        return web_pages.history(self.ctx)
+
+    def api_family(self):
+        from app.ui import web_pages
+        return web_pages.family(self.ctx)
+
+    def api_session_open(self, session_id):
+        from app.ui.pages_progress import SessionDialog
+        SessionDialog(self.window, self.ctx, int(session_id)).exec()
+        return True
+
+    def api_session_delete(self, session_id):
+        from app.core import sessions
+        from app.ui.widgets import ask
+        if not ask(self.window, "Delete session", "Delete this session? Progress is worked out again without it.",
+                   "Delete", "Keep"):
+            return False
+        sessions.delete_session(self.ctx.db, int(session_id))
+        self.ctx.notify("evidence")
+        return True
+
+    def api_objective_open(self, lo_id):
+        from app.ui.pages_learn import ObjectiveDialog
+        ObjectiveDialog(self.window, self.ctx, int(lo_id)).exec()
+        return True
+
+    # ------------------------------------------------- Settings: the page draws, the Settings page's actions do the work
+    @property
+    def _settings(self):
+        return self.window.pages["settings"]
+
+    def api_settings(self):
+        from app.ui import web_pages
+        return web_pages.settings_page(self.ctx)
+
+    def api_plan(self, subject=None, session_type=None):
+        from app.ui import web_pages
+        return web_pages.plan(self.ctx, subject, session_type)
+
+    def api_plan_save(self, subject, session_type, rows):
+        from app.core import session_plan
+        try:
+            session_plan.save_plan(self.ctx.settings, subject, session_type, rows)
+        except ValueError as exc:
+            raise Notice(str(exc)) from None
+        return self.api_plan(subject, session_type)
+
+    def api_save_profile(self, name, font_size, high_contrast, classic, date_format):
+        from app.ui import web_pages
+        p = self._settings
+        p.name.setText(str(name))
+        p.font.setValue(int(font_size))
+        p.hc.setChecked(bool(high_contrast))
+        p.classic.setChecked(bool(classic))
+        if date_format in [v for _, v in web_pages.DATE_FORMATS]:
+            p.datefmt.setCurrentIndex(max(0, p.datefmt.findData(date_format)))
+        p._apply_display()
+        self.send("shell", self.api_shell())
+        return True
+
+    def api_save_planner(self, enabled, per_day):
+        p = self._settings
+        new = {"enabled": bool(enabled), "sessions_per_day": max(1, min(4, int(per_day)))}
+        p._audit("planner", self.ctx.settings.get("planner"), new)
+        self.ctx.settings.set("planner", new)
+        p.pl_on.setChecked(new["enabled"])
+        p.pl_n.setValue(new["sessions_per_day"])
+        return True
+
+    def api_settings_action(self, name):
+        p = self._settings
+        if name == "updates":
+            self.window.updates.check(manual=True, on_status=lambda text: self.send("update_status", text))
+        elif name == "data_folder":
+            p._open(self.ctx.paths.root)
+        elif name == "log_folder":
+            p._open(self.ctx.paths.logs)
+        elif name == "account" and p.learner_premium_card is not None:
+            p.learner_premium_card.open_account()
+        else:
+            action = {"change_folder": p._change_dir, "integrity": p._check, "switch_data": p._toggle_demo,
+                      "reset_demo": p._reset_demo, "export_logs": p._export_logs, "delete_all": p._delete_all,
+                      "privacy": p._show_privacy, "tutor_note": p._show_tutor_note,
+                      "version_tap": p._version_tapped}.get(name)
+            if action is None:
+                return False
+            action()
+        return True
+
+    # ------------------------------------------------- credits (sidebar and Credit usage)
     def api_wallet(self):
         """Answers at once with what is known; the server is asked in the background and a "wallet" event follows."""
         from app.core import content
@@ -200,6 +304,19 @@ class Bridge(QObject):
             raise Notice("Topping up isn't available for this account right now.")
         TopupDialog(self.window, client, account).exec()
         self.api_wallet()
+        return True
+
+    def api_suggested(self):
+        """The top bar's "Open learning session": carry on with the latest unfinished one, else today's suggestion."""
+        from app.ui import web_api
+        d = web_api.today(self.ctx)
+        if d["unfinished"]:
+            self.api_resume(d["unfinished"][0]["session_id"])
+        else:
+            first = next((p for p in d["plan"] if not p["done"]), None)
+            if first is None:
+                raise Notice("Nothing is suggested right now. Choose an objective on the Curriculum map.")
+            self.api_start(first["subject_code"], first["lo_id"], first["session_type"])
         return True
 
     def api_set_level(self, level):

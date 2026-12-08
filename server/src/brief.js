@@ -34,7 +34,8 @@ export function cleanRequest(body, charter) {
   const types = Object.keys(charter.session_types || {});
   const sessionType = types.includes(body.session_type) ? body.session_type : 'tutoring';
   const plan = Array.isArray(body.plan)
-    ? body.plan.slice(0, 20).map((a) => ({ id: str(a && a.id, 12), skip: !!(a && a.skip) })).filter((a) => a.id) : [];
+    ? body.plan.slice(0, 20).map((a) => ({ id: str(a && a.id, 12), skip: !!(a && a.skip), minutes: minutesOf(a && a.minutes) }))
+      .filter((a) => a.id) : [];
   const spec = {};
   const base = charter.english_spec_default || {};
   const given = body.english_spec && typeof body.english_spec === 'object' ? body.english_spec : {};
@@ -65,11 +66,20 @@ export function cleanRequest(body, charter) {
 }
 
 // ------------------------------------------------------------------ sections
+function minutesOf(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 90) : null;
+}
+
 function planFor(charter, subject, sessionType, chosen) {
   const plans = (charter.plans || {})[subject] || {};
   const base = plans[sessionType] || ((charter.plans || {}).common || {})[sessionType] || plans.tutoring || [];
-  const skip = new Set(chosen.filter((a) => a.skip).map((a) => a.id));
-  return base.map((a) => ({ ...a, skip: skip.has(a.id) }));
+  // 0.28.0: the learner's session plan (Settings) also sets the minutes and the order. Wording stays the charter's.
+  const choice = new Map(chosen.map((a, i) => [a.id, { ...a, at: i }]));
+  return base.map((a, i) => {
+    const c = choice.get(a.id);
+    return { row: { ...a, minutes: (c && c.minutes) || a.minutes, skip: !!(c && c.skip) }, at: c ? c.at : i };
+  }).sort((x, y) => x.at - y.at).map((x) => x.row);
 }
 
 function rulesFor(charter, subject, approachChange) {

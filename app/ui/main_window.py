@@ -312,8 +312,11 @@ class MainWindow(QMainWindow):
         self.show_page("home")
 
     # ----------------------------------------------------------- new screens (v0.8.0)
-    WEB_GROUP = {"home": "today", "learn": "learn", "progress": "progress", "review": "review", "library": "library",
+    WEB_GROUP = {"home": "today", "learn": "curriculum", "progress": "family", "review": "review", "library": "library",
                  "settings": "settings"}
+    # 0.28.0: pages that now have a screen of their own in the new design
+    WEB_SCREEN = {"home": "today", "objectives": "curriculum", "history": "history", "parent": "family",
+                  "progress": "family", "settings": "settings"}
 
     def _setup_web(self):
         from app.ui.webshell import SIDEBAR_WIDTH, STUDIO_HEADER, WebShell
@@ -366,21 +369,46 @@ class MainWindow(QMainWindow):
             lesson.view.retheme()
 
     def show_web(self, screen: str = "today", notify_web: bool = True, **args):
+        if self.web is not None:
+            self.lesson_fills_window(False)
         if not self.web:
             self.show_page("home" if screen == "today" else "session")
             return
         self._right.hide()
-        self.current = {"today": "home", "credits": "credits"}.get(screen, "objectives")
+        self.current = {"today": "home", "curriculum": "objectives", "history": "history", "family": "parent",
+                        "settings": "settings"}.get(screen, screen)
         if notify_web:
             self.web.bridge.send("go", {"screen": screen, "args": args})
 
     def open_legacy(self, page: str, card: str | None = None):
-        if page in ("progress", "review", "library"):
+        if page == "settings" and self.web is not None and not self.studio_web:
+            self._show_classic("settings")          # the support tools and extras live on the classic page
+        elif page in ("progress", "review", "library"):
             self.show_group(page)
         else:
             self.show_page(page)
         if page == "settings" and card == "content":
             self._open_settings_card()
+
+    def _show_classic(self, key: str):
+        self._right.show()
+        self._right.raise_()
+        self.current = key
+        gkey = PAGE_GROUP[key]
+        self.navs[gkey].setChecked(True)
+        self.groups[gkey].select(key)
+        self.stack.setCurrentWidget(self.groups[gkey])
+        self.pages[key].refresh()
+        self.web.bridge.send("active", {"group": self.WEB_GROUP[gkey]})
+
+    def lesson_fills_window(self, on: bool):
+        """0.28.0: a lesson uses the whole window; the sidebar comes back when it is left."""
+        if self.web is None or self.studio_web:
+            return
+        from app.ui.webshell import SIDEBAR_WIDTH
+        holder = self.centralWidget()
+        holder.sidebar = 0 if on else SIDEBAR_WIDTH
+        holder.relayout()
 
     def start_session(self, subject: str, lo_id: int, session_type: str | None):
         from app.core import sessions
@@ -421,15 +449,18 @@ class MainWindow(QMainWindow):
             self.web.bridge.send("legacy", {"page": key})
         elif self.web is not None:
             page = self.pages["session"]
-            if key == "home":
-                self.show_web("today")
+            if key in self.WEB_SCREEN:
+                self.lesson_fills_window(False)
+                self.show_web(self.WEB_SCREEN[key])
                 return
-            if key == "objectives" or (key == "session" and args is None and not page.has_open_session()):
-                self.show_web("learn")
+            if key == "session" and args is None and not page.has_open_session():
+                self.lesson_fills_window(False)
+                self.show_web("curriculum")
                 return
             self._right.show()
             self._right.raise_()
             self.web.bridge.send("active", {"group": self.WEB_GROUP.get(PAGE_GROUP[key], "today")})
+            self.lesson_fills_window(key == "session" and page.in_lesson())
         self.current = key
         gkey = PAGE_GROUP[key]
         self.group_last[gkey] = key
@@ -670,7 +701,10 @@ class MainWindow(QMainWindow):
         self.show_page(self.current)
 
     def _open_settings_card(self, role: str | None = None):
-        self.show_page("settings")
+        if self.web is not None and not self.studio_web:
+            self._show_classic("settings")       # 0.28.0: shared content is on the classic Settings page
+        else:
+            self.show_page("settings")
         page = self.pages["settings"]
         card_ = page.content_card
         if role:
