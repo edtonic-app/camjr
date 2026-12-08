@@ -72,6 +72,10 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     return body
 
 
+def noted(text: str) -> str:
+    return f"{text}\n(I sent my notebook work.)"
+
+
 class LessonChat:
     """One lesson's conversation. The chat is saved after every reply, so closing the app loses nothing."""
 
@@ -108,11 +112,14 @@ class LessonChat:
     # The screen runs the network call on a background thread, and the database must stay on the main thread: so a
     # message is three steps - prepare (database), deliver (network only), accept (database). `send` does all three,
     # with `net` (default: deliver itself) as the way to run the network step, e.g. on a background thread.
-    def prepare(self, text: str, report: bool = False) -> dict:
+    def prepare(self, text: str, report: bool = False, picture: str = "") -> dict:
         text = (text or "").strip()
         if not text:
             raise LessonError("Type something first.")
-        body = lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": text}])
+        content = text
+        if picture:                        # only the newest message carries the picture; the saved chat stays text
+            content = [{"type": "text", "text": noted(text)}, {"type": "image_url", "image_url": {"url": picture}}]
+        body = lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": content}])
         if report:
             body["report"] = True          # 0.25.0: the server allows a longer reply for the session report
         return body
@@ -134,9 +141,10 @@ class LessonChat:
         self.save()
         return r
 
-    def send(self, text: str, net=None, report: bool = False) -> Reply:
-        body = self.prepare(text, report)
-        return self.accept(text, (net or self.deliver)(body))
+    def send(self, text: str, net=None, report: bool = False, picture: str = "") -> Reply:
+        body = self.prepare(text, report, picture)
+        r = (net or self.deliver)(body)
+        return self.accept(noted(text.strip()) if picture else text, r)
 
     def begin(self, net=None) -> Reply:
         return self.send(START_TEXT, net)

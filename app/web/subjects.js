@@ -34,17 +34,6 @@ const Subjects = (() => {
     ["Sibilance", "Repeated 's' sounds.", "The sea sighed softly.", "It can soothe, or hiss with menace.", "The sibilance sounds…"],
     ["Anaphora", "Beginning several sentences or lines the same way.", "No bell. No voices. No footsteps.", "The pattern builds force, here emptiness.", "Starting each with '…' builds…"],
   ];
-  const WORDS = [
-    ["Variable", "Something that can change. You change the independent one, measure the dependent one and keep control ones the same."],
-    ["Fair test", "Only one variable is changed, so it is clear what caused the result."], ["Hypothesis", "An idea you can test, with a reason."],
-    ["Anomaly", "A result that does not fit the pattern."], ["Cell", "The smallest unit of a living thing."], ["Diffusion", "Particles spreading from a higher to a lower concentration."],
-    ["Respiration", "Releasing energy from glucose in cells. It is not the same as breathing."], ["Photosynthesis", "Plants make glucose from carbon dioxide and water using light, and give out oxygen."],
-    ["Element", "A substance made of one kind of atom."], ["Compound", "Two or more elements chemically joined."], ["Mixture", "Substances together but not chemically joined."],
-    ["Force", "A push or pull, measured in newtons (N)."], ["Density", "Mass in each unit of volume."], ["Pressure", "Force on each unit of area."],
-    ["Current", "The flow of charge, measured in amperes (A)."], ["Voltage", "The energy given to each unit of charge, measured in volts (V)."],
-  ];
-  const UNITS = [["speed = distance ÷ time", "m/s"], ["density = mass ÷ volume", "g/cm³ or kg/m³"], ["pressure = force ÷ area", "N/m² (Pa)"], ["moment = force × distance from pivot", "N m"],
-    ["length", "metre (m)"], ["mass", "kilogram (kg)"], ["time", "second (s)"], ["force, weight", "newton (N)"], ["energy", "joule (J)"], ["current", "ampere (A)"], ["voltage", "volt (V)"], ["resistance", "ohm (Ω)"], ["temperature", "degree Celsius (°C)"], ["volume", "cm³, m³, litre (l)"]];
   const SYMBOLS = ("H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba " +
     "La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og").split(" ");
   const NAMES = ("Hydrogen Helium Lithium Beryllium Boron Carbon Nitrogen Oxygen Fluorine Neon Sodium Magnesium Aluminium Silicon Phosphorus Sulfur Chlorine Argon Potassium Calcium Scandium Titanium Vanadium Chromium Manganese Iron Cobalt Nickel Copper Zinc Gallium Germanium Arsenic Selenium Bromine Krypton Rubidium Strontium Yttrium Zirconium Niobium Molybdenum Technetium Ruthenium Rhodium Palladium Silver Cadmium Indium Tin Antimony Tellurium Iodine Xenon Caesium Barium " +
@@ -76,17 +65,62 @@ const Subjects = (() => {
       d.appendChild(use); return d;
     });
   }
+  /* a word list that looks in the word first, then in the meaning */
+  function words(area) {
+    const input = el("input", "d-search"); input.type = "search"; input.placeholder = "Search any science word"; input.setAttribute("aria-label", "Search science words");
+    const list = el("div", "d-list");
+    const entry = ([w, m, t]) => { const d = el("div", "word"); d.append(el("strong", "", w), el("p", "", m), el("small", "", t)); return d; };
+    function draw() {
+      list.textContent = "";
+      const q = input.value.trim().toLowerCase();
+      if (!q) {                                  // nothing typed: this lesson's kind of words by topic, folded away
+        [...new Set(Science.WORDS.map((w) => w[2]))].forEach((name) => {
+          const d = el("details", "term"); d.appendChild(el("summary", "", name));
+          Science.WORDS.filter((w) => w[2] === name).sort((x, y) => x[0].localeCompare(y[0])).forEach((w) => d.appendChild(entry(w)));
+          list.appendChild(d);
+        });
+        return;
+      }
+      const rank = (w) => { const n = w[0].toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : w[1].toLowerCase().includes(q) ? 3 : 9; };
+      Science.WORDS.map((w) => [rank(w), w]).filter(([r]) => r < 9).sort((x, y) => x[0] - y[0] || x[1][0].localeCompare(y[1][0])).slice(0, 40).forEach(([, w]) => list.appendChild(entry(w)));
+      const ask = el("button", "d-btn", `Ask the tutor what “${input.value.trim()}” means`);
+      ask.addEventListener("click", () => hooks.insert(`What does "${input.value.trim()}" mean?`));
+      if (!list.children.length) list.appendChild(el("p", "d-note", "Not in this list yet."));
+      list.appendChild(ask);
+    }
+    input.addEventListener("input", draw);
+    area.append(input, list); draw();
+  }
+  function formulae(area) {
+    let last = "";
+    Science.FORMULAE.forEach(([group, say, symbols, example]) => {
+      if (group !== last) { area.appendChild(el("h4", "", group)); last = group; }
+      const d = el("div", "word"); d.append(el("strong", "", say));
+      if (symbols) d.appendChild(el("p", "formula", symbols));
+      d.appendChild(el("small", "", example)); area.appendChild(d);
+    });
+    area.appendChild(el("h4", "", "Quantities and units"));
+    Science.UNITS.forEach(([name, symbol, unit]) => { const d = el("div", "unit"); d.append(el("span", "", `${name} (${symbol})`), el("b", "", unit)); area.appendChild(d); });
+  }
   function science(body) {
     const tabs = el("div", "d-tabs"), area = el("div", "d-area");
     const views = {
-      "Key words": () => search(area, WORDS, ([w, m]) => { const d = el("div", "word"); d.append(el("strong", "", w), el("p", "", m)); return d; }),
-      "Units and formulae": () => UNITS.forEach(([a, b]) => { const d = el("div", "unit"); d.append(el("span", "", a), el("b", "", b)); area.appendChild(d); }),
+      "Key words": () => words(area),
+      "Units and formulae": () => formulae(area),
       "Periodic table": () => {
-        const grid = el("div", "ptable"), info = el("p", "d-note", "Tap an element.");
+        const grid = el("div", "ptable"), info = el("div", "element"); info.setAttribute("aria-live", "polite");
+        info.appendChild(el("p", "d-note", "Tap an element to see what it is like and what it is used for."));
         SYMBOLS.forEach((s, i) => {
           const z = i + 1, [r, c] = place(z), b = el("button", "", s);
           b.style.gridRow = r; b.style.gridColumn = c; b.title = NAMES[i];
-          b.addEventListener("click", () => { info.textContent = `${NAMES[i]} (${s}) · atomic number ${z}${z >= 57 && z <= 71 || z >= 89 && z <= 103 ? "" : ` · group ${c}, period ${r}`}`; });
+          b.addEventListener("click", () => {
+            const inner = z >= 57 && z <= 71 || z >= 89 && z <= 103;
+            info.textContent = "";
+            info.appendChild(el("h3", "", `${NAMES[i]} (${s})`));
+            info.appendChild(el("p", "d-note", `Atomic number ${z}${inner ? "" : ` · group ${c}, period ${r}`}`));
+            Science.about(z, inner ? 0 : c).forEach(([h, t]) => info.append(el("h4", "", h), el("p", "", t)));
+            info.scrollIntoView({ block: "nearest" });
+          });
           grid.appendChild(b);
         });
         area.append(grid, info);
@@ -213,15 +247,30 @@ const Subjects = (() => {
     row.appendChild(el("span", "s-note", chosen ? `${chosen[2]} ${v ? (v.shown ? "You have shown this on your own before." : "You have tried this.") : "Nothing recorded yet."}` : "Tap a step to see what it asks of you."));
   }
 
+  /* which tools are on show: the app sends the list chosen in Settings */
+  function tools(d) {
+    const draws = subject === "MATH" || subject === "SCI";
+    const have = new Set(d.tools || ["pen", "high", "type", "erase", "table", "keys", "explore"].concat(
+      draws ? ["move", "ruler", "compass", "protractor", "line", "arrow", "point", "angle", "tri", "rtri", "rect", "polygon", "circle", "paper", "exam", "graph"] : [],
+      subject === "ENG" ? ["terms"] : [], subject === "SCI" ? ["science"] : [], d.maths ? ["calc"] : []));
+    document.querySelectorAll("[data-tool]").forEach((b) => { b.hidden = !have.has(b.dataset.tool); });
+    let rail = false;
+    document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = !have.has(b.dataset.geo); rail = rail || have.has(b.dataset.geo); });
+    $("paper").hidden = !have.has("paper"); $("exam").hidden = !have.has("exam");
+    $("geoTools").hidden = !(rail || have.has("paper"));
+    if (!rail) Geometry.release();
+    $("addTable").hidden = !have.has("table");
+    document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()); });
+    $("symbolsBtn").hidden = !have.has("keys");
+    if (!have.has("keys")) $("symbols").hidden = true;
+    $("calcBtn").hidden = !have.has("calc");
+    if (!have.has("calc")) $("calc").hidden = true;
+  }
   function set(d) {
     const nextSubject = d.subject || "", nextTopic = d.title || "";
     if (nextSubject !== subject || nextTopic !== topic) { if (open) show(open); step = null; }
     subject = nextSubject; topic = nextTopic; levels = d.levels || null;
-    const draws = subject === "MATH" || subject === "SCI";
-    $("geoTools").hidden = !draws;
-    if (!draws) Geometry.release();
-    const want = { terms: subject === "ENG", science: subject === "SCI", graph: draws, explore: !!explorer() };
-    document.querySelectorAll("[data-drawer]").forEach((b) => { b.hidden = !want[b.dataset.drawer]; });
+    tools(d);
     ladder();
   }
   function init(h) {

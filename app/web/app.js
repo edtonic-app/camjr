@@ -182,7 +182,7 @@ async function load(screen) {
     if (d && !stale()) { S.map.data = d; renderMap(); }
   } else if (screen === "practice") {
     const d = await api("practice");
-    if (d && !stale()) { put(renderPractice(d)); Explore.tray(d); }
+    if (d && !stale()) { S.practice = d; drawPractice(); }
   } else if (screen === "history") {
     const d = await api("history");
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
@@ -288,17 +288,43 @@ async function preview(loId, type = null) {
 }
 
 // ------------------------------------------------------------------ practice studio
-function renderPractice(d) {
+// all subjects: two suggestions each; one subject: its five
+function practiceShown(d) {
+  const want = S.practiceSubject || "", count = {};
+  const recommended = d.recommended.filter((r) => (!want || r.subject_code === want) && (count[r.subject_code] = (count[r.subject_code] || 0) + 1) <= (want ? 5 : 2));
+  return { recommended, mistakes: d.mistakes.filter((m) => !want || m.subject_code === want) };
+}
+function topicList(d) {
+  const want = S.practiceSubject || "", q = (S.practiceQuery || "").trim().toLowerCase();
+  const found = d.topics.filter((t) => (!want || t.subject_code === want) && (!q || `${t.code} ${t.title} ${t.text} ${t.strand}`.toLowerCase().includes(q)));
+  if (!found.length) return `<span class="subtle">${d.topics.length ? "No topic matches." : "No objectives are loaded yet."}</span>`;
+  const strands = [...new Set(found.map((t) => `${t.subject_code}|${t.strand}`))];
+  return strands.map((key) => {
+    const mine = found.filter((t) => `${t.subject_code}|${t.strand}` === key), [code, name] = key.split("|");
+    return `<details class="topic-group" ${q ? "open" : ""}><summary>${subjectIcon(code)}<span class="grow">${esc(name)}</span><span class="subtle">${mine.length}</span></summary><div class="task-list">` +
+      mine.map((t) => `<div class="task-item"><div class="grow"><strong title="${esc(t.text)}">${esc(t.title)}</strong><p>${esc(t.code)}</p></div><button class="btn secondary sm" data-preview="${t.lo_id}">Practise</button></div>`).join("") + `</div></details>`;
+  }).join("");
+}
+function drawPractice() {
+  put(renderPractice(S.practice));
+  Explore.tray(practiceShown(S.practice));
+}
+function renderPractice(all) {
   const level = tierName((S.shell || {}).tutor_level || "standard");
-  const list = d.recommended.map((r) => `<div class="task-item">${subjectIcon(r.subject_code)}<div class="grow"><strong>${esc(r.title)}</strong><p>${esc(r.code)} · ${esc(r.reason)}</p></div>` +
+  const d = practiceShown(all), want = S.practiceSubject || "";
+  const tabs = `<div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${want === c ? "active" : ""}" role="tab" aria-selected="${want === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
+  const empty = (all.subjects || []).filter((s) => !s.total && (!want || s.code === want));
+  const missing = empty.length ? `<div class="card notice">No ${empty.map((s) => esc(s.name)).join(" or ")} objectives are loaded on this computer, so nothing can be suggested for ${empty.length > 1 ? "them" : "it"} yet.</div>` : "";
+  const list = d.recommended.map((r) => `<div class="task-item">${subjectIcon(r.subject_code)}<div class="grow"><strong>${esc(r.title)}</strong><p>${esc(r.subject_name)} · ${esc(r.code)} · ${esc(r.reason)}</p></div>` +
     `<button class="btn secondary sm" data-preview="${r.lo_id}">${esc(r.action)}</button></div>`).join("") || `<span class="subtle">Nothing to recommend yet.</span>`;
   const mistakes = d.mistakes.map((m) => `<div class="task-item">${subjectIcon(m.subject_code)}<div class="grow"><strong>${esc(m.text)}</strong><p>${esc(m.subject_name)} · ${esc(m.code)}${m.times > 1 ? ` · seen ${m.times} times` : ""}</p></div>` +
     `<button class="btn secondary sm" data-preview="${m.lo_id}">Revisit</button></div>`).join("") || `<span class="subtle">No misconceptions recorded.</span>`;
   return header("Think · try · reflect", "Practice studio", "Focused activities built around Cambridge Checkpoint objectives and recorded misconceptions.") +
-    Explore.traySlot() + `<div class="grid two-col"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
+    tabs + missing + Explore.traySlot() + `<div class="grid two-col"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
     `<div class="focus-card"><div class="eyebrow">Practice principle</div><h3>Understand it. Explain it. Use it.</h3><p>Checkpoint readiness is not just about the final answer. Build confidence by showing your method, selecting precise evidence and explaining ideas clearly.</p>` +
     `<div class="tag-row">${chipS("Worked examples")}${chipS("Hints when needed")}${chipS("Reflection prompts")}</div></div></div>` +
-    `<article class="card gap-top">${cardHead("Common misconceptions to revisit", "From your recorded learning evidence")}<div class="task-list">${mistakes}</div></article>`;
+    `<article class="card gap-top">${cardHead("Common misconceptions to revisit", "From your recorded learning evidence")}<div class="task-list">${mistakes}</div></article>` +
+    `<article class="card gap-top">${cardHead("Practise any topic", "Open a strand, or search", `<input class="input-control" type="search" id="topicSearch" data-search="topics" placeholder="Search topics" value="${esc(S.practiceQuery || "")}" aria-label="Search topics">`)}<div id="topicList">${topicList(all)}</div></article>`;
 }
 
 // ------------------------------------------------------------------ session history
@@ -405,6 +431,17 @@ function planCard() {
     Explore.stripSlot() + `<div class="session-plan-table"><div class="sp-head"><span>Do</span><span>Activity</span><span>Minutes</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
     `<div class="modal-actions"><button class="btn" data-act="plan-save">Save session plan</button></div></article>`;
 }
+// which tools the lesson screen offers, subject by subject
+function toolsCard(d) {
+  const t = d.tools;
+  if (!t) return "";
+  const rows = t.groups.map((g) => `<tr class="tool-group"><th colspan="${d.subjects.length + 1}">${esc(g.name)}</th></tr>` +
+    g.items.map((i) => `<tr><td>${esc(i.label)}</td>` + d.subjects.map((s) =>
+      `<td class="mid"><input type="checkbox" data-tool-box="${esc(i.key)}" data-for="${s.code}" aria-label="${esc(i.label)} for ${esc(s.name)}" ${t.chosen[s.code].includes(i.key) ? "checked" : ""}></td>`).join("") + `</tr>`).join("")).join("");
+  return `<article class="card wide">${cardHead("Lesson tools", "Tick what the lesson screen should offer in each subject.")}` +
+    `<div class="table-wrap"><table class="tool-table"><thead><tr><th>Tool</th>${d.subjects.map((s) => `<th class="mid">${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>` +
+    `<div class="modal-actions"><button class="btn secondary" data-act="tools-default">Back to the usual set</button><button class="btn" data-act="tools-save">Save</button></div></article>`;
+}
 function renderSettings() {
   const d = S.settings;
   put(header("Control centre", "Settings", "Updates, display, data, consent, session plan and revision planning.") +
@@ -420,6 +457,7 @@ function renderSettings() {
     `<div class="row wrap">${action("data_folder", "Open data folder")}${action("change_folder", "Change data folder…")}${action("integrity", "Check data integrity")}${action("switch_data", "Switch real / demo data")}${action("reset_demo", "Reset demo data")}</div></article>` +
     `<article class="card">${cardHead("Consent")}<p>${d.consent ? `Consent given for <b>${esc(d.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google under Account."}</p>${action("account", "Account… ↗")}</article>` +
     planCard() +
+    toolsCard(d) +
     `<article class="card">${cardHead("Revision planner")}<div class="task-list">${toggle("plOn", "Show a weekly plan on Overview that mixes new objectives with due revision", "", d.planner)}` +
     `<div class="field"><label for="plN">Sessions per study day</label><input class="input-control" id="plN" type="number" min="1" max="4" value="${d.per_day}"></div></div>` +
     `<p class="subtle">Revision checks are placed on the day they fall due; the rest is filled from the recommended next objectives.</p><div class="modal-actions"><button class="btn" data-act="planner-save">Save</button></div></article>` +
@@ -432,7 +470,7 @@ function renderSettings() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
@@ -449,6 +487,7 @@ document.addEventListener("click", async (e) => {
   if (ds.preview) { preview(Number(ds.preview)); return; }
   if (ds.subject) { go("curriculum", { subject: ds.subject }); return; }
   if (ds.mapSubject !== undefined) { S.map.subject = ds.mapSubject; keepScroll(renderMap); return; }
+  if (ds.practiceSubject !== undefined) { S.practiceSubject = ds.practiceSubject; keepScroll(drawPractice); return; }
   if (ds.planMove !== undefined) {
     const i = Number(ds.planMove), j = i + Number(ds.dir), rows = S.plan.rows;
     if (j >= 0 && j < rows.length) { [rows[i], rows[j]] = [rows[j], rows[i]]; keepScroll(renderSettings); }
@@ -495,6 +534,16 @@ document.addEventListener("click", async (e) => {
       if (ok) toast("Display settings saved.");
       break;
     }
+    case "tools-default":
+      document.querySelectorAll("[data-tool-box]").forEach((b) => { b.checked = S.settings.tools.defaults[b.dataset.for].includes(b.dataset.toolBox); });
+      toast("Press Save to keep the usual set"); break;
+    case "tools-save": {
+      const tools = {};
+      document.querySelectorAll("[data-tool-box]").forEach((b) => { (tools[b.dataset.for] = tools[b.dataset.for] || []); if (b.checked) tools[b.dataset.for].push(b.dataset.toolBox); });
+      const saved = await api("save_tools", { tools });
+      if (saved) { S.settings.tools = saved; toast("Saved. The next lesson uses these tools."); }
+      break;
+    }
     case "planner-save": {
       const ok = await api("save_planner", { enabled: $("#plOn").checked, per_day: Number($("#plN").value) || 1 });
       if (ok) toast("Planner settings saved.");
@@ -506,6 +555,7 @@ document.addEventListener("input", (e) => {
   const ds = e.target.dataset;
   if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); Explore.paint(); }
   else if (ds.search === "hist") { S.hist.query = e.target.value; drawHistory(); }
+  else if (ds.search === "topics") { S.practiceQuery = e.target.value; $("#topicList").innerHTML = topicList(S.practice); }
   else if (ds.planMin !== undefined) {
     S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").textContent = planTotal() + " minutes";
     const b = $(`[data-block="${ds.planMin}"]`); if (b) { b.style.flexGrow = Math.max(1, Number(e.target.value) || 1); b.querySelector("small").textContent = (e.target.value || 0) + " min"; }

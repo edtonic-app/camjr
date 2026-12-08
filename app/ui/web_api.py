@@ -34,7 +34,8 @@ _VERBS = ("describe", "explain", "know and use", "know that", "know", "understan
 
 
 _VAGUE = {"science", "issues", "examples", "equipment", "people", "uses", "conclusions", "experiments", "energy",
-          "evidence", "results", "models", "symbols"}
+          "evidence", "results", "models", "symbols", "situation", "situations", "circumstances", "contexts",
+          "different", "information", "features", "methods", "processes", "properties", "differences", "similarities"}
 _CUT = {"is", "are", "occurs", "occur", "to", "which", "that", "when", "could", "can", "contain", "contains",
         "contribute", "contributes", "affect", "affects", "affected", "relate", "relates", "using", "by", "with",
         "including", "where", "whether"}

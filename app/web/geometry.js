@@ -1,11 +1,15 @@
-/* Construction tools (0.29.0): ruler, compasses and protractor that can be moved and turned, straight lines, labelled
-   points and shapes. What is drawn joins the notebook's marks, so undo, eraser and saving work as for the pen. */
+/* Construction tools (0.29.0, 0.30.0): ruler, compasses and protractor that can be moved and turned, straight lines,
+   arrows, angles of any size, labelled points and shapes drawn in any direction, and a Move tool to drag, turn, flip,
+   copy or delete what was drawn. What is drawn joins the notebook's marks, so undo, eraser and saving work as for the pen. */
 "use strict";
 const Geometry = (() => {
   const $ = (id) => document.getElementById(id);
   const CM = 38, NS = "http://www.w3.org/2000/svg";
   let tool = null, exam = false, drag = null, preview = null, reading = null;
   let ruler = null, prot = null, comp = null;
+  let pending = null, sel = null;                   // a shape waiting for its last point; the shape picked with Move
+  const R = 150;                                    // the protractor's radius
+  const TWO_STEP = ["tri", "rtri", "rect", "angle"];
   const svg = () => $("geo");
   const add = (parent, tag, attrs, text) => { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (text !== undefined) e.textContent = text; parent.appendChild(e); return e; };
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -36,7 +40,16 @@ const Geometry = (() => {
     const near_ = [];
     marks.forEach((m, n) => { for (let i = 1; i < m.points.length; i++) { const a = m.points[i - 1], b = m.points[i]; if (segment(p, a, b) < 18) near_.push([n, a, b]); } });
     near_.forEach((s, i) => near_.slice(i + 1).forEach((t) => { if (s[0] !== t[0]) offer(cross(s[1], s[2], t[1], t[2])); }));
-    return best || p;
+    return best || grid(p);
+  }
+  // squared, dotted and graph paper catch the pointer too
+  function grid(p) {
+    const paper = Tools.paper();
+    if (!paper.kind) return p;
+    const step = paper.kind === "graph" ? CM / 5 : CM / 2, reach = paper.kind === "graph" ? 3.9 : 7;
+    const o = paper.kind === "axes" ? [paper.ox, paper.oy] : [0, 0];
+    const q = [o[0] + Math.round((p[0] - o[0]) / step) * step, o[1] + Math.round((p[1] - o[1]) / step) * step];
+    return dist(p, q) <= reach ? q : p;
   }
   function segment(p, a, b) {
     const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
@@ -48,13 +61,29 @@ const Geometry = (() => {
   const mark = (k, points, extra) => Object.assign({ tool: "geo", k, points: points.map(round), width: $("sheet").clientWidth }, extra || {});
   function arcPoints(c, r, a0, a1) { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / rad(3))); return Array.from({ length: n + 1 }, (_, i) => polar(c, r, a0 + (a1 - a0) * i / n)); }
   function shape(kind, a, b) {
-    if (kind === "line") return mark("line", [a, b]);
     if (kind === "circle") return mark("arc", arcPoints(a, dist(a, b), 0, Math.PI * 2), { c: round(a), full: true });
-    let pts;
-    if (kind === "tri") pts = [[(a[0] + b[0]) / 2, a[1]], [b[0], b[1]], [a[0], b[1]]];
-    else if (kind === "rtri") pts = [a, [a[0], b[1]], b];
-    else pts = [a, [b[0], a[1]], b, [a[0], b[1]]];
-    return mark("poly", [...pts, pts[0]]);
+    return mark(kind === "arrow" ? "arrow" : "line", [a, b]);
+  }
+  // triangles, rectangles and angles: the first drag gives one side in any direction, the next click finishes
+  function finish(step, p) {
+    const [a, b] = [step.a, step.b], len = dist(a, b), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n = [-u[1], u[0]];
+    if (step.kind === "tri") { const c = snap(p); return mark("poly", [a, b, c, a]); }
+    if (step.kind === "angle") {
+      const base = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      let turn = Math.atan2(p[1] - a[1], p[0] - a[0]) - base;
+      while (turn > Math.PI) turn -= 2 * Math.PI;
+      while (turn < -Math.PI) turn += 2 * Math.PI;
+      const deg = Math.round(turn * 180 / Math.PI);
+      return mark("angle", [b, a, polar(a, len, base + rad(deg))]);
+    }
+    const q = snap(p), h = (q[0] - a[0]) * n[0] + (q[1] - a[1]) * n[1], up = (v) => [v[0] + n[0] * h, v[1] + n[1] * h];
+    if (step.kind === "rtri") return mark("poly", [a, b, up(a), a], { right: [0] });
+    return mark("poly", [a, b, up(b), up(a), a], { right: [0, 1, 2, 3] });
+  }
+  // the angle at v between the ways to a and to b, in degrees
+  function between(a, v, b) {
+    const x = Math.abs(Math.atan2(a[1] - v[1], a[0] - v[0]) - Math.atan2(b[1] - v[1], b[0] - v[0])) * 180 / Math.PI;
+    return x > 180 ? 360 - x : x;
   }
   function nextLabel() {
     const used = new Set(Tools.list().filter((m) => m.k === "point").map((m) => m.label));
@@ -71,8 +100,16 @@ const Geometry = (() => {
     if (preview) {
       add(g, "polyline", { class: "g-preview", points: preview.points.map((p) => p.join(",")).join(" ") });
       const a = preview.points[0], b = preview.points[preview.points.length - 1];
-      if (preview.k === "line") add(g, "text", { class: "g-read", x: (a[0] + b[0]) / 2 + 8, y: (a[1] + b[1]) / 2 - 8 }, (dist(a, b) / CM).toFixed(1) + " cm");
+      if (preview.k === "line" || preview.k === "arrow") add(g, "text", { class: "g-read", x: (a[0] + b[0]) / 2 + 8, y: (a[1] + b[1]) / 2 - 8 }, (dist(a, b) / CM).toFixed(1) + " cm");
+      if (preview.k === "angle") add(g, "text", { class: "g-read big", x: b[0] + 10, y: b[1] - 8 }, Math.round(between(a, preview.points[1], b)) + "°");
     }
+    if (pending) {
+      const last = pending.pts ? pending.pts[pending.pts.length - 1] : pending.b;
+      const words = pending.pts ? "Click the next corner. Click the first corner to finish." : pending.kind === "angle" ? "Now click to set the size of the angle" : "Now click where the last corner should be";
+      if (!preview) add(g, "polyline", { class: "g-preview", points: (pending.pts || [pending.a, pending.b]).map((p) => p.join(",")).join(" ") });
+      add(g, "text", { class: "g-read", x: Math.max(8, Math.min(last[0] + 10, $("sheet").clientWidth - 330)), y: last[1] + 22 }, words);
+    }
+    if (tool === "move" && sel && Tools.list().includes(sel)) selection(g);
     if (tool === "ruler" && ruler) {
       const t = add(g, "g", { transform: `translate(${ruler.x} ${ruler.y}) rotate(${ruler.a})` });
       add(t, "rect", { class: "g-body", "data-grab": "ruler", x: 0, y: 0, width: ruler.len, height: 46, rx: 4 });
@@ -84,7 +121,7 @@ const Geometry = (() => {
       add(t, "circle", { class: "g-knob", "data-grab": "ruler-turn", cx: ruler.len - 14, cy: 33, r: 9, "aria-label": "Turn the ruler" });
     }
     if (tool === "protractor" && prot) {
-      const t = add(g, "g", { transform: `translate(${prot.x} ${prot.y}) rotate(${prot.a})` }), R = 150;
+      const t = add(g, "g", { transform: `translate(${prot.x} ${prot.y}) rotate(${prot.a})` });
       add(t, "path", { class: "g-body", "data-grab": "prot", d: `M ${-R} 0 A ${R} ${R} 0 0 1 ${R} 0 Z` });
       for (let d = 0; d <= 180; d += 1) {
         const o = polar([0, 0], R, -rad(d)), i = polar([0, 0], R - (d % 10 === 0 ? 14 : d % 5 === 0 ? 10 : 5), -rad(d));
@@ -97,6 +134,7 @@ const Geometry = (() => {
       }
       add(t, "line", { class: "g-tick", x1: -R, y1: 0, x2: R, y2: 0 });
       add(t, "circle", { class: "g-centre", cx: 0, cy: 0, r: 4 });
+      add(t, "text", { class: "g-num mid", x: 0, y: -52 }, "Click a number to draw that angle");
       add(t, "circle", { class: "g-knob", "data-grab": "prot-turn", cx: R + 16, cy: 0, r: 9, "aria-label": "Turn the protractor" });
       if (reading) add(g, "text", { class: "g-read big", x: reading.x, y: reading.y }, reading.text);
     }
@@ -112,6 +150,66 @@ const Geometry = (() => {
       add(g, "circle", { class: "g-pencil", "data-grab": "pencil", cx: tip[0], cy: tip[1], r: 11, "aria-label": "Pencil: drag round to draw" });
       add(g, "text", { class: "g-read", x: top[0] + 14, y: top[1] }, (comp.r / CM).toFixed(1) + " cm");
     }
+  }
+
+  /* ---------------------------------------------------------------- Move: pick, drag, turn, flip, copy, delete */
+  const corners = (m) => (m.k === "poly" ? m.points.slice(0, -1) : m.k === "arc" ? [] : m.points);
+  const bounds = (m) => { const x = m.points.map((q) => q[0]), y = m.points.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  function pick(p) {
+    return [...Tools.list()].reverse().find((m) => m.tool === "geo" &&
+      (m.points.length === 1 ? dist(p, m.points[0]) < 14 : m.points.some((q, i) => i && segment(p, m.points[i - 1], q) < 10))) || null;
+  }
+  function selection(g) {
+    const [x0, y0, x1, y1] = bounds(sel);
+    add(g, "rect", { class: "g-box", x: x0 - 8, y: y0 - 8, width: x1 - x0 + 16, height: y1 - y0 + 16 });
+    if (sel.k !== "point") {
+      add(g, "line", { class: "g-spread", x1: (x0 + x1) / 2, y1: y0 - 8, x2: (x0 + x1) / 2, y2: y0 - 28 });
+      add(g, "circle", { class: "g-knob", "data-grab": "sel-turn", cx: (x0 + x1) / 2, cy: y0 - 30, r: 8, "aria-label": "Drag to turn" });
+      corners(sel).forEach((q, i) => add(g, "circle", { class: "g-needle", "data-grab": "corner", "data-i": i, cx: q[0], cy: q[1], r: 6, "aria-label": "Drag this corner" }));
+    }
+    // sizes of the picked shape, except in exam mode
+    if (!exam && (sel.k === "poly" || sel.k === "line" || sel.k === "arrow" || sel.k === "angle")) {
+      for (let i = 1; i < sel.points.length; i++) {
+        const a = sel.points[i - 1], b = sel.points[i];
+        add(g, "text", { class: "g-read", x: (a[0] + b[0]) / 2 + 6, y: (a[1] + b[1]) / 2 - 6 }, (dist(a, b) / CM).toFixed(1) + " cm");
+      }
+      if (sel.k === "poly") { const c = corners(sel); c.forEach((q, i) => add(g, "text", { class: "g-read inner", x: q[0] + 8, y: q[1] + 18 }, Math.round(between(c[(i + c.length - 1) % c.length], q, c[(i + 1) % c.length])) + "°")); }
+    }
+    const names = sel.k === "point" ? ["Copy", "Delete"] : exam ? ["Delete"] : ["Copy", "Flip across", "Flip up", "Delete"];
+    const wide = names.reduce((w, t) => w + t.length * 7 + 22, 0);
+    let x = Math.max(4, Math.min((x0 + x1) / 2 - wide / 2, $("sheet").clientWidth - wide - 4));
+    names.forEach((t) => {
+      const w = t.length * 7 + 18;
+      add(g, "rect", { class: "g-act", "data-grab": "act", "data-act": t, x, y: y1 + 16, width: w, height: 26, rx: 6 });
+      add(g, "text", { class: "g-act-text", x: x + w / 2, y: y1 + 33 }, t);
+      x += w + 4;
+    });
+  }
+  const each = (m, f) => { m.points = m.points.map((q) => round(f(q))); if (m.c) m.c = round(f(m.c)); };
+  function act(name) {
+    if (!sel) return;
+    Tools.begin();
+    const [x0, y0, x1, y1] = bounds(sel), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (name === "Delete") { Tools.remove(sel); sel = null; }
+    else if (name === "Copy") {
+      const copy = JSON.parse(JSON.stringify(sel));
+      each(copy, (q) => [q[0] + CM, q[1] + CM]);
+      if (copy.k === "point") copy.label = nextLabel();
+      Tools.list().push(copy); sel = copy;
+    } else each(sel, (q) => (name === "Flip across" ? [2 * cx - q[0], q[1]] : [q[0], 2 * cy - q[1]]));
+    Tools.commit();
+  }
+  function keyboard(e) {
+    if (e.key === "Escape" && pending) { pending = preview = null; render(); return; }
+    if (e.key === "Enter" && pending && pending.pts) { e.preventDefault(); closeShape(); return; }
+    const a = document.activeElement;
+    if (tool !== "move" || !sel || (a && (a.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(a.tagName)))) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); act("Delete"); }
+  }
+  function closeShape() {
+    const pts = pending.pts;
+    pending = preview = null;
+    if (pts.length > 2) Tools.add(mark("poly", [...pts, pts[0]])); else render();
   }
 
   /* ---------------------------------------------------------------- the pointer */
@@ -130,7 +228,21 @@ const Geometry = (() => {
     svg().setPointerCapture(e.pointerId);
     const p = at(e), grab = e.target.dataset && e.target.dataset.grab;
     reading = null;
-    if (tool === "ruler") {
+    if (tool === "move") {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (grab === "act") { act(e.target.dataset.act); return; }
+      if (grab === "sel-turn") { const [x0, y0, x1, y1] = bounds(sel), c = [(x0 + x1) / 2, (y0 + y1) / 2]; drag = { kind: "sel-turn", c, from: Math.atan2(p[1] - c[1], p[0] - c[0]), was: JSON.stringify(sel) }; }
+      else if (grab === "corner") drag = { kind: "corner", i: Number(e.target.dataset.i) };
+      else { sel = pick(p); if (sel) drag = { kind: "sel", from: p, was: JSON.stringify(sel) }; }
+    } else if (tool === "polygon") {
+      const q = snap(p);
+      if (!pending) pending = { kind: "polygon", pts: [q] };
+      else if (pending.pts.length > 2 && dist(q, pending.pts[0]) < 12) { closeShape(); return; }
+      else if (dist(q, pending.pts[pending.pts.length - 1]) > 4) pending.pts.push(q);
+      else if (e.detail > 1) { closeShape(); return; }
+    } else if (pending && TWO_STEP.includes(tool)) {
+      drag = { kind: "third" }; preview = finish(pending, p);
+    } else if (tool === "ruler") {
       const edge = onRuler(p);
       if (grab === "ruler-turn") drag = { kind: "ruler-turn" };
       else if (edge) drag = { kind: "edge", from: snap(edge) };
@@ -150,14 +262,39 @@ const Geometry = (() => {
       Tools.add(mark("point", [snap(p)], { label: nextLabel() }));
       return;
     } else drag = { kind: "shape", from: snap(p), shape: tool };
+    if (drag && (drag.kind === "prot")) drag.at = p;
     render();
   }
   function move(e) {
-    if (!drag) return;
     const p = at(e);
+    if (pending && (!drag || drag.kind === "third")) {
+      preview = pending.pts ? mark("line", [...pending.pts, snap(p)]) : finish(pending, p);
+      render(); return;
+    }
+    if (!drag) return;
+    if (drag.kind === "sel" || drag.kind === "sel-turn" || drag.kind === "corner") {
+      if (!drag.begun) { Tools.begin(); drag.begun = true; }
+      if (drag.kind === "corner") {
+        const q = round(snap(p, 8));
+        sel.points[drag.i] = q;
+        if (sel.k === "poly" && drag.i === 0) sel.points[sel.points.length - 1] = q;
+      } else {
+        const was = JSON.parse(drag.was);
+        sel.points = was.points; if (was.c) sel.c = was.c;
+        if (drag.kind === "sel") {
+          const d = [p[0] - drag.from[0], p[1] - drag.from[1]], first = [was.points[0][0] + d[0], was.points[0][1] + d[1]], on = grid(first);
+          each(sel, (q) => [q[0] + d[0] + on[0] - first[0], q[1] + d[1] + on[1] - first[1]]);
+        } else {
+          const turn = rad(Math.round((Math.atan2(p[1] - drag.c[1], p[0] - drag.c[0]) - drag.from) * 180 / Math.PI / 5) * 5), c = Math.cos(turn), n = Math.sin(turn);
+          each(sel, (q) => [drag.c[0] + (q[0] - drag.c[0]) * c - (q[1] - drag.c[1]) * n, drag.c[1] + (q[0] - drag.c[0]) * n + (q[1] - drag.c[1]) * c]);
+        }
+      }
+      Tools.redraw(); return;
+    }
     if (drag.kind === "shape" || drag.kind === "edge") {
       const to = drag.kind === "edge" ? (() => { const a = rad(ruler.a), t = Math.max(0, Math.min(ruler.len, (p[0] - ruler.x) * Math.cos(a) + (p[1] - ruler.y) * Math.sin(a))); return [ruler.x + Math.cos(a) * t, ruler.y + Math.sin(a) * t]; })() : snap(p);
-      preview = shape(drag.shape || "line", drag.from, to);
+      drag.to = to;
+      preview = shape(TWO_STEP.includes(drag.shape) ? "line" : drag.shape || "line", drag.from, to);
     } else if (drag.kind === "ruler") { const q = snap([p[0] - drag.dx, p[1] - drag.dy], 8); ruler.x = q[0]; ruler.y = q[1]; }
     else if (drag.kind === "ruler-turn") {
       let a = Math.atan2(p[1] - ruler.y, p[0] - ruler.x) * 180 / Math.PI;
@@ -185,15 +322,33 @@ const Geometry = (() => {
     }
     render();
   }
-  function up() {
+  function up(e) {
     if (!drag) return;
     const d = drag, made = preview;
     drag = null; preview = null;
-    if (made && (d.kind === "arc" ? Math.abs(d.a1 - d.a0) > 0.04 : dist(made.points[0], made.points[made.points.length - 1]) > 6 || made.k !== "line")) {
+    if (d.begun) { Tools.commit(); return; }
+    if (d.kind === "third") { pending = null; if (made && made.points.some((q) => dist(q, made.points[0]) > 6)) Tools.add(made); else render(); return; }
+    // a click (not a drag) on the protractor's scale draws that angle from its centre
+    if (d.kind === "prot" && e && e.type === "pointerup" && dist(at(e), d.at) < 4) { ray(at(e)); return; }
+    if (d.kind === "shape" && TWO_STEP.includes(d.shape)) {
+      if (d.to && dist(d.from, d.to) > 8) pending = { kind: d.shape, a: d.from, b: d.to };
+      render(); return;
+    }
+    if (made && (d.kind === "arc" ? Math.abs(d.a1 - d.a0) > 0.04 : dist(made.points[0], made.points[made.points.length - 1]) > 6 || made.k === "arc")) {
       const size = Math.max(...made.points.map((q) => dist(q, made.points[0])));
-      if (size > 4) Tools.add(made);
+      if (size > 4) { Tools.add(made); return; }
     }
     render();
+  }
+  function ray(p) {
+    const from = [prot.x, prot.y], d = dist(p, from);
+    if (d < R - 48 || d > R + 10) { render(); return; }
+    let a = (prot.a - Math.atan2(p[1] - prot.y, p[0] - prot.x) * 180 / Math.PI) % 360;
+    if (a < 0) a += 360;
+    if (a > 180) { render(); return; }
+    const deg = Math.round(a), tip = polar(from, R + 45, rad(prot.a - deg));
+    reading = { x: tip[0] + 6, y: tip[1] - 4, text: deg + "°" };
+    Tools.add(mark("line", [from, tip]));
   }
 
   function choose(next) {
@@ -203,14 +358,14 @@ const Geometry = (() => {
     if (tool === "protractor" && !prot) prot = { x: m[0], y: m[1] + 40, a: 0 };
     if (tool === "compass" && !comp) comp = { x: m[0] - 60, y: m[1], r: 3 * CM, ang: 0 };
     if (tool) Tools.release();
-    reading = null;
+    reading = null; pending = preview = null; sel = null;
     pressed(); render();
   }
   function pressed() {
     document.querySelectorAll("[data-geo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.geo === tool)));
     svg().classList.toggle("on", !!tool);
   }
-  const HIDDEN_IN_EXAM = ["protractor", "tri", "rtri", "rect", "circle"];
+  const HIDDEN_IN_EXAM = ["protractor", "angle", "tri", "rtri", "rect", "polygon", "circle"];
 
   function init() {
     document.querySelectorAll("[data-geo]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.geo)));
@@ -219,17 +374,21 @@ const Geometry = (() => {
     svg().addEventListener("pointerup", up);
     svg().addEventListener("pointercancel", up);
     svg().addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("keydown", keyboard);
     $("exam").addEventListener("click", () => {
       exam = !exam;
       $("exam").setAttribute("aria-pressed", String(exam));
       if (exam && HIDDEN_IN_EXAM.includes(tool)) choose(tool);
-      document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = exam && HIDDEN_IN_EXAM.includes(b.dataset.geo); });
+      document.querySelectorAll("[data-geo]").forEach((b) => b.classList.toggle("exam-off", exam && HIDDEN_IN_EXAM.includes(b.dataset.geo)));
+      Tools.redraw();
     });
-    $("paper").addEventListener("change", () => { $("sheet").dataset.paper = $("paper").value; });
+    $("paper").addEventListener("change", () => Tools.setPaper($("paper").value));
   }
   return {
-    init, render,
-    release() { if (tool) { tool = null; pressed(); render(); } },
-    reset() { tool = null; ruler = prot = comp = null; drag = preview = reading = null; pressed(); render(); },
+    init, render, between,
+    release() { if (tool) { tool = null; pending = preview = sel = null; pressed(); render(); } },
+    reset() { tool = null; ruler = prot = comp = null; drag = preview = reading = pending = sel = null; pressed(); render(); },
+    turnPage() { if (pending || sel) { pending = preview = sel = null; } },
+    get exam() { return exam; },
   };
 })();
