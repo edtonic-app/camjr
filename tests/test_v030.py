@@ -18,10 +18,15 @@ def _ctx(env):
 
 def test_tools_default_by_subject_and_can_be_changed(env):
     settings = _ctx(env).settings
-    assert "terms" in lesson_tools.chosen(settings, "ENG") and "compass" not in lesson_tools.chosen(settings, "ENG")
-    assert {"compass", "table", "paper", "calc"} <= set(lesson_tools.chosen(settings, "MATH"))
-    lesson_tools.save(settings, {"ENG": ["pen", "compass", "nonsense"], "MATH": list(lesson_tools.DEFAULTS["MATH"])})
+    # 0.32.3: the lesson screen starts quiet, with no tool buttons in any subject
+    assert all(lesson_tools.chosen(settings, s) == [] for s in ("ENG", "MATH", "SCI"))
+    assert "terms" in lesson_tools.EVERYTHING["ENG"] and "compass" not in lesson_tools.EVERYTHING["ENG"]
+    assert {"compass", "table", "paper", "calc", "polygon"} <= set(lesson_tools.EVERYTHING["MATH"])
+    lesson_tools.save(settings, {"ENG": ["pen", "compass", "nonsense"], "MATH": list(lesson_tools.EVERYTHING["MATH"])})
     assert lesson_tools.chosen(settings, "ENG") == ["pen", "compass"]
+    assert "MATH" in settings.get("lesson_tools")              # everything switched on differs from the quiet default
+    lesson_tools.save(settings, {"MATH": []})
+    assert "MATH" not in settings.get("lesson_tools")          # the quiet default is not stored, so later changes reach it
     assert "MATH" not in settings.get("lesson_tools")          # the usual set is not stored, so new tools reach it
     lesson_tools.save(settings, {"ENG": []})
     assert lesson_tools.chosen(settings, "ENG") == []

@@ -157,7 +157,7 @@ class ChatView(QWidget):
             self._call("loading", screen or False)
 
     def _theme(self) -> str:
-        return "light" if self.settings.get("ui_theme") == "light" else "dark"
+        return "dark" if self.settings.get("ui_theme") == "dark" else "light"
 
     def retheme(self):
         """The lesson follows the learner's light or dark choice (0.23.0)."""

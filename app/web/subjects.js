@@ -255,6 +255,11 @@ const Subjects = (() => {
     $("geoTools").hidden = !(rail || have.has("paper"));
     if (!rail) Geometry.release();
     $("addTable").hidden = !have.has("table");
+    // the quiet screen (0.32.3): with nothing to write or draw with, Undo, Redo, Convert and Clear have nothing to do either
+    const marks = ["pen", "high", "type", "erase", "table"].some((k) => have.has(k)) || rail;
+    ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !marks; });
+    const bar = $("shell").querySelector(".tools");
+    bar.hidden = ![...bar.querySelectorAll("button")].some((b) => !b.hidden);
     document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()); });
     $("symbolsBtn").hidden = !have.has("keys");
     if (!have.has("keys")) $("symbols").hidden = true;

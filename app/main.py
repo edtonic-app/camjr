@@ -398,7 +398,7 @@ def main() -> int:
     settings = Settings(paths.settings)
     # v0.9.2: a splash covers everything that happens while the app opens, so nothing flashes on screen
     from app.ui.splash import Splash
-    splash = Splash(dark=settings.get("ui_theme", "dark") != "light", version=APP_VERSION)
+    splash = Splash(dark=settings.get("ui_theme", "light") == "dark", version=APP_VERSION)
     splash.show()
     splash.set_status("Checking your data...")
 

@@ -5,11 +5,11 @@ VSVersionInfo(
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Edtonic'),
       StringStruct('FileDescription', 'CamJr - Cambridge Lower Secondary tutoring companion'),
-      StringStruct('FileVersion', '0.32.2'),
+      StringStruct('FileVersion', '0.32.3'),
       StringStruct('InternalName', 'CamJr'),
       StringStruct('OriginalFilename', 'CamJr.exe'),
       StringStruct('ProductName', 'CamJr'),
-      StringStruct('ProductVersion', '0.32.2')])]),
+      StringStruct('ProductVersion', '0.32.3')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
 )

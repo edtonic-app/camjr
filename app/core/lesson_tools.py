@@ -1,5 +1,8 @@
 """Which tools the lesson screen shows, subject by subject (0.30.0). The learner or parent can add or remove any of
-them in Settings; the list here is the default."""
+them in Settings; the list here is the default.
+
+0.32.3: the default is the quietest screen, with no tool buttons at all (only the question and the answer box). The
+learner or parent switches on what they want, subject by subject, in Settings > Lesson tools."""
 from __future__ import annotations
 
 GROUPS = (
@@ -14,7 +17,9 @@ GROUPS = (
 ALL = tuple(key for _, items in GROUPS for key, _ in items)
 _WRITING = ("pen", "high", "type", "erase", "table")
 _DRAWING = tuple(key for key, _ in GROUPS[1][1])
-DEFAULTS = {
+DEFAULTS = {"MATH": (), "SCI": (), "ENG": ()}
+# what a subject offers when everything is switched on: the "Everything" button in Settings uses it
+EVERYTHING = {
     "MATH": _WRITING + _DRAWING + ("graph", "explore", "calc", "keys"),
     "SCI": _WRITING + _DRAWING + ("graph", "explore", "science", "calc", "keys"),
     "ENG": _WRITING + ("explore", "terms", "keys"),
@@ -45,4 +50,5 @@ def screen(settings) -> dict:
     """What the Settings page draws."""
     return {"groups": [{"name": name, "items": [{"key": k, "label": v} for k, v in items]} for name, items in GROUPS],
             "chosen": {s: chosen(settings, s) for s in DEFAULTS},
-            "defaults": {s: list(d) for s, d in DEFAULTS.items()}}
+            "defaults": {s: list(d) for s, d in DEFAULTS.items()},
+            "everything": {s: list(d) for s, d in EVERYTHING.items()}}

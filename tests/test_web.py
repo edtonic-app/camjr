@@ -13,9 +13,9 @@ def _ctx(env):
 def test_shell_reports_mode_and_theme(env):
     ctx = _ctx(env)
     sh = web_api.shell(ctx)
-    assert sh["demo"] is True and sh["theme"] == "dark" and sh["role"] in ("standalone", "studio", "student")
-    ctx.settings.set("ui_theme", "light")
-    assert web_api.shell(ctx, "9.9.9")["theme"] == "light"
+    assert sh["demo"] is True and sh["theme"] == "light" and sh["role"] in ("standalone", "studio", "student")
+    ctx.settings.set("ui_theme", "dark")
+    assert web_api.shell(ctx, "9.9.9")["theme"] == "dark"
     assert web_api.shell(ctx, "9.9.9")["update"] == "9.9.9"
     json.dumps(sh, default=str)                       # everything must cross the bridge as JSON
 
@@ -61,13 +61,13 @@ def test_dashboard_cards_come_from_the_records(env):
     json.dumps(d, default=str)
 
 
-def test_tutor_level_defaults_to_standard_and_is_shared(env):
+def test_tutor_level_defaults_to_lite_and_is_shared(env):
     ctx = _ctx(env)
-    assert web_api.shell(ctx)["tutor_level"] == "standard"
+    assert web_api.shell(ctx)["tutor_level"] == "lite"
     ctx.settings.set("tutor_level", "premium")
     assert web_api.shell(ctx)["tutor_level"] == "premium"
     ctx.settings.set("tutor_level", "nonsense")
-    assert web_api.tutor_level(ctx.settings) == "standard"
+    assert web_api.tutor_level(ctx.settings) == "lite"
 
 
 def test_start_carries_on_a_paused_session_instead_of_making_another(env):

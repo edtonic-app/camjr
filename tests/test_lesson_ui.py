@@ -66,7 +66,7 @@ def test_camjr_has_a_lesson_screen_instead_of_the_copy_paste_prompt(env, qapp, m
     page._open_lesson()
     assert page.stack.currentIndex() == pages_learn.LESSON_PAGE
     p = page.lesson
-    assert p.level.currentData() == "standard" and p.level.count() == 2          # Lite can't serve ENG/SCI but can MATH
+    assert p.level.currentData() == "lite" and p.level.count() == 2              # 0.32.3: the lesson starts at Lite, the default level
     assert "Tutor reply" in p.view.toPlainText() and "Hello, I am ready" not in p.view.toPlainText()
     assert "Credit left" in p.balance.text() and p.input.isEnabled() and p.end_btn.isEnabled()
 

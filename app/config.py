@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.32.2"
+APP_VERSION = "0.32.3"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = False
@@ -27,6 +27,13 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.32.3": [
+        "Fixed: \"Learned so far\" no longer lists something before you have answered it.",
+        "Text is larger and easier to read. CamJr opens in light mode and starts on the Lite tutor.",
+        "The lesson screen starts quiet, with no tool buttons. Turn tools on in Settings > Lesson tools.",
+        "Drawing: the Polygon tool makes a pentagon, hexagon and more by dragging from the middle.",
+        "A topic's card now shows one clear next step and plainer words about your progress.",
+    ],
     "0.32.2": [
         "Curriculum map: you can click a topic's name, not only its dot. The faded background can no longer be clicked and shows no names.",
         "Click the open topic again and the map closes back to the whole view.",

@@ -7,6 +7,7 @@ const Geometry = (() => {
   const CM = 38, NS = "http://www.w3.org/2000/svg";
   let tool = null, exam = false, drag = null, preview = null, reading = null;
   let ruler = null, prot = null, comp = null;
+  let sides = 5;                                    // Polygon tool: 0 = click each corner; otherwise a regular shape dragged from its middle
   let pending = null, sel = null;                   // a shape waiting for its last point; the shape picked with Move
   const R = 150;                                    // the protractor's radius
   const TWO_STEP = ["tri", "rtri", "rect", "angle"];
@@ -60,7 +61,14 @@ const Geometry = (() => {
   /* ---------------------------------------------------------------- what gets drawn */
   const mark = (k, points, extra) => Object.assign({ tool: "geo", k, points: points.map(round), width: $("sheet").clientWidth }, extra || {});
   function arcPoints(c, r, a0, a1) { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / rad(3))); return Array.from({ length: n + 1 }, (_, i) => polar(c, r, a0 + (a1 - a0) * i / n)); }
+  // a regular polygon: dragged from its middle to one corner, so it can be turned as it is drawn
+  function regular(c, v, n) {
+    const r = dist(c, v), a0 = Math.atan2(v[1] - c[1], v[0] - c[0]);
+    const pts = Array.from({ length: n }, (_, i) => polar(c, r, a0 + 2 * Math.PI * i / n));
+    return mark("poly", [...pts, pts[0]]);
+  }
   function shape(kind, a, b) {
+    if (kind === "regular") return regular(a, b, sides);
     if (kind === "circle") return mark("arc", arcPoints(a, dist(a, b), 0, Math.PI * 2), { c: round(a), full: true });
     return mark(kind === "arrow" ? "arrow" : "line", [a, b]);
   }
@@ -234,6 +242,8 @@ const Geometry = (() => {
       if (grab === "sel-turn") { const [x0, y0, x1, y1] = bounds(sel), c = [(x0 + x1) / 2, (y0 + y1) / 2]; drag = { kind: "sel-turn", c, from: Math.atan2(p[1] - c[1], p[0] - c[0]), was: JSON.stringify(sel) }; }
       else if (grab === "corner") drag = { kind: "corner", i: Number(e.target.dataset.i) };
       else { sel = pick(p); if (sel) drag = { kind: "sel", from: p, was: JSON.stringify(sel) }; }
+    } else if (tool === "polygon" && sides > 2) {
+      drag = { kind: "shape", from: snap(p), shape: "regular" };
     } else if (tool === "polygon") {
       const q = snap(p);
       if (!pending) pending = { kind: "polygon", pts: [q] };
@@ -334,7 +344,7 @@ const Geometry = (() => {
       if (d.to && dist(d.from, d.to) > 8) pending = { kind: d.shape, a: d.from, b: d.to };
       render(); return;
     }
-    if (made && (d.kind === "arc" ? Math.abs(d.a1 - d.a0) > 0.04 : dist(made.points[0], made.points[made.points.length - 1]) > 6 || made.k === "arc")) {
+    if (made && (d.kind === "arc" ? Math.abs(d.a1 - d.a0) > 0.04 : dist(made.points[0], made.points[made.points.length - 1]) > 6 || made.k === "arc" || made.k === "poly")) {
       const size = Math.max(...made.points.map((q) => dist(q, made.points[0])));
       if (size > 4) { Tools.add(made); return; }
     }
@@ -364,6 +374,7 @@ const Geometry = (() => {
   function pressed() {
     document.querySelectorAll("[data-geo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.geo === tool)));
     svg().classList.toggle("on", !!tool);
+    $("sides").hidden = tool !== "polygon";
   }
   const HIDDEN_IN_EXAM = ["protractor", "angle", "tri", "rtri", "rect", "polygon", "circle"];
 
@@ -383,6 +394,7 @@ const Geometry = (() => {
       Tools.redraw();
     });
     $("paper").addEventListener("change", () => Tools.setPaper($("paper").value));
+    $("sides").addEventListener("change", () => { sides = Number($("sides").value) || 0; pending = preview = null; render(); });
   }
   return {
     init, render, between,

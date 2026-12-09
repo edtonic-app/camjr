@@ -94,9 +94,24 @@ def test_the_learning_board_fills_with_or_without_the_tutor_writing_it():
     assert turned["earlier"][0]["label"] == "Find x." and turned["earlier"][0]["blocks"][1] == {"type": "answer", "text": "12"}
     line = a('<say>Yes.</say><notebook action="keep"></notebook><state>solved</state>\n'
              '<learned how="got">Subtract the squares.</learned>')
-    s = notebook.screen([q, line])
+    s = notebook.screen([q, {"role": "user", "content": "12"}, line])
     assert s["learned"] == [{"how": "got", "text": "Subtract the squares."}]
     assert "Subtract" not in notebook.as_text(line["content"]) and "Subtract" not in str(s["board"])
+
+
+def test_nothing_is_learned_before_the_learner_has_answered():
+    q = a('<say>Try.</say><notebook action="new">\n? Find x.\n</notebook><state>open</state>')
+    # the tutor writes a learned line in the reply that only sets the next question
+    setup = a('<say>Now look.</say><notebook action="next">\n? Why did the model change?\n</notebook><state>open</state>\n'
+              '<learned how="got">The nuclear model improves on the solid sphere.</learned>')
+    for between in ([], [{"role": "user", "content": "Next, please."}], [{"role": "user", "content": "Give me a different question."}]):
+        assert notebook.screen([q, *between, setup])["learned"] == []
+    # a reply that is first on the screen, with no learner words at all
+    assert notebook.screen([setup])["learned"] == []
+    # the fallback names the question that was answered, not the new one the same reply sets
+    solved_and_next = a('<say>Yes.</say><notebook action="next">\n? Why did the model change?\n</notebook><state>solved</state>')
+    s = notebook.screen([q, {"role": "user", "content": "12"}, solved_and_next])
+    assert s["learned"] == [{"how": "got", "text": "Find x."}]
 
 
 def test_handwriting_is_grouped_into_lines():
