@@ -36,7 +36,7 @@ def usable() -> bool:
 
 SIDEBAR_WIDTH = 252                     # must match #side in app/web/styles.css
 STUDIO_HEADER = 88                      # v0.16.3: --head + --pipe in app/web/studio.css
-BG = {"dark": "#090E1A", "light": "#F3F6FB", "hc": "#090E1A"}
+BG = {"dark": "#090E1A", "light": "#F0E4CC", "hc": "#090E1A"}
 
 
 SESSION_GAP = 30 * 60      # seconds: charges closer together than this are one session

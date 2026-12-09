@@ -1,5 +1,5 @@
 /* Subject helps beside the notebook (0.29.0): literary terms for English, reference and key words for Science, a graph
-   plotter, things to move for some maths topics, and where the learner stands on the six thinking steps. */
+   plotter, things to move for some maths topics, and the learner's level on the topic. */
 "use strict";
 const Subjects = (() => {
   const $ = (id) => document.getElementById(id);
@@ -47,7 +47,7 @@ const Subjects = (() => {
     return [7, z <= 88 ? z - 86 : z - 100];
   }
 
-  let hooks = { insert() {} }, open = "", subject = "", topic = "", levels = null, step = null;
+  let hooks = { insert() {} }, open = "", subject = "", topic = "";
 
   function search(body, items, draw) {
     const input = el("input", "d-search"); input.type = "search"; input.placeholder = "Search"; input.setAttribute("aria-label", "Search");
@@ -227,24 +227,19 @@ const Subjects = (() => {
     draw(body);
   }
 
-  /* ---------------------------------------------------------------- where you are */
-  const STEPS = [["remember", "Remember", "Recall the facts and words."], ["understand", "Understand", "Explain it in your own words."], ["apply", "Apply", "Use it on a new problem."],
-    ["analyse", "Analyse", "Break a problem into parts and see how they connect."], ["evaluate", "Evaluate", "Judge a method or an answer and say why."], ["create", "Create", "Make something new with it."]];
-  function ladder() {
-    const row = $("steps");
-    row.hidden = !levels;
-    if (!levels) return;
-    row.textContent = "";
-    row.appendChild(el("span", "s-head", "Where you are"));
-    STEPS.forEach(([key, name]) => {
-      const v = levels[key], b = el("button", v ? (v.shown ? "got" : "tried") : "", name);
-      b.setAttribute("aria-pressed", String(step === key));
-      b.addEventListener("click", () => { step = step === key ? null : key; ladder(); });
-      row.appendChild(b);
-    });
-    const chosen = STEPS.find((s) => s[0] === step);
-    const v = chosen && levels[chosen[0]];
-    row.appendChild(el("span", "s-note", chosen ? `${chosen[2]} ${v ? (v.shown ? "You have shown this on your own before." : "You have tried this.") : "Nothing recorded yet."}` : "Tap a step to see what it asks of you."));
+  /* ---------------------------------------------------------------- the level on this topic: 5 dots (0.31.0) */
+  // the highest step shown without help; the last two kinds of thinking share the fifth dot
+  const LEVEL = { remember: 1, understand: 2, apply: 3, analyse: 4, evaluate: 5, create: 5 };
+  const level = (steps) => Object.keys(steps || {}).reduce((n, k) => (steps[k].shown ? Math.max(n, LEVEL[k] || 0) : n), 0);
+  function dots(box, steps) {
+    box.hidden = !steps;
+    if (!steps) return;
+    const n = level(steps);
+    box.textContent = "";
+    box.appendChild(el("span", "", "Level"));
+    for (let i = 1; i <= 5; i++) box.appendChild(el("i", i <= n ? "on" : ""));
+    box.setAttribute("aria-label", `Level ${n} of 5 on this topic`);
+    box.title = n ? `Level ${n} of 5 on this topic` : "No level on this topic yet";
   }
 
   /* which tools are on show: the app sends the list chosen in Settings */
@@ -268,15 +263,15 @@ const Subjects = (() => {
   }
   function set(d) {
     const nextSubject = d.subject || "", nextTopic = d.title || "";
-    if (nextSubject !== subject || nextTopic !== topic) { if (open) show(open); step = null; }
-    subject = nextSubject; topic = nextTopic; levels = d.levels || null;
+    if (nextSubject !== subject || nextTopic !== topic) { if (open) show(open); }
+    subject = nextSubject; topic = nextTopic;
     tools(d);
-    ladder();
+    dots($("level"), d.levels || null);
   }
   function init(h) {
     hooks = h;
     document.querySelectorAll("[data-drawer]").forEach((b) => b.addEventListener("click", () => show(b.dataset.drawer)));
     $("drawerClose").addEventListener("click", () => show(open));
   }
-  return { init, set, value, place, TERMS, SYMBOLS, NAMES };
+  return { init, set, level, value, place, TERMS, SYMBOLS, NAMES };
 })();

@@ -40,7 +40,7 @@ def readable(messages: list[dict]) -> list[dict]:
     return out
 
 
-BACKGROUND = {"dark": "#090e1a", "light": "#f3f6fb"}      # must match --bg in app/web/lesson.css
+BACKGROUND = {"dark": "#090e1a", "light": "#f0e4cc"}      # must match --bg in app/web/lesson.css
 MAX_MARKS = 400_000                                      # characters of saved writing in one lesson
 MAX_PICTURE = 1_200_000                                  # characters of the notebook picture sent to the tutor
 _PICTURE = re.compile(r"data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}")
@@ -89,6 +89,7 @@ class ChatView(QWidget):
         self.picture = ""               # the notebook picture that came with the message being sent
         self.marks: dict = {}
         self.end_screen: dict | None = None
+        self.load_screen: dict | None = None
         self.draft = False              # True: a new lesson is on show, so the answer box and marks start fresh
         self._ready = False
         self._data: dict | None = None
@@ -148,6 +149,12 @@ class ChatView(QWidget):
         self.end_screen = screen
         if self.web is not None:
             self._call("ending", screen or False)
+
+    def loading(self, screen: dict | None) -> None:
+        """The loading screen over the lesson (None: the lesson is ready to be seen)."""
+        self.load_screen = screen
+        if self.web is not None:
+            self._call("loading", screen or False)
 
     def _theme(self) -> str:
         return "light" if self.settings.get("ui_theme") == "light" else "dark"
@@ -316,6 +323,7 @@ class ChatView(QWidget):
                 self.draft = False
             self._call("set", {**self._data, **self._controls, **self._voice_state(), **extra})
         self._call("ending", self.end_screen or False)
+        self._call("loading", self.load_screen or False)
 
     def toPlainText(self) -> str:  # noqa: N802 - the same call as the plain text area
         if self.text is not None:

@@ -73,7 +73,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
 
 
 def noted(text: str) -> str:
-    return f"{text}\n(I sent my notebook work.)"
+    return f"{text}\n(I sent a picture of my work.)"
 
 
 class LessonChat:

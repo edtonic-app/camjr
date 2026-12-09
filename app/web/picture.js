@@ -39,7 +39,7 @@ const Picture = (() => {
     const g = c.getContext("2d");
     g.scale(scale, scale);
     g.fillStyle = getComputedStyle($("shell")).backgroundColor;
-    if (g.fillStyle === "#000000" || /rgba\(0, 0, 0, 0\)/.test(getComputedStyle($("shell")).backgroundColor)) g.fillStyle = document.body.classList.contains("light") ? "#ffffff" : "#121a2b";
+    if (g.fillStyle === "#000000" || /rgba\(0, 0, 0, 0\)/.test(getComputedStyle($("shell")).backgroundColor)) g.fillStyle = document.body.classList.contains("light") ? "#f9f1de" : "#121a2b";
     g.fillRect(0, 0, w, h);
     const grid = $("grid");
     g.drawImage(grid, 0, 0, grid.clientWidth, grid.clientHeight);
@@ -56,7 +56,7 @@ const Picture = (() => {
     words(g, $("board"), origin);
     g.drawImage(ink, 0, 0, ink.clientWidth, ink.clientHeight);
     // the learner's tables cover what is under them, as they do on screen
-    g.fillStyle = document.body.classList.contains("light") ? "#ffffff" : "#0b1120";
+    g.fillStyle = document.body.classList.contains("light") ? "#f9f1de" : "#0b1120";
     sheet.querySelectorAll(".mytable table").forEach((t) => { const r = t.getBoundingClientRect(); g.fillRect(r.left - origin.left, r.top - origin.top, r.width, r.height); });
     sheet.querySelectorAll(".mytable th, .mytable td").forEach((cell) => { const r = cell.getBoundingClientRect(); g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--line2").trim(); g.strokeRect(r.left - origin.left, r.top - origin.top, r.width, r.height); });
     words(g, $("notes"), origin);

@@ -228,7 +228,7 @@ def _voice_self_test(out: str) -> int:
             engine = Engine(Path(where))
             engine.load()
             began = time.monotonic()
-            said = engine.sound("Look at your notebook. The side is 5 cm.")
+            said = engine.sound("Look at the question. The side is 5 cm.")
             took = time.monotonic() - began
             if len(said) < RATE:
                 raise RuntimeError("no speech was made")

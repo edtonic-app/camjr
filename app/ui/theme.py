@@ -3,18 +3,18 @@ from __future__ import annotations
 
 # v0.7.0 design tokens. Ink on paper, a fountain-pen blue for actions, one highlighter yellow for "today" and
 # "suggested", and one colour per subject used everywhere (dots, rings, stripes).
-STANDARD = {
-    "bg": "#f3f6fb", "panel": "#ffffff", "text": "#142136", "muted": "#566885", "faint": "#8a93a5",
-    "border": "#e2e8f2", "border_strong": "#cdd7e6", "hover": "#f1f3f7",
-    "side_bg": "#f8fafd", "side_text": "#374966", "side_head": "#566885", "side_active": "#e3ebfa",
-    "side_active_text": "#1d5fbf", "side_line": "#e2e8f2",
-    "accent": "#1d5fbf", "accent_hover": "#164fa3", "accent_text": "#ffffff", "accent_soft": "#eaf0fc",
-    "highlight": "#1d5fbf", "highlight_text": "#ffffff",
-    "warn_bg": "#fff7e3", "warn_text": "#6b4b00", "warn_border": "#f1d995",
-    "err_bg": "#fdeeee", "err_text": "#8a1c1c", "err_border": "#f1bcbc",
-    "ok_bg": "#eaf6ef", "ok_text": "#14532d", "ok_border": "#b3dcc3",
-    "info_bg": "#f0f4fc", "info_text": "#1e3a6b", "info_border": "#cbd8f0",
-    "demo_bg": "#f3ecfb", "demo_text": "#4a2380", "demo_border": "#ddcdf3", "input_bg": "#ffffff", "sel": "#e3ebfb",
+STANDARD = {   # 0.31.0: the light theme is sepia
+    "bg": "#f0e4cc", "panel": "#f9f1de", "text": "#3a2b18", "muted": "#6f5b3e", "faint": "#8d7a5b",
+    "border": "#e0cfa9", "border_strong": "#cfb98c", "hover": "#f4e9d2",
+    "side_bg": "#ecdfc3", "side_text": "#55432a", "side_head": "#6f5b3e", "side_active": "#e3cfa6",
+    "side_active_text": "#6f3b0c", "side_line": "#e0cfa9",
+    "accent": "#8a4b12", "accent_hover": "#6f3b0c", "accent_text": "#fdf7ea", "accent_soft": "#f0e0c0",
+    "highlight": "#8a4b12", "highlight_text": "#fdf7ea",
+    "warn_bg": "#f7e3b4", "warn_text": "#5f3d03", "warn_border": "#dfbd6f",
+    "err_bg": "#f4d9cb", "err_text": "#7f2418", "err_border": "#dcab97",
+    "ok_bg": "#e6e8c9", "ok_text": "#34491a", "ok_border": "#c3cc94",
+    "info_bg": "#e2e4d4", "info_text": "#244744", "info_border": "#bcc5ad",
+    "demo_bg": "#ecdfe4", "demo_text": "#5a2f5c", "demo_border": "#cfb4c2", "input_bg": "#fcf6e8", "sel": "#ead7ae",
 }
 HIGH_CONTRAST = {
     "bg": "#000000", "panel": "#0a0a0a", "text": "#ffffff", "muted": "#e6e6e6", "faint": "#e6e6e6",
