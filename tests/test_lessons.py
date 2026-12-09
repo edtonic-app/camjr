@@ -352,3 +352,21 @@ def test_a_notebook_picture_goes_once_and_the_saved_chat_stays_text(env):
     assert all(isinstance(m["content"], str) for m in chat.messages) and "picture of my work" in chat.messages[0]["content"]
     chat.send("next")
     assert all(isinstance(m["content"], str) for m in srv.bodies[-1]["messages"])
+
+
+def test_the_app_says_how_many_messages_the_learner_has_sent_on_the_same_question(env):
+    """0.32.6: the second message on one question tells the server to insist on a smaller step."""
+    db, _, settings = env
+    sid = _new_session(db)
+    srv = FakeServer(db, sid)
+    chat = LessonChat(db, settings, srv, sid)
+    asked = ('<say>Try this.</say><notebook action="new">\n? What is a theme?\n</notebook><state>open</state>'
+             '<heard>attempt</heard>')
+    kept = '<say>Nearly.</say><notebook action="keep"></notebook><state>open</state><heard>attempt</heard>'
+    chat.messages = [{"role": "user", "content": START_TEXT}, {"role": "assistant", "content": asked}]
+    first = chat.prepare("how would I know")
+    assert first["screen"] == "notebook3" and "stuck" not in first
+    chat.messages += [{"role": "user", "content": "how would I know"}, {"role": "assistant", "content": kept}]
+    assert chat.prepare("still lost")["stuck"] == 2
+    assert "stuck" not in chat.prepare("Give me a different question.", report=False)      # the app's own button
+    assert "stuck" not in chat.prepare("END SESSION", report=True)
