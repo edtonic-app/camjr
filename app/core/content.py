@@ -286,6 +286,17 @@ def curriculum_export(db: Database) -> dict:
             "edition": {k: edition[k] for k in ("edition_key", "title", "version_label")} if edition else None}
 
 
+def menu_export(db: Database) -> dict:
+    """0.32.0: the menu a new learner's computer gets from the server: subjects, topics, objective wording and which
+    objective comes before which. Never book, paper or mark-scheme text."""
+    menu = curriculum_export(db)
+    menu["prerequisites"] = [
+        {"lo_code": r["lo_code"], "prerequisite_lo_code": r["prerequisite_lo_code"]}
+        for r in db.repo.execute("SELECT lo_code, prerequisite_lo_code FROM lo_prerequisites WHERE status='verified' "
+                                 "ORDER BY lo_code, prerequisite_lo_code")]
+    return menu
+
+
 @dataclass
 class PublishJob:
     """Everything the background part of publishing needs - no database connections."""

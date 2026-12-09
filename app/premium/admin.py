@@ -148,13 +148,23 @@ class AdminClient(PremiumClient):
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise PremiumError("offline", "Can't reach the credits server.") from exc
 
-    def publish_lessons(self, charter: dict, objectives: list[dict], counts: dict, progress=None) -> dict:
+    def publish_lessons(self, charter: dict, objectives: list[dict], counts: dict, progress=None,
+                        menu: dict | None = None) -> dict:
         """Charter + every objective -> the server, then switch over. Background thread (no database)."""
         say = progress or (lambda text: None)
         say("Starting")
         version = int(self._admin("POST", "/v1/admin/lessons/begin", {})["version"])
         say("Sending the tutor charter")
         self._admin("PUT", "/v1/admin/lessons/charter", {"version": version, "charter": charter})
+        menu_sent = False
+        if menu is not None:
+            say("Sending the topic list")
+            try:
+                self._admin("PUT", "/v1/admin/lessons/menu", {"version": version, "menu": menu})
+                menu_sent = True
+            except PremiumError as exc:
+                if exc.code != "not_found":          # a server not yet deployed for 0.32.0: lessons still publish
+                    raise
         batch: list[dict] = []
         size = 0
         sent = 0
@@ -176,5 +186,6 @@ class AdminClient(PremiumClient):
         flush()
         say("Switching to the new lessons")
         done = self._admin("POST", "/v1/admin/lessons/commit", {"version": version, "expect": len(objectives), "counts": counts})
-        return {"version": int(done.get("version") or version), "objectives": int(done.get("objectives") or len(objectives))}
+        return {"version": int(done.get("version") or version), "objectives": int(done.get("objectives") or len(objectives)),
+                "menu_sent": menu_sent}
 

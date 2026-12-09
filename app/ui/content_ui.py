@@ -705,6 +705,35 @@ def remote_install_flow(parent, ctx, rp, auto: bool = False) -> bool:
     return True
 
 
+class MenuChecker(QObject):
+    """0.32.0: fetches the menu on a background thread (the database is only touched back on the main thread)."""
+    done = Signal(object, object)            # the server's answer or None, PremiumError code or None
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.busy = False
+
+    def start(self, client, have: int) -> bool:
+        if self.busy:
+            return False
+        self.busy = True
+        import threading
+
+        from app.premium.client import PremiumError
+
+        def run():
+            try:
+                answer, err = client.menu(have), None
+            except PremiumError as exc:
+                answer, err = None, exc.code
+            except Exception as exc:  # noqa: BLE001
+                answer, err = None, str(exc)
+            self.busy = False
+            self.done.emit(answer, err)
+        threading.Thread(target=run, name="menu-check", daemon=True).start()
+        return True
+
+
 class RemoteChecker(QObject):
     """Looks for new content through the connection on a background thread (never blocks the window)."""
     done = Signal(object, object)            # list of RemotePack or None, error text or None

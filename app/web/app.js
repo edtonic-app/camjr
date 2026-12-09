@@ -200,7 +200,7 @@ async function load(screen) {
 
 // ------------------------------------------------------------------ overview
 const noCurriculum = () => `<div class="card empty"><b>${isStudent() ? "Get the content to begin" : "Load the curriculum to begin"}</b>` +
-  (isStudent() ? `<button class="btn" data-act="sharing">Get content</button>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
+  (isStudent() ? `<p>Your topics arrive by themselves once a parent has signed in. Keep CamJr open and connected to the internet.</p>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
 // the latest three only: paused sessions must never take over the screen
 function pausedCard(d) {
   const rows = d.unfinished.slice(0, 3).map((u) => `<div class="task-item">${subjectIcon({ math: "MATH", eng: "ENG", sci: "SCI" }[u.subject])}` +

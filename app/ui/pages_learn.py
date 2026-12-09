@@ -67,10 +67,9 @@ class HomePage(Page):
             from app.core import content
             if content.role(self.ctx.settings) == "student":   # v0.11.1: the curriculum comes with the content
                 self.dyn.addWidget(empty_state(
-                    "Get the content to begin",
-                    "The objectives, questions and curriculum come from the Studio as a content pack. "
-                    "To look around first, switch to demo data in Settings > Data.",
-                    button("Get content", "Primary", lambda: self.ctx.navigate.emit("settings", None)), "learn"))
+                    "Getting your topics",
+                    "Your topics arrive by themselves once a parent has signed in. Keep CamJr open and connected "
+                    "to the internet.", None, "learn"))
                 return
             self.dyn.addWidget(empty_state(
                 "Load the curriculum to begin",

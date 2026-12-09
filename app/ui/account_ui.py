@@ -580,6 +580,9 @@ def ensure_linked(win, ctx) -> None:
     try:
         h = run_responsive(client.hello, busy_text="Checking this computer...", parent=win)
         if h.linked:
+            check = getattr(win, "maybe_check_content", None)
+            if check:
+                check()                                  # a reinstalled computer
             return
     except PremiumError:
         pass                                             # offline or no server: the gate says what to do
@@ -591,3 +594,7 @@ def open_gate(win, ctx) -> None:
     dlg.exec()
     if dlg.quit_requested or not client_for(ctx).is_linked():
         win.close()
+        return
+    check = getattr(win, "maybe_check_content", None)
+    if check:
+        check()                                          # 0.32.0: a new computer gets its topics straight away

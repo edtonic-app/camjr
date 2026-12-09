@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS lesson_staging (
   started_at INTEGER NOT NULL
 );
 
--- kind: 'charter' (the teaching wording, one file) or 'objective' (name = the objective code).
+-- kind: 'charter' (the teaching wording, one file), 'menu' (the topic list learners' computers get, one file) or 'objective' (name = the objective code).
 CREATE TABLE IF NOT EXISTS lesson_blob (
   version INTEGER NOT NULL,
   kind    TEXT NOT NULL,
