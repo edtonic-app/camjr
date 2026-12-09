@@ -525,3 +525,17 @@ button.stat-card.pick[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #63a4ff
 .update-ready p { margin: 0 0 6px; }
 .update-ready .bad { color: var(--status-danger-text, #ff7f7f); }
 .update-ready progress { width: 100%; height: 8px; margin: 4px 0 8px; }
+
+/* the topic card (0.32.4) */
+.modal-card.topic-card { width: min(860px, 100%); }
+.topic-card h2 { font-size: 24px; margin: 2px 0 12px; line-height: 1.2; }
+.ex-card { display: grid; gap: 16px; align-items: center; }
+.ex-card.has-art { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.ex-cartoon { margin: 0; }
+.ex-cartoon img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border-default); }
+.ex-about { margin: 0; font-size: 16px; line-height: 1.55; color: var(--text-primary); }
+.ex-card-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
+.ex-card-foot h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }
+.ex-actions { display: grid; gap: 8px; justify-items: center; min-width: 240px; }
+.ex-actions .btn.lg { width: 100%; justify-content: center; }
+@media (max-width: 760px) { .ex-card.has-art { grid-template-columns: 1fr; } }

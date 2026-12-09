@@ -161,11 +161,18 @@ const Geometry = (() => {
   }
 
   /* ---------------------------------------------------------------- Move: pick, drag, turn, flip, copy, delete */
-  const corners = (m) => (m.k === "poly" ? m.points.slice(0, -1) : m.k === "arc" ? [] : m.points);
+  const ink = (m) => m.tool === "pen" || m.tool === "high";           // pen and highlighter strokes move like drawn shapes (0.32.4)
+  const corners = (m) => (m.k === "poly" ? m.points.slice(0, -1) : m.k === "arc" || ink(m) ? [] : m.points);
   const bounds = (m) => { const x = m.points.map((q) => q[0]), y = m.points.map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
   function pick(p) {
-    return [...Tools.list()].reverse().find((m) => m.tool === "geo" &&
-      (m.points.length === 1 ? dist(p, m.points[0]) < 14 : m.points.some((q, i) => i && segment(p, m.points[i - 1], q) < 10))) || null;
+    Tools.list().filter(ink).forEach(Tools.flat);
+    return [...Tools.list()].reverse().find((m) => (m.tool === "geo" || ink(m)) && m.points &&
+      (m.points.length === 1 ? dist(p, m.points[0]) < 14 : m.points.some((q, i) => i && segment(p, m.points[i - 1], q) < (m.tool === "high" ? 14 : 10)))) || null;
+  }
+  // a small square on the picked shape that is dragged to zoom or skew it
+  function grip(g, grab, x, y, words) {
+    const h = add(g, "rect", { class: "g-grip", "data-grab": grab, x: x - 6, y: y - 6, width: 12, height: 12, rx: 2, "aria-label": words });
+    add(h, "title", {}, words);
   }
   function selection(g) {
     const [x0, y0, x1, y1] = bounds(sel);
@@ -174,6 +181,9 @@ const Geometry = (() => {
       add(g, "line", { class: "g-spread", x1: (x0 + x1) / 2, y1: y0 - 8, x2: (x0 + x1) / 2, y2: y0 - 28 });
       add(g, "circle", { class: "g-knob", "data-grab": "sel-turn", cx: (x0 + x1) / 2, cy: y0 - 30, r: 8, "aria-label": "Drag to turn" });
       corners(sel).forEach((q, i) => add(g, "circle", { class: "g-needle", "data-grab": "corner", "data-i": i, cx: q[0], cy: q[1], r: 6, "aria-label": "Drag this corner" }));
+      grip(g, "sel-zoom", x1 + 8, y1 + 8, "Drag to zoom in or out");
+      grip(g, "sel-skewv", x1 + 8, (y0 + y1) / 2, "Drag up or down to skew");
+      grip(g, "sel-skewh", (x0 + x1) / 2, y1 + 8, "Drag left or right to skew");
     }
     // sizes of the picked shape, except in exam mode
     if (!exam && (sel.k === "poly" || sel.k === "line" || sel.k === "arrow" || sel.k === "angle")) {
@@ -188,8 +198,8 @@ const Geometry = (() => {
     let x = Math.max(4, Math.min((x0 + x1) / 2 - wide / 2, $("sheet").clientWidth - wide - 4));
     names.forEach((t) => {
       const w = t.length * 7 + 18;
-      add(g, "rect", { class: "g-act", "data-grab": "act", "data-act": t, x, y: y1 + 16, width: w, height: 26, rx: 6 });
-      add(g, "text", { class: "g-act-text", x: x + w / 2, y: y1 + 33 }, t);
+      add(g, "rect", { class: "g-act", "data-grab": "act", "data-act": t, x, y: y1 + 24, width: w, height: 26, rx: 6 });
+      add(g, "text", { class: "g-act-text", x: x + w / 2, y: y1 + 41 }, t);
       x += w + 4;
     });
   }
@@ -241,6 +251,7 @@ const Geometry = (() => {
       if (grab === "act") { act(e.target.dataset.act); return; }
       if (grab === "sel-turn") { const [x0, y0, x1, y1] = bounds(sel), c = [(x0 + x1) / 2, (y0 + y1) / 2]; drag = { kind: "sel-turn", c, from: Math.atan2(p[1] - c[1], p[0] - c[0]), was: JSON.stringify(sel) }; }
       else if (grab === "corner") drag = { kind: "corner", i: Number(e.target.dataset.i) };
+      else if (grab === "sel-zoom" || grab === "sel-skewv" || grab === "sel-skewh") drag = { kind: grab, from: p, box: bounds(sel), was: JSON.stringify(sel) };
       else { sel = pick(p); if (sel) drag = { kind: "sel", from: p, was: JSON.stringify(sel) }; }
     } else if (tool === "polygon" && sides > 2) {
       drag = { kind: "shape", from: snap(p), shape: "regular" };
@@ -282,7 +293,7 @@ const Geometry = (() => {
       render(); return;
     }
     if (!drag) return;
-    if (drag.kind === "sel" || drag.kind === "sel-turn" || drag.kind === "corner") {
+    if (drag.kind === "sel" || drag.kind === "sel-turn" || drag.kind === "corner" || /^sel-(zoom|skew)/.test(drag.kind)) {
       if (!drag.begun) { Tools.begin(); drag.begun = true; }
       if (drag.kind === "corner") {
         const q = round(snap(p, 8));
@@ -291,7 +302,17 @@ const Geometry = (() => {
       } else {
         const was = JSON.parse(drag.was);
         sel.points = was.points; if (was.c) sel.c = was.c;
-        if (drag.kind === "sel") {
+        if (drag.kind === "sel-zoom") {
+          const [x0, y0] = drag.box, a = [drag.from[0] - x0, drag.from[1] - y0], l = a[0] * a[0] + a[1] * a[1] || 1;
+          const f = Math.max(0.2, Math.min(6, ((p[0] - x0) * a[0] + (p[1] - y0) * a[1]) / l));
+          each(sel, (q) => [x0 + (q[0] - x0) * f, y0 + (q[1] - y0) * f]);
+        } else if (drag.kind === "sel-skewv") {
+          const [x0, y0, x1, y1] = drag.box, cx = (x0 + x1) / 2, k = Math.max(-3, Math.min(3, (p[1] - drag.from[1]) / Math.max(24, (x1 - x0) / 2)));
+          each(sel, (q) => [q[0], q[1] + k * (q[0] - cx)]);
+        } else if (drag.kind === "sel-skewh") {
+          const [x0, y0, x1, y1] = drag.box, cy = (y0 + y1) / 2, k = Math.max(-3, Math.min(3, (p[0] - drag.from[0]) / Math.max(24, (y1 - y0) / 2)));
+          each(sel, (q) => [q[0] + k * (q[1] - cy), q[1]]);
+        } else if (drag.kind === "sel") {
           const d = [p[0] - drag.from[0], p[1] - drag.from[1]], first = [was.points[0][0] + d[0], was.points[0][1] + d[1]], on = grid(first);
           each(sel, (q) => [q[0] + d[0] + on[0] - first[0], q[1] + d[1] + on[1] - first[1]]);
         } else {
@@ -374,7 +395,30 @@ const Geometry = (() => {
   function pressed() {
     document.querySelectorAll("[data-geo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.geo === tool)));
     svg().classList.toggle("on", !!tool);
-    $("sides").hidden = tool !== "polygon";
+    placeSides();
+  }
+  /* the polygon choices hang off the Polygon button itself, so choosing a shape never means looking elsewhere (0.32.4) */
+  const SIDES = [[0, "Click your own corners", "wide"], [3, "Triangle"], [5, "Pentagon"], [6, "Hexagon"], [7, "Heptagon"], [8, "Octagon"], [9, "Nonagon"], [10, "Decagon"], [12, "Dodecagon"]];
+  function buildSides() {
+    const menu = $("sidesMenu");
+    SIDES.forEach(([n, name, wide]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "menuitemradio"); b.dataset.sides = n; b.textContent = name; if (wide) b.className = wide;
+      b.addEventListener("click", () => { sides = n; pending = preview = null; checkSides(); render(); });
+      menu.appendChild(b);
+    });
+    checkSides();
+  }
+  function checkSides() { $("sidesMenu").querySelectorAll("[data-sides]").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.sides) === sides))); }
+  function placeSides() {
+    const menu = $("sidesMenu"), on = tool === "polygon";
+    menu.hidden = !on;
+    if (!on) return;
+    const b = document.querySelector('[data-geo="polygon"]'), room = $("geoTools").parentElement.clientHeight;
+    const top = Math.max(0, Math.min(b.offsetTop - 6, room - menu.offsetHeight - 6));
+    menu.style.top = top + "px";
+    menu.style.setProperty("--arrow", Math.max(8, b.offsetTop + b.offsetHeight / 2 - top - 8) + "px");
+    menu.style.left = $("geoTools").offsetWidth + 6 + "px";
   }
   const HIDDEN_IN_EXAM = ["protractor", "angle", "tri", "rtri", "rect", "polygon", "circle"];
 
@@ -394,7 +438,7 @@ const Geometry = (() => {
       Tools.redraw();
     });
     $("paper").addEventListener("change", () => Tools.setPaper($("paper").value));
-    $("sides").addEventListener("change", () => { sides = Number($("sides").value) || 0; pending = preview = null; render(); });
+    buildSides();
   }
   return {
     init, render, between,

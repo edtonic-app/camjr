@@ -249,17 +249,18 @@ const Subjects = (() => {
       draws ? ["move", "ruler", "compass", "protractor", "line", "arrow", "point", "angle", "tri", "rtri", "rect", "polygon", "circle", "paper", "exam", "graph"] : [],
       subject === "ENG" ? ["terms"] : [], subject === "SCI" ? ["science"] : [], d.maths ? ["calc"] : []));
     document.querySelectorAll("[data-tool]").forEach((b) => { b.hidden = !have.has(b.dataset.tool); });
-    let rail = false;
-    document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = !have.has(b.dataset.geo); rail = rail || have.has(b.dataset.geo); });
+    let drawing = false;
+    document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = !have.has(b.dataset.geo); drawing = drawing || have.has(b.dataset.geo); });
     $("paper").hidden = !have.has("paper"); $("exam").hidden = !have.has("exam");
-    $("geoTools").hidden = !(rail || have.has("paper"));
-    if (!rail) Geometry.release();
     $("addTable").hidden = !have.has("table");
-    // the quiet screen (0.32.3): with nothing to write or draw with, Undo, Redo, Convert and Clear have nothing to do either
-    const marks = ["pen", "high", "type", "erase", "table"].some((k) => have.has(k)) || rail;
-    ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !marks; });
+    // one rail holds every tool: it shows when any of them does (0.32.4)
+    const anyTool = [...$("geoTools").querySelectorAll(":scope > button")].some((b) => !b.hidden);
+    $("geoTools").hidden = !anyTool;
+    if (!drawing) Geometry.release();
+    // with nothing to write or draw with, Undo, Redo, Convert and Clear have nothing to do either
+    ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !anyTool; });
     const bar = $("shell").querySelector(".tools");
-    bar.hidden = ![...bar.querySelectorAll("button")].some((b) => !b.hidden);
+    bar.hidden = ![...bar.querySelectorAll("button, select")].some((b) => !b.hidden);
     document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()); });
     $("symbolsBtn").hidden = !have.has("keys");
     if (!have.has("keys")) $("symbols").hidden = true;

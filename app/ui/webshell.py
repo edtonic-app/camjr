@@ -495,6 +495,51 @@ class Bridge(QObject):
         from app.ui import studio_api
         return studio_api.point(self.ctx, code)
 
+    def api_studio_cartoon(self, code):
+        from app.ui import studio_api
+        return studio_api.cartoon(self.ctx, code)
+
+    def api_studio_cartoon_file(self, code):
+        """Add the picture from a file the person chooses."""
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QFileDialog
+        from app.ui import studio_api
+        path, _ = QFileDialog.getOpenFileName(self.window, "Choose the cartoon picture", "", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if not path:
+            return None
+        image = QImage(path)
+        if image.isNull():
+            raise Notice("That file could not be read as a picture.")
+        studio_api.cartoon_store(self.ctx, code, image)
+        return studio_api.cartoon(self.ctx, code)
+
+    def api_studio_cartoon_paste(self, code):
+        """Add the picture that was copied (right-click > Copy image in the browser, or a screenshot)."""
+        from PySide6.QtGui import QGuiApplication
+        from app.ui import studio_api
+        image = QGuiApplication.clipboard().image()
+        if image.isNull():
+            raise Notice("There is no picture on the clipboard. Copy the picture first (right-click it > Copy image).")
+        studio_api.cartoon_store(self.ctx, code, image)
+        return studio_api.cartoon(self.ctx, code)
+
+    def api_studio_cartoon_text(self, code, about="", alt=""):
+        from app.core import cartoons
+        from app.ui import studio_api
+        cartoons.save_text(self.ctx.paths, code, about, alt)
+        return studio_api.cartoon(self.ctx, code)
+
+    def api_studio_cartoon_remove(self, code):
+        from app.core import cartoons
+        from app.ui import studio_api
+        cartoons.remove(self.ctx.paths, code)
+        return studio_api.cartoon(self.ctx, code)
+
+    def api_studio_copy(self, text):
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.clipboard().setText(str(text))
+        return True
+
     def api_studio_open_original(self, source_id=None, source_key=None):
         from app.core import duplicates
         from app.ui.duplicates_ui import open_original

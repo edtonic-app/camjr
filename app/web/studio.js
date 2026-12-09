@@ -409,8 +409,42 @@ async function openPoint(code) {
     <div class="db scroll"><div><span class="mono" style="font-weight:600;color:var(--gold)">${esc(d.code)}</span> ${stateBadge(d.state)}
       <div style="font-size:13px;margin-top:6px;line-height:1.5;user-select:text">${esc(d.text)}</div><div class="faint" style="font-size:11px;margin-top:4px">${esc(d.strand)}</div></div>
       ${d.gaps.length ? `<div class="quote" style="color:#F87171">${esc(d.gaps.join(" · "))}</div>` : ""}
-      <div class="list"><span class="cap" style="font-size:10px">Linked content (${d.links.length}) - click one to see it</span>${links}</div></div>`;
+      <div class="list"><span class="cap" style="font-size:10px">Linked content (${d.links.length}) - click one to see it</span>${links}</div>
+      <div id="pcartoon" class="list"></div></div>`;
   dr.classList.remove("hidden");
+  drawCartoon(await api("studio_cartoon", { code: d.code }));
+}
+
+// ------------------------------------------------------------------ topic cartoon (v0.32.4): one picture at a time, made by hand
+function drawCartoon(c) {
+  const box = $("#pcartoon"); if (!box || !c || c.gone) return;
+  box.dataset.code = c.code;
+  box.innerHTML = `<span class="cap" style="font-size:10px">Topic cartoon - what the learner sees on this topic's card</span>
+    ${c.image ? `<img alt="" src="${c.image}" style="width:100%;border-radius:8px;border:1px solid var(--line,#333)">`
+      : `<div class="more-note">No cartoon yet. Copy the prompt, make the picture in your image tool, copy the picture, then press Paste picture.</div>`}
+    <label class="cap" style="font-size:10px;margin-top:8px;display:block">Short description (2-3 sentences, shown to the learner)</label>
+    <textarea id="cartoon-about" rows="4" style="width:100%;margin-top:4px" placeholder="Say in plain words what this topic is about.">${esc(c.about)}</textarea>
+    <input id="cartoon-alt" style="width:100%;margin-top:6px" placeholder="What the picture shows (for screen readers)" value="${esc(c.alt)}">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn" data-cartoon="copy">Copy prompt</button>
+      <button class="btn" data-cartoon="paste">Paste picture</button>
+      <button class="btn" data-cartoon="file">Choose file…</button>
+      <button class="btn gold" data-cartoon="text">Save description</button>
+      ${c.image || c.about ? `<button class="btn danger" data-cartoon="remove">Remove</button>` : ""}
+    </div>
+    ${c.built_in ? `<div class="faint" style="font-size:11px;margin-top:6px">This one came with the app. Adding your own replaces it.</div>` : ""}`;
+  box._prompt = c.prompt;
+}
+
+async function cartoonAction(kind) {
+  const box = $("#pcartoon"); if (!box) return; const code = box.dataset.code;
+  if (kind === "copy") { if (await api("studio_copy", { text: box._prompt || "" })) toast("Prompt copied. Paste it into your image tool."); return; }
+  let r = null;
+  if (kind === "paste") r = await api("studio_cartoon_paste", { code });
+  else if (kind === "file") r = await api("studio_cartoon_file", { code });
+  else if (kind === "text") r = await api("studio_cartoon_text", { code, about: $("#cartoon-about").value, alt: $("#cartoon-alt").value });
+  else if (kind === "remove") r = await api("studio_cartoon_remove", { code });
+  if (r) { drawCartoon(r); toast(kind === "remove" ? "Cartoon removed." : "Saved."); }
 }
 
 // ------------------------------------------------------------------ viewer (v0.16.4): exactly what is linked
@@ -489,6 +523,7 @@ document.addEventListener("click", async (e) => {
   if (ds.src) { openInspector(Number(ds.src)); return; }
   if (ds.csubj !== undefined) { S.csubject = ds.csubj; loadCurriculum(); return; }
   if (ds.toggle) { S.collapsed[ds.toggle] = !S.collapsed[ds.toggle]; loadCurriculum(); return; }
+  if (ds.cartoon) { cartoonAction(ds.cartoon); return; }
   if (ds.point) { openPoint(ds.point); return; }
 });
 

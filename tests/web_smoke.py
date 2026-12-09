@@ -342,8 +342,10 @@ lesson_shot("09-lesson-question")
 check(run_js("window.pwned === undefined && !document.querySelector('#board script, #board svg')"),
       "a drawing is only a picture")
 check(until(lambda: run_js("document.querySelector('.b-diagram img').naturalWidth > 0"), 10), "the drawing shows")
-# the voice is off here, so the words run at reading pace before the line fades
-check(until(lambda: run_js("document.getElementById('voice').classList.contains('drifting')"), 70), "the spoken line fades")
+# the voice is off here, so the words run at reading pace; the line then stays until the tutor says something new (0.32.4)
+check(until(lambda: run_js("document.querySelectorAll('.voice-text span:not(.shown)').length === 0"), 70), "the whole spoken line shows")
+wait(4000)
+check(run_js("!document.getElementById('voice').classList.contains('drifting') && document.querySelectorAll('.voice-text span.shown').length > 3"), "the spoken line stays")
 check(run_js("!!document.querySelector('.b-question')"), "the question stays")
 run_js("var a=document.getElementById('answer'); a.value='10'; document.getElementById('send').click()")
 check(until(lambda: sent == ["10"]), "what is typed reaches the app")
@@ -468,7 +470,7 @@ check(str(run_js("Picture.make().slice(0, 22)")).startswith("data:image/"), "the
 check(run_js("Picture.make().length") > 3000, "the picture is not empty")
 view.subject = "ENG"
 view.show_chat(solved)
-check(until(lambda: run_js("!document.querySelector('[data-drawer=terms]').hidden && document.getElementById('geoTools').hidden")),
+check(until(lambda: run_js("!document.querySelector('[data-drawer=terms]').hidden && document.querySelector('[data-geo=compass]').hidden && !document.querySelector('[data-tool=pen]').hidden")),
       "English offers literary terms, not compasses")
 check(run_js("document.querySelector('[data-drawer=terms]').click(); document.querySelectorAll('#drawer .term').length") > 15, "the terms are listed")
 errs2 = getattr(view.web.page(), "errors", [])

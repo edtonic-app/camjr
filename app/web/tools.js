@@ -280,7 +280,7 @@ const Tools = (() => {
   }
 
   function words(text, problem) {
-    $("convert").textContent = "Convert to text";
+    $("convert").textContent = "Convert";
     if (text) app.insert(text);
     const n = $("voiceNote");
     n.textContent = problem || "Check what was read before you send it.";
@@ -402,6 +402,8 @@ const Tools = (() => {
     signature: () => JSON.stringify(list().filter((m) => m.tool !== "paper")),
     add(m) { remember(); list().push(m); changed(); },
     release() { if (tool) { tool = null; pressed(); } },
+    // a pen or highlighter stroke is kept in the page's own units; Move works in screen units, so bring it across first
+    flat(m) { const k = scaleOf(m); if (m.tool !== "geo" && m.points && k !== 1) { m.points = m.points.map((v) => [Math.round(v[0] * k * 10) / 10, v[1]]); m.width = sheet().clientWidth; } },
     read: words,
     load(saved) { marks = JSON.parse(JSON.stringify(saved || {})); page = "0"; history = []; future = []; Geometry.reset(); redraw(); },
     page(n) { if (String(n) !== page) { page = String(n); history = []; future = []; Geometry.reset(); } redraw(); },
