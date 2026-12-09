@@ -21,63 +21,39 @@ const Explore = (() => {
     const found = VERBS.find(([v]) => first === v || first === v + "s");
     return found ? [found[0], found[1]] : null;
   }
-  // what the student reads about their progress, in plain words (0.32.3): the records keep their own wording
+  /* The topic card (0.32.4): a short description, a newspaper-style cartoon where there is one, and where the learner stands.
+     Cartoons and descriptions come with the objective (o.cartoon), made in Studio. A topic without one shows words and progress only. */
   const STEP_WORDS = ["Not demonstrated yet", "Can recall it", "Understands it", "Can use it", "Can analyse it", "Can judge it and make something with it"];
-  function plainReason(o) {
-    const r = String(o.reason || o.status_reason || "");
-    const pct = (r.match(/(\d+)%/) || [])[1];
-    if (/Independent practice recorded/i.test(r)) return "You have practised this on your own. Your understanding hasn't been assessed yet.";
-    if (/Introduced; no independent/i.test(r)) return "You have been introduced to this, but you haven't tried it on your own yet.";
-    if (/No activity recorded/i.test(r)) return "You haven't started this yet.";
-    if (/Conflicting recent results/i.test(r)) return "Your recent results don't agree, so a short check is the best next step.";
-    if (/below 60%/i.test(r)) return `Your latest check was ${pct}%. Work on the parts you found difficult.`;
-    if (/60-79%/i.test(r)) return `Your latest check was ${pct}%. Keep practising to reach 80%.`;
-    if (/80% or above/i.test(r)) return `Your latest check was ${pct}%. That shows you understand it.`;
-    return r;
-  }
-  // five steps with a name at each end and the state in words, so colour is never the only signal
-  function progress(o, n) {
+  function progress(n) {
     const status = STEP_WORDS[n] || STEP_WORDS[0];
     return `<div class="ex-progress"><div class="ex-scale"><span aria-hidden="true">Not demonstrated</span>` +
       `<p class="ex-level" role="img" aria-label="Understanding level: ${esc(status)}, ${n} of 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</p><span aria-hidden="true">Mastered</span></div>` +
-      `<p class="ex-status"><strong>${esc(status)}</strong> · ${n} of 5</p>${plainReason(o) ? `<p class="subtle">${esc(plainReason(o))}</p>` : ""}</div>`;
+      `<p class="ex-status"><strong>${esc(status)}</strong> · ${n} of 5</p></div>`;
   }
-  function meaningBody(o, who) {
-    const verb = expects(o.text);
-    // the highest step shown without help; the last two kinds of thinking share the fifth dot
-    const n = Object.entries(o.steps || {}).reduce((m, [k, v]) => (v.shown ? Math.max(m, LEVEL[k] || 0) : m), 0);
-    if (who === "parent") {
-      return `<h4>Where it stands</h4><p>${o.sessions ? `${o.sessions} finished lesson${o.sessions === 1 ? "" : "s"} on this.` : "No finished lesson on this yet."}` +
-        `${o.last_score === null || o.last_score === undefined ? " No score recorded yet." : ` Latest score: ${Math.round(o.last_score)}%.`}</p>` +
-        `<h4>How you can help, without knowing the subject</h4><ul class="bullets"><li>Ask: “Can you teach me this in your own words?”</li>` +
-        `<li>Ask for one example of their own, not one from the lesson.</li>${verb ? `<li>The wording starts with “${esc(verb[0])}”: ${esc(verb[1].replace("you ", "they "))}</li>` : ""}</ul>` +
-        `<h4>Understanding level</h4>${progress(o, n)}`;
-    }
-    return `<h4>What you should be able to do</h4>${verb ? `<p>${esc(verb[1])}</p>` : ""}` +
-      `<ul class="bullets"><li>Do it without looking at your notes.</li><li>Use it on something new.</li><li>Say where a common mistake could happen.</li></ul>` +
-      `<h4>Your progress</h4>${progress(o, n)}`;
+  const level = (o) => Object.entries(o.steps || {}).reduce((m, [k, v]) => (v.shown ? Math.max(m, LEVEL[k] || 0) : m), 0);
+  // 2-3 plain sentences; never the official wording again, and never the title again
+  function about(o) {
+    const made = (o.cartoon || {}).about, text = String(made || o.blurb || o.plain || "").trim();
+    return text && text.toLowerCase().replace(/[.\s]+$/, "") !== String(o.title || "").toLowerCase().replace(/[.\s]+$/, "") ? text : "";
   }
-  function meaning(o, who = state.who) {
-    const plain = (o.plain || "").trim();
-    const tab = (k, n) => `<button class="tab-btn ${who === k ? "active" : ""}" data-who="${k}" aria-pressed="${who === k}">${n}</button>`;
-    return `<div class="ex-meaning"><h4>What you need to understand</h4><p>${esc(plain || o.text)}</p>${plain && plain !== o.text ? `<p class="subtle">Official wording: ${esc(o.text)}</p>` : ""}` +
-      `<div class="tab-group" role="group" aria-label="Who is reading">${tab("student", "Student view")}${tab("parent", "Parent view")}</div><div class="ex-who">${meaningBody(o, who)}</div></div>`;
+  function cartoon(o) {
+    const c = o.cartoon;
+    return c && c.image ? `<figure class="ex-cartoon"><img src="${c.image}" alt="${esc(c.alt || "A cartoon about " + o.title)}"></figure>` : "";
   }
-  function bindMeaning(root, o) {
-    root.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-who]"); if (!b) return;
-      state.who = b.dataset.who;
-      root.querySelectorAll("[data-who]").forEach((x) => { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", String(x === b)); });
-      root.querySelector(".ex-who").innerHTML = meaningBody(o, state.who);
-    });
+  function meaning(o, opts = {}) {
+    const text = about(o), art = opts.cartoon === false ? "" : cartoon(o);
+    return `<div class="ex-card${art ? " has-art" : ""}">${art}<div class="ex-side">${text ? `<p class="ex-about">${esc(text)}</p>` : ""}</div></div>` +
+      `<div class="ex-card-foot"><div><h4>Your understanding</h4>${progress(level(o))}</div>${opts.actions || ""}</div>`;
   }
+  function bindMeaning() {}
+
   async function detail(panel, loId, who) {
     panel.innerHTML = `<p class="subtle">Opening…</p>`;
     panel.dataset.lo = loId;
     const o = await api("objective", { lo_id: loId });
     if (!o || !o.lo_id || panel.dataset.lo !== String(loId)) return;
     const box = document.createElement("div");
-    box.innerHTML = `<div class="eyebrow">${esc(o.code)} · ${esc(o.strand)}</div><h3>${esc(o.title)}</h3>${meaning(o, who || state.who)}` +
+    box.innerHTML = `<div class="eyebrow">${esc(o.code)} · ${esc(o.strand)}</div><h3>${esc(o.title)}</h3>${meaning(o, { cartoon: false })}` +
       `${(o.prerequisites || []).length ? `<h4>Builds on</h4><p>${o.prerequisites.map((p) => esc(p.title)).join(" · ")}</p>` : ""}` +
       `<div class="row wrap"><button class="btn" data-preview="${o.lo_id}">Practise</button></div>`;
     panel.innerHTML = ""; panel.appendChild(box); bindMeaning(box, o);

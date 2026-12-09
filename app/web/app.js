@@ -271,27 +271,21 @@ function renderMap() {
 
 // ------------------------------------------------------------------ practise window
 function closeModal() { document.querySelectorAll(".modal-backdrop").forEach((m) => m.remove()); }
-// what each kind of lesson is called to a learner, and the words on the one main button (0.32.3)
-const NEXT_STEP = { tutoring: ["Start learning", "Learn it"], practice: ["Start practising", "Practise"], diagnosis: ["Work on what you find difficult", "Work on what you find difficult"],
-  reassessment: ["Show what you know", "Show what you know"], retrieval: ["Start revising", "Revise it"] };
-async function preview(loId, type = null) {
+// the topic card (0.32.4): title, a few words, a cartoon, where you stand, and one clear way to begin
+async function preview(loId) {
   const o = await api("objective", { lo_id: loId });
   if (!o || !o.lo_id) return;
-  const chosen = type || o.session_type;
   closeModal();
-  const word = (k, i) => (NEXT_STEP[k] || [])[i] || k;
-  const main = chosen === "practice" && o.sessions ? "Continue practising" : word(chosen, 0);
-  const others = o.types.filter((t) => t.key !== chosen);
+  const go = (type) => esc(JSON.stringify({ subject: o.subject_code, lo_id: o.lo_id, session_type: type }));
+  const actions = `<div class="ex-actions"><button class="btn lg" data-start="${go("tutoring")}">Start learning →</button>` +
+    `<div class="other-steps" role="group" aria-label="Other ways to work on this">` +
+    `<button class="link-btn" data-start="${go("retrieval")}">Revise</button><button class="link-btn" data-start="${go("practice")}">Practise</button><button class="link-btn" data-start="${go("reassessment")}">Test myself</button></div></div>`;
   const m = document.createElement("div"); m.className = "modal-backdrop";
-  m.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mTitle">` +
+  m.innerHTML = `<div class="modal-card topic-card" role="dialog" aria-modal="true" aria-labelledby="mTitle">` +
     `<div class="modal-head"><div><div class="eyebrow">${esc(o.code)} · ${esc(o.strand)}</div><h2 id="mTitle">${esc(o.title)}</h2></div>` +
     `<button class="icon-btn" data-act="close" aria-label="Close" title="Close">×</button></div>` +
-    `${Explore.meaning(o)}` +
-    `<section class="next-step"><h4>${chosen === o.session_type ? "Recommended next step" : "Your next step"}</h4>` +
-    `<button class="btn lg" data-start="${esc(JSON.stringify({ subject: o.subject_code, lo_id: o.lo_id, session_type: chosen }))}">${esc(main)} →</button>` +
-    `<div class="other-steps" role="group" aria-label="Other ways to work on this"><span>Or:</span>${others.map((t) => `<button class="link-btn" data-modal-type="${t.key}" data-lo="${o.lo_id}">${esc(word(t.key, 1))}</button>`).join("")}</div></section></div>`;
+    `${Explore.meaning(o, { actions })}</div>`;
   document.body.appendChild(m);
-  Explore.bindMeaning(m, o);
   m.querySelector(".btn.lg").focus({ preventScroll: true });
 }
 
@@ -450,9 +444,9 @@ function toolsCard(d) {
   const rows = t.groups.map((g) => `<tr class="tool-group"><th colspan="${d.subjects.length + 1}">${esc(g.name)}</th></tr>` +
     g.items.map((i) => `<tr><td>${esc(i.label)}</td>` + d.subjects.map((s) =>
       `<td class="mid"><input type="checkbox" data-tool-box="${esc(i.key)}" data-for="${s.code}" aria-label="${esc(i.label)} for ${esc(s.name)}" ${t.chosen[s.code].includes(i.key) ? "checked" : ""}></td>`).join("") + `</tr>`).join("")).join("");
-  return `<article class="card wide">${cardHead("Lesson tools", "The lesson screen starts quiet, with no tool buttons. Tick what it should offer in each subject.")}` +
+  return `<article class="card wide">${cardHead("Lesson tools", "Tick what the lesson screen should offer in each subject.")}` +
     `<div class="table-wrap"><table class="tool-table"><thead><tr><th>Tool</th>${d.subjects.map((s) => `<th class="mid">${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>` +
-    `<div class="modal-actions"><button class="btn secondary" data-act="tools-default">Quiet screen (none)</button><button class="btn secondary" data-act="tools-all">Switch everything on</button><button class="btn" data-act="tools-save">Save</button></div></article>`;
+    `<div class="modal-actions"><button class="btn secondary" data-act="tools-default">Back to the usual set</button><button class="btn secondary" data-act="tools-none">Quiet screen (none)</button><button class="btn" data-act="tools-save">Save</button></div></article>`;
 }
 // a heading that opens and closes what is under it
 const fold = (key, title, body, open) => { const on = S.folds && key in S.folds ? S.folds[key] : open; return `<button class="fold-head" data-fold="${key}" aria-expanded="${on}">${title}</button><div class="fold${on ? "" : " shut"}"><div>${body}</div></div>`; };
@@ -521,7 +515,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (ds.start) { t.disabled = true; closeModal(); await api("start", JSON.parse(ds.start)); t.disabled = false; return; }
-  if (ds.modalType) { preview(Number(ds.lo), ds.modalType); return; }
   if (ds.preview) { preview(Number(ds.preview)); return; }
   if (ds.subject) { go("curriculum", { subject: ds.subject }); return; }
   if (ds.mapSubject !== undefined) { S.map.subject = ds.mapSubject; keepScroll(renderMap); return; }
@@ -575,10 +568,10 @@ document.addEventListener("click", async (e) => {
     }
     case "tools-default":
       document.querySelectorAll("[data-tool-box]").forEach((b) => { b.checked = S.settings.tools.defaults[b.dataset.for].includes(b.dataset.toolBox); });
+      toast("Press Save to keep the usual set"); break;
+    case "tools-none":
+      document.querySelectorAll("[data-tool-box]").forEach((b) => { b.checked = false; });
       toast("Press Save to keep the quiet screen"); break;
-    case "tools-all":
-      document.querySelectorAll("[data-tool-box]").forEach((b) => { b.checked = S.settings.tools.everything[b.dataset.for].includes(b.dataset.toolBox); });
-      toast("Press Save to keep this set"); break;
     case "tools-save": {
       const tools = {};
       document.querySelectorAll("[data-tool-box]").forEach((b) => { (tools[b.dataset.for] = tools[b.dataset.for] || []); if (b.checked) tools[b.dataset.for].push(b.dataset.toolBox); });

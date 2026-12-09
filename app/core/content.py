@@ -243,6 +243,13 @@ def fingerprint(db: Database) -> str:
             parts.append(k)
     except sqlite3.OperationalError:
         pass
+    try:                       # 0.32.4: topic cartoons count too, but only once there are some
+        from app.core import cartoons
+        k = cartoons.stamp(db.paths)
+        if k[0]:
+            parts.append(k)
+    except (OSError, AttributeError):
+        pass
     return hashlib.sha1(json.dumps([list(p) for p in parts]).encode()).hexdigest()[:16]
 
 
@@ -308,6 +315,7 @@ class PublishJob:
     manifest: dict
     tmpdir: str
     result: dict = field(default_factory=dict)
+    cartoons: list = field(default_factory=list)       # 0.32.4: topic cartoons to put in the pack
 
 
 def prepare_publish(db: Database, paths: Paths, settings: Settings, notes: str = "") -> PublishJob:
@@ -361,7 +369,12 @@ def prepare_publish(db: Database, paths: Paths, settings: Settings, notes: str =
     server = canonical_server((settings.data.get("premium") or {}).get("server"))
     if server.startswith("https://"):
         manifest["premium_server"] = server      # 5 Dec 2026: learners' computers use the Studio's credits server
-    return PublishJob(Path(c["folder"]), version, snap, cur, srcs, manifest, tmpdir)
+    from app.core import cartoons
+    made = cartoons.export(paths)
+    manifest["cartoons"] = len([m for m in made if not m.get("hidden")])
+    job = PublishJob(Path(c["folder"]), version, snap, cur, srcs, manifest, tmpdir)
+    job.cartoons = made
+    return job
 
 
 def run_publish(job: PublishJob, progress=None) -> dict:
@@ -382,8 +395,12 @@ def run_publish(job: PublishJob, progress=None) -> dict:
         if progress:
             progress("Writing the content pack")
         cur = json.dumps(job.curriculum, ensure_ascii=False, indent=1).encode("utf-8")
+        from app.core import cartoons
+        made_index = json.dumps(cartoons.pack_index(job.cartoons), ensure_ascii=False, indent=1).encode("utf-8")
         job.manifest["files"] = {"repository.db": _sha256(job.snapshot),
                                  "curriculum.json": hashlib.sha256(cur).hexdigest()}
+        if job.cartoons:
+            job.manifest["files"]["cartoons/index.json"] = hashlib.sha256(made_index).hexdigest()
         rel = releases_dir(job.folder)
         rel.mkdir(parents=True, exist_ok=True)
         name = f"stage9-content-v{job.version:04d}.zip"
@@ -391,6 +408,11 @@ def run_publish(job: PublishJob, progress=None) -> dict:
         with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(job.snapshot, "repository.db")
             z.writestr("curriculum.json", cur)
+            if job.cartoons:
+                z.writestr("cartoons/index.json", made_index)
+                for m in job.cartoons:
+                    if m.get("local"):
+                        z.write(m["local"], "cartoons/" + m["file"])
             z.writestr("manifest.json", json.dumps(job.manifest, indent=1, ensure_ascii=False))
         final = rel / name
         if final.exists():
@@ -446,6 +468,9 @@ def run_install_files(job: InstallJob, progress=None) -> InstallJob:
                                "(Settings > About > Check for updates now).")
         z.extract("repository.db", job.tmpdir)
         cur = z.read("curriculum.json")
+        for name in z.namelist():                      # 0.32.4: topic cartoons ride in the pack
+            if name.startswith("cartoons/") and not name.endswith("/") and "/" not in name[len("cartoons/"):] and ".." not in name:
+                z.extract(name, job.tmpdir)
     job.repo_file = Path(job.tmpdir) / "repository.db"
     files = job.manifest.get("files") or {}
     if files.get("repository.db") and _sha256(job.repo_file) != files["repository.db"]:
@@ -544,6 +569,8 @@ def apply_install(db: Database, paths: Paths, settings: Settings, job: InstallJo
             from app.core import repository
             repository.log_change(db, "replace_library", "content_pack", f"v{job.pack.version}", reason, confirmed_by,
                                   str(bk), {"earlier": earlier})
+        from app.core import cartoons
+        cartoons.install(paths, Path(job.tmpdir) / "cartoons", replace=role(settings) != "studio")
         stats = {}
         cur = job.curriculum or {}
         if cur.get("subjects"):

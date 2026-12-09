@@ -555,3 +555,36 @@ def page_image(ctx, key: str, page: int, max_side: int = 1500) -> dict:
                 "src": "data:image/jpeg;base64," + base64.b64encode(bytes(buf.data())).decode("ascii")}
     finally:
         rd.close()
+
+
+# ------------------------------------------------------------------------------------------ topic cartoons (0.32.4)
+def cartoon(ctx, code: str) -> dict:
+    """One syllabus point's cartoon panel: what there is, and the prompt to make it."""
+    from app.core import cartoons
+    from app.ui import web_api
+    o = curriculum.objective(ctx.db, lo_code=code)
+    if not o:
+        return {"gone": True}
+    names = {c: n for c, n, _ in SUBJECTS}
+    e = cartoons.entry(ctx.paths, code)
+    title = web_api.short_title(o)
+    return {"code": code, "title": title, "official": o.get("lo_text") or "", "subject": names.get(o.get("subject_code"), ""),
+            "about": (e or {}).get("about", ""), "alt": (e or {}).get("alt", ""),
+            "image": cartoons._data_url(e["path"]) if e and e["path"] else "", "built_in": bool(e and e["built_in"]),
+            "prompt": cartoons.prompt(title, o.get("lo_text") or "", o.get("strand") or "", names.get(o.get("subject_code"), ""))}
+
+
+def cartoon_store(ctx, code: str, image) -> None:
+    """Keep a picture (a Qt QImage) as a JPEG about 900 wide."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from app.core import cartoons
+    if image.isNull():
+        raise ValueError("That file could not be read as a picture.")
+    if image.width() > cartoons.MAX_SIDE:
+        image = image.scaledToWidth(cartoons.MAX_SIDE, Qt.SmoothTransformation)
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.WriteOnly)
+    image.convertToFormat(image.Format.Format_RGB32).save(buf, "JPG", 86)
+    buf.close()
+    cartoons.save_image(ctx.paths, code, bytes(data))

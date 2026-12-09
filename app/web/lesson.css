@@ -222,6 +222,10 @@ body::before { display: none; }
 .g-leg { stroke: var(--text2); stroke-width: 5; stroke-linecap: round; pointer-events: none; }
 .g-spread { stroke: var(--cyan); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
 .g-hinge { fill: #66718a; pointer-events: none; }
+.g-grip { fill: var(--panel); stroke: var(--cyan); stroke-width: 2; cursor: pointer; }
+.g-grip[data-grab="sel-zoom"] { cursor: nwse-resize; fill: var(--cyan); }
+.g-grip[data-grab="sel-skewv"] { cursor: ns-resize; }
+.g-grip[data-grab="sel-skewh"] { cursor: ew-resize; }
 .g-needle { fill: rgba(255,127,174,.85); cursor: move; }
 .g-pencil { fill: var(--cyan); stroke: var(--text); stroke-width: 1.5; cursor: grab; }
 .g-preview { fill: none; stroke: var(--cyan); stroke-width: 2; pointer-events: none; }
@@ -296,11 +300,23 @@ body::before { display: none; }
 @media (max-height: 760px) { .answer { min-height: 72px; max-height: 28vh; } .tools { padding: 5px 10px; } .tools button, .tools select { min-height: 26px; } }
 .work { flex: 1 1 auto; min-height: 0; display: flex; }
 .work > .notebook-scroll { flex: 1 1 auto; min-width: 0; }
-.tools.rail { flex: 0 0 160px; display: grid; grid-template-columns: 1fr 1fr; align-content: start; grid-auto-rows: max-content; gap: 4px; padding: 6px; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
+.work { position: relative; }
+.tools.rail { flex: 0 0 auto; width: 132px; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, 38px); justify-content: center; align-content: start; grid-auto-rows: 38px; gap: 4px; padding: 8px 6px; overflow: visible; border-bottom: 0; border-right: 1px solid var(--line); }
 .tools.rail[hidden] { display: none; }
-.rail button, .rail select { min-width: 0; min-height: 46px; padding: 3px 2px; font-size: 12px; line-height: 1.2; text-align: center; }
-.rail button svg { display: block; margin: 0 auto 2px; }
-.rail select { grid-column: 1 / -1; min-height: 34px; width: 100%; }
+/* icon-only tools: the name is in the tooltip and for screen readers, so nothing needs a scroll bar (0.32.4) */
+.rail > button { position: relative; min-width: 0; min-height: 0; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; }
+.rail > button svg { display: block; margin: 0; width: 22px; height: 22px; }
+.lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rail > button::after { content: attr(data-tip); position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); z-index: 30; width: max-content; max-width: 220px; padding: 5px 9px; border-radius: 7px;
+  background: var(--text); color: var(--bg); font-size: 13px; font-weight: 500; line-height: 1.3; text-align: left; white-space: normal; pointer-events: none; opacity: 0; transition: opacity .12s; }
+[data-geo="polygon"][aria-pressed="true"]::after { display: none; }
+.rail > button:hover::after, .rail > button:focus-visible::after { opacity: 1; }
+.sides-menu { position: absolute; z-index: 40; left: 138px; display: grid; grid-template-columns: repeat(2, minmax(110px, 1fr)); gap: 4px; padding: 8px; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); }
+.sides-menu[hidden] { display: none; }
+.sides-menu::before { content: ""; position: absolute; left: -7px; top: var(--arrow, 18px); width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--line2); border-bottom: 1px solid var(--line2); transform: rotate(45deg); }
+.sides-menu button { min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font-size: 14px; text-align: left; }
+.sides-menu button[aria-checked="true"] { border-color: var(--cyan); background: var(--tint); color: var(--cyan); }
+.sides-menu .wide { grid-column: 1 / -1; }
 .plot { max-height: 220px; }
 
 /* paper, tables, Move and the "send my work" switch (0.30.0) */

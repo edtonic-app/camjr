@@ -1,8 +1,8 @@
 """Which tools the lesson screen shows, subject by subject (0.30.0). The learner or parent can add or remove any of
 them in Settings; the list here is the default.
 
-0.32.3: the default is the quietest screen, with no tool buttons at all (only the question and the answer box). The
-learner or parent switches on what they want, subject by subject, in Settings > Lesson tools."""
+0.32.4: the tools show by default again, as a compact rail of icons (0.32.3 had hidden them all). "Quiet screen" in
+Settings > Lesson tools still turns them all off."""
 from __future__ import annotations
 
 GROUPS = (
@@ -17,13 +17,12 @@ GROUPS = (
 ALL = tuple(key for _, items in GROUPS for key, _ in items)
 _WRITING = ("pen", "high", "type", "erase", "table")
 _DRAWING = tuple(key for key, _ in GROUPS[1][1])
-DEFAULTS = {"MATH": (), "SCI": (), "ENG": ()}
-# what a subject offers when everything is switched on: the "Everything" button in Settings uses it
-EVERYTHING = {
+DEFAULTS = {
     "MATH": _WRITING + _DRAWING + ("graph", "explore", "calc", "keys"),
     "SCI": _WRITING + _DRAWING + ("graph", "explore", "science", "calc", "keys"),
     "ENG": _WRITING + ("explore", "terms", "keys"),
 }
+EVERYTHING = DEFAULTS                                  # what "Switch everything on" in Settings picks
 
 
 def chosen(settings, subject: str) -> list[str]:

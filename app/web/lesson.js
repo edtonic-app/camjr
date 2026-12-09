@@ -1,5 +1,5 @@
 /* The lesson screen. The app calls Lesson.set(...) with what to show (see app/premium/notebook.py); the page sends
-   back only what the learner did. The tutor's line is revealed in step with the app's voice and then fades; the
+   back only what the learner did. The tutor's line is revealed in step with the app's voice and stays until it says something new; the
    notebook stays and is never read aloud. Everything from the tutor is shown as text; a diagram is shown as a picture
    (an image cannot run anything). */
 "use strict";
@@ -85,7 +85,7 @@ const Lesson = (() => {
       const play = (n) => {
         if (n >= specs.length) {
           speaking = false; current = null; if (Ring.mode === "speaking") Ring.set("idle");
-          if (!opts.stay) later(() => voiceEl.classList.add("drifting"), Math.min(9000, Math.max(3000, text.split(/\s+/).length * 220)));
+          // 0.32.4: the line stays on screen until the tutor says something new
           return;
         }
         const spec = specs[n];
@@ -332,7 +332,7 @@ const Lesson = (() => {
     drawLearned();
     Tools.page(viewing === null ? data.page || 0 : viewing);
     if (data.waiting) {
-      Voice.stop(false); Ring.set("thinking");
+      Voice.stop(true); Ring.set("thinking");              // what the tutor last said stays while it thinks
       if (!data.board.length) Voice.say("Let's begin. Give me a moment.", { stay: true });
     } else {
       if (Ring.mode === "thinking") Ring.set("idle");
