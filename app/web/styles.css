@@ -272,6 +272,9 @@ button { cursor: pointer; }
 .status-chip.missing { background: var(--status-danger-bg); color: var(--status-danger-text); border-color: var(--status-danger-border); }
 
 .grid { display: grid; gap: 16px; align-items: start; }
+.card.recharge { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; border-color: var(--accent-border); background: var(--accent-soft); }
+.card.recharge h2 { font-family: var(--font-display); font-size: 18px; margin: 0 0 4px; } .card.recharge p { margin: 0; }
+.btn.lg { min-height: 46px; padding: 11px 26px; font-size: 15px; font-weight: 700; }
 .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
 .stat-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 16px 18px; }
 .stat-label { font-size: 12px; color: var(--text-muted); }

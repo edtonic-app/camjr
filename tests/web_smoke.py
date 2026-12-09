@@ -201,6 +201,8 @@ check(until(lambda: js("document.querySelectorAll('#page tbody tr').length === 3
 check(js("document.querySelector('.swatch.t-premium').parentElement.querySelector('b').textContent") == "14.5",
       "usage by level reads the server's level/subject form")
 check(until(lambda: js("!!document.querySelector('.side-credits')")), "the sidebar shows My credits")
+check(js("var b=document.querySelector('.recharge [data-act=topup]'); !!b && !b.disabled && b.getBoundingClientRect().bottom < innerHeight"),
+      "Recharge now is at the top of Credit usage, in view and usable")
 shot("09-credits")
 js("var f=document.querySelector('[data-range=to]'); f.value='2000-01-01'; f.dispatchEvent(new Event('change', {bubbles: true}))")
 check(until(lambda: js("document.querySelector('#page tbody').textContent.includes('No sessions in these dates')")),

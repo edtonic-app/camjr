@@ -17,7 +17,7 @@ from app import edition, support
 from app.config import APP_NAME, APP_VERSION
 from app.core import backup, curriculum, demo, repository, scoring, sessions
 from app.db.connection import Database, now_iso
-from app.logging_setup import get_logger
+from app.logging_setup import get_logger, log_error
 from app.ui import theme
 from app.ui.pages_learn import HomePage, ObjectivesPage, SessionPage
 from app.ui.pages_progress import HistoryPage, ParentPage, ProgressPage
@@ -305,7 +305,6 @@ class MainWindow(QMainWindow):
             try:
                 self._setup_web()
             except Exception as exc:  # noqa: BLE001
-                from app.logging_setup import log_error
                 log_error("The new screens could not start; using the classic layout", exc)
                 self.web = None
         self._update_chrome()
@@ -733,6 +732,8 @@ class MainWindow(QMainWindow):
                 self.remote_checker.done.connect(self._remote_checked)
             self.remote_checker.start(self.ctx.settings)
             return
+        if self._check_menu():
+            return
         try:
             p = content.check(self.ctx.settings)
         except Exception:  # noqa: BLE001 - a missing drive must never disturb the student
@@ -740,6 +741,47 @@ class MainWindow(QMainWindow):
         self.pending_content = p
         self.content_btn.setText(f"New content v{p.version}" if p else "New content")
         self.content_btn.setVisible(bool(p))
+
+    def _check_menu(self) -> bool:
+        """0.32.0: a computer with no content pack gets its topic list from the server, once a parent has linked it."""
+        from app.core import menu
+        from app.ui.account_ui import gate_enabled
+        if not gate_enabled() or not menu.wanted(self.ctx.settings, self.ctx.db):
+            return False
+        from app.premium.client import client_for
+        client = client_for(self.ctx)
+        if not client.is_linked():
+            self.content_timer.start(CONTENT_RETRY)
+            return True
+        if getattr(self, "menu_checker", None) is None:
+            from app.ui.content_ui import MenuChecker
+            self.menu_checker = MenuChecker(self)
+            self.menu_checker.done.connect(self._menu_checked)
+        self.menu_checker.start(client, menu.version(self.ctx.settings, self.ctx.db))
+        return True
+
+    def _menu_checked(self, answer, error):
+        from app.core import menu
+        if self.ctx.closing or not menu.wanted(self.ctx.settings, self.ctx.db):
+            return
+        session = self.pages.get("session")
+        busy = bool(session is not None and session.has_open_session())
+        fresh = bool(answer and answer.get("menu"))
+        if error or (fresh and busy):
+            if error:
+                get_logger().info("Topic list: %s", error)
+            self.content_timer.start(CONTENT_RETRY)
+            return
+        self.content_timer.start(CONTENT_EVERY)
+        if not fresh:
+            return
+        try:
+            menu.apply(self.ctx.db, self.ctx.settings, answer["version"], answer["menu"])
+        except Exception as exc:  # noqa: BLE001 - a bad menu must never stop the app
+            log_error("The topic list could not be loaded", exc)
+            return
+        get_logger().info("Topic list v%s loaded from the server", answer["version"])
+        self.ctx.notify("repository")
 
     def _remote_checked(self, packs, error):
         """v0.13.0: the background check through the connection file has finished (main thread)."""

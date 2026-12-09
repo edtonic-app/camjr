@@ -200,7 +200,7 @@ async function load(screen) {
 
 // ------------------------------------------------------------------ overview
 const noCurriculum = () => `<div class="card empty"><b>${isStudent() ? "Get the content to begin" : "Load the curriculum to begin"}</b>` +
-  (isStudent() ? `<button class="btn" data-act="sharing">Get content</button>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
+  (isStudent() ? `<p>Your topics arrive by themselves once a parent has signed in. Keep CamJr open and connected to the internet.</p>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
 // the latest three only: paused sessions must never take over the screen
 function pausedCard(d) {
   const rows = d.unfinished.slice(0, 3).map((u) => `<div class="task-item">${subjectIcon({ math: "MATH", eng: "ENG", sci: "SCI" }[u.subject])}` +
@@ -400,10 +400,14 @@ function renderCredits() {
   const chip = (key, text) => `<button class="tab-btn ${range.key === key ? "active" : ""}" data-act="range" data-v="${key}" aria-pressed="${range.key === key}">${text}</button>`;
   const date = (id, text, v) => `<label class="subtle">${text} <input class="input-control" type="date" data-range="${id}" value="${v}"></label>`;
   const stat = (label, value, foot) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
-  put(head + `<div class="grid stats-grid">${stat("Available credits", `<span class="balance">${credits(w.balance_paise)}</span>`, w.blocked ? "This account is paused" : isLow(w) ? "Low balance" : "Warns below 50 credits")}` +
+  // 0.32.0: recharge stands at the top of the page, always in the same place; it says why when it can't be used
+  const recharge = `<article class="card recharge"><div class="grow"><h2>Add credits</h2><p>${w.blocked ? "This account is paused, so it can't be topped up."
+    : w.topup ? "Pay by UPI. ₹1 = 1 credit." : "Top-ups are not switched on just now."}</p></div>` +
+    `<button class="btn lg" data-act="topup" ${w.topup ? "" : "disabled"}>Recharge now</button></article>`;
+  put(head + recharge + `<div class="grid stats-grid">${stat("Available credits", `<span class="balance">${credits(w.balance_paise)}</span>`, w.blocked ? "This account is paused" : isLow(w) ? "Low balance" : "Warns below 50 credits")}` +
     stat("Used this month", usedThisMonth(w), "Lessons and tutor voice") + stat("Used in these dates", credits(total), `${all.length} session${all.length === 1 ? "" : "s"}${added ? ` · added ${credits(added)}` : ""}`) +
     stat("Current AI tutor", tierName((S.shell || {}).tutor_level || "standard"), "Same as the left sidebar") + `</div>` +
-    Explore.monthSlot() + `<div class="grid two-col"><article class="card">${cardHead("Usage by level", "In the dates chosen", w.topup ? `<button class="btn sm" data-act="topup">Add credits</button>` : "")}` +
+    Explore.monthSlot() + `<div class="grid two-col"><article class="card">${cardHead("Usage by level", "In the dates chosen")}` +
     `<div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width:${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>` +
     use.map(([id, label, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${label}</span><b>${credits(v)}</b></div>`).join("") + `</article>` +
     `<div class="focus-card"><div class="eyebrow">Credit tip</div><h3>Make each session count</h3><p>Focus on one objective at a time.</p><button class="btn" data-nav="practice">Explore practice studio →</button></div></div>` +

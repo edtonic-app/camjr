@@ -14,6 +14,8 @@ CamJr is built without this file.
 """
 from __future__ import annotations
 
+from functools import partial
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QInputDialog,
                                QLineEdit, QSpinBox, QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout)
@@ -275,6 +277,7 @@ class LessonsDialog(QDialog):
         QApplication.setOverrideCursor(Qt.BusyCursor)
         try:
             exp = lesson_export.build_export(self.ctx.db, self.ctx.settings)
+            menu = content.menu_export(self.ctx.db)
             ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)     # charter.json may hold its own
         finally:
             QApplication.restoreOverrideCursor()
@@ -291,7 +294,7 @@ class LessonsDialog(QDialog):
         if not ask(self, "Publish to server", msg, "Publish", "Cancel"):
             return
         try:
-            done = run_responsive(self.client.publish_lessons, ch, exp["objectives"], lesson_export.short_counts(c),
+            done = run_responsive(partial(self.client.publish_lessons, menu=menu), ch, exp["objectives"], lesson_export.short_counts(c),
                                   busy_text="Publishing to the server...", parent=self, with_progress=True)
         except PremiumError as exc:
             warn(self, "Publish to server", f"Nothing was changed on the server. {exc}")
@@ -300,7 +303,9 @@ class LessonsDialog(QDialog):
         prem["lessons"] = {"version": done["version"], "fingerprint": content.fingerprint(self.ctx.db)}
         self.ctx.settings.data["premium"] = prem
         self.ctx.settings.save()
-        info(self, "Publish to server", f"Done. Lesson set v{done['version']} is live: {done['objectives']} objectives.")
+        note = ("\n\nThe topic list for new learners' computers went with it." if done.get("menu_sent") else
+                "\n\nThe topic list for new learners was NOT sent: run \"Deploy credits server\" first, then publish again.")
+        info(self, "Publish to server", f"Done. Lesson set v{done['version']} is live: {done['objectives']} objectives.{note}")
         self.refresh()
 
     def _preview(self):

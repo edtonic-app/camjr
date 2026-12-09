@@ -760,6 +760,26 @@ async function lessonChat(request, env) {
   return chat(request, env, lessonHook(env));
 }
 
+// 0.32.0: the menu - subjects, topics, objective wording and what comes before what. It is all a new learner's computer
+// needs to show its screens: no book, paper or mark-scheme text. Only for a linked computer with parent consent.
+function menuProblem(menu) {
+  if (!menu || typeof menu !== 'object' || !Array.isArray(menu.subjects) || !menu.subjects.length) return 'The menu has no subjects.';
+  if (!Array.isArray(menu.prerequisites)) return 'The menu has no list of prerequisites.';
+  if (JSON.stringify(menu).length > 2_000_000) return 'The menu is too large.';
+  return '';
+}
+
+async function learnerMenu(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const db = needLessons(env);
+  const meta = await lessonMeta(db);
+  if (meta && Number(new URL(request.url).searchParams.get('have')) === meta.version) return reply({ version: meta.version, unchanged: true });
+  const menu = meta ? await getBlob(db, meta.version, 'menu', 'menu') : null;
+  if (!menu) throw new HttpError(404, 'no_menu', 'The list of topics has not been published yet.');
+  return reply({ version: meta.version, menu });
+}
+
 async function lessonAdmin(request, env, path) {
   const db = env.LESSONS;
   const m = request.method;
@@ -789,6 +809,14 @@ async function lessonAdmin(request, env, path) {
     const problem = charterProblem(body.charter);
     if (problem) throw new HttpError(400, 'bad_charter', problem);
     await putBlob(db, version, 'charter', 'charter', body.charter);
+    return reply({ ok: true });
+  }
+  if (path === '/v1/admin/lessons/menu' && m === 'PUT') {
+    const body = await readJson(request);
+    const version = await staged(body.version);
+    const problem = menuProblem(body.menu);
+    if (problem) throw new HttpError(400, 'bad_menu', problem);
+    await putBlob(db, version, 'menu', 'menu', body.menu);
     return reply({ ok: true });
   }
   if (path === '/v1/admin/lessons/objectives' && m === 'POST') {
@@ -1398,6 +1426,7 @@ export default {
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
+      if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);
       if (path === '/v1/lesson' && request.method === 'POST') return await lessonChat(request, env);
       if (path === '/v1/topup' && request.method === 'POST') return await topupCreate(request, env);

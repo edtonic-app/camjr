@@ -277,6 +277,10 @@ class PremiumClient:
                        list(d.get("recent") or []), topup, bool(d.get("blocked")), bool(d.get("linked", True)),
                        str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"))
 
+    def menu(self, have: int = 0) -> dict:
+        """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""
+        return self._authed("GET", f"/v1/menu?have={int(have)}")
+
     def start_topup(self, amount_paise: int) -> dict:
         """Ask the server for a payment link: {id, url, amount_paise, status, expires_at}."""
         return self._authed("POST", "/v1/topup", {"amount_paise": int(amount_paise)})

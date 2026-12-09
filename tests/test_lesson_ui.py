@@ -223,11 +223,12 @@ class FakeAdmin:
     def lessons_status(self):
         return self.server_state
 
-    def publish_lessons(self, ch, objectives, counts, progress=None):
+    def publish_lessons(self, ch, objectives, counts, progress=None, menu=None):
         self.published = (ch, objectives, counts)
+        self.menu = menu
         if progress:
             progress("Sent")
-        return {"version": 3, "objectives": len(objectives)}
+        return {"version": 3, "objectives": len(objectives), "menu_sent": menu is not None}
 
     def lessons_preview(self, body):
         return {"text": "BRIEF TEXT", "chars": 10, "examples": 1, "scope": 0}
@@ -254,6 +255,7 @@ def test_studio_creates_the_charter_then_publishes_to_the_server(env, qapp, monk
     assert said[-1][0] == "warn" and "already exists" in said[-1][1]
     d._publish()
     ch, objectives, counts = admin.published
+    assert admin.menu["subjects"] and "prerequisites" in admin.menu and "NOT sent" not in said[-1][1]
     assert ch["rules"]["common"] and len(objectives) == len(curriculum.objectives(db)) and counts["objectives"] == len(objectives)
     assert (settings.data["premium"]["lessons"]["version"]) == 3 and said[-1][0] == "info" and "v3" in said[-1][1]
     d.refresh()
