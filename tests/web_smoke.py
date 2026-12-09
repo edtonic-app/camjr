@@ -261,7 +261,10 @@ check(until(lambda: win._right.isVisible() and win.current == "settings"), "supp
 js("document.querySelector('#side [data-nav=settings]').click()")
 check(until(lambda: not win._right.isVisible()), "Settings in the sidebar returns to the new page")
 
-# Light theme
+# Theme: light is the default (0.32.3), so the first switch goes to dark and the second back to light
+js("document.querySelector('#topbar [data-act=theme]').click()")
+check(until(lambda: settings.get("ui_theme") == "dark"), "dark theme switch is saved")
+check(until(lambda: js("document.body.classList.contains('t-dark')")), "page switched to dark")
 js("document.querySelector('#topbar [data-act=theme]').click()")
 check(until(lambda: settings.get("ui_theme") == "light"), "theme switch is saved")
 check(until(lambda: js("document.body.classList.contains('t-light')")), "page switched to light")
