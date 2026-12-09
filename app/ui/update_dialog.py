@@ -4,7 +4,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QTextBrowser, QVBoxLayout)
 
@@ -163,12 +163,15 @@ class UpdateController:
         self.win = window
         self.thread: CheckThread | None = None
         self.manual = False
+        self.quiet = False
         self.on_status = None          # optional callback(str) for the Settings page
+        self.installing: DownloadThread | None = None
 
-    def check(self, manual: bool = False, on_status=None):
+    def check(self, manual: bool = False, on_status=None, quiet: bool = False):
         if self.thread is not None and self.thread.isRunning():
             return
         self.manual = manual
+        self.quiet = quiet             # the answer goes to the screen's own text, never to a dialog box
         self.on_status = on_status
         if on_status:
             on_status("Checking for updates...")
@@ -186,7 +189,7 @@ class UpdateController:
             msg = "Couldn't reach GitHub to check for updates. Check the internet connection and try again."
             if self.on_status:
                 self.on_status(msg)
-            if self.manual:
+            if self.manual and not self.quiet:
                 from app.ui.widgets import warn
                 warn(self.win, "Check for updates", msg)
             return
@@ -194,7 +197,7 @@ class UpdateController:
             msg = f"You have the latest version ({APP_VERSION})."
             if self.on_status:
                 self.on_status(msg)
-            if self.manual:
+            if self.manual and not self.quiet:
                 from app.ui.widgets import info
                 info(self.win, "Check for updates", msg)
             return
@@ -204,6 +207,64 @@ class UpdateController:
         if not self.manual and skipped == rel.version:
             return
         self.win.update_available(rel)
+
+    def install(self, rel, report):
+        """Back up, download and start the installer, telling the Settings card as it goes (no dialog box).
+        report({"text": str, "pct": int | None, "busy": bool, "error": bool})."""
+        if self.installing is not None and self.installing.isRunning():
+            return
+        ctx = self.win.ctx
+
+        def say(text, pct=None, busy=True, error=False):
+            report({"text": text, "pct": pct, "busy": busy, "error": error})
+
+        if not getattr(sys, "frozen", False):
+            # Running from source: there is no installed program to replace.
+            QDesktopServices.openUrl(QUrl(rel.page_url))
+            say("Running from source - opened the release page in your browser instead.", busy=False)
+            return
+        say("Backing up your data first...")
+
+        def go():
+            try:
+                path = backup.create_backup(ctx.db, ctx.paths, ctx.settings, "pre-update")
+                get_logger().info("Update %s -> %s: pre-update backup %s", APP_VERSION, rel.version, path.name)
+            except Exception as exc:  # noqa: BLE001
+                ref = log_error("Pre-update backup failed", exc)
+                say(f"Your data could not be backed up ({exc}), so the update was not started. Nothing was changed. "
+                    f"Reference {ref}.", busy=False, error=True)
+                return
+            say(f"Backup saved ({path.name}). Downloading the update...", 0)
+            t = DownloadThread(rel, self.win)
+            self.installing = t
+
+            def progress(done, total):
+                if total:
+                    say(f"Downloading... {done / 1_000_000:.1f} of {total / 1_000_000:.1f} MB", int(100 * done / total))
+
+            def failed(msg):
+                ref = log_error("Update download failed", RuntimeError(msg))
+                say(f"The update could not be downloaded ({msg}). Nothing was changed - try again later. "
+                    f"Reference {ref}.", busy=False, error=True)
+
+            def downloaded(path):
+                say("Starting the installer. The app will close and reopen by itself in a moment...", 100)
+                try:
+                    updater.launch_installer(Path(path))
+                except Exception as exc:  # noqa: BLE001
+                    ref = log_error("Could not start the installer", exc)
+                    say(f"The installer could not be started ({exc}). Reference {ref}. You can run it yourself: {path}",
+                        busy=False, error=True)
+                    return
+                get_logger().info("Installer started for %s; closing for update", rel.version)
+                self.win.close_for_update()
+
+            t.progress.connect(progress)
+            t.ok.connect(downloaded)
+            t.failed.connect(failed)
+            t.start()
+
+        QTimer.singleShot(80, go)       # lets the screen show the first line before the backup holds things up
 
     @staticmethod
     def open_releases_page():

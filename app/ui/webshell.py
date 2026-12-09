@@ -223,7 +223,7 @@ class Bridge(QObject):
     def api_settings_action(self, name):
         p = self._settings
         if name == "updates":
-            self.window.updates.check(manual=True, on_status=lambda text: self.send("update_status", text))
+            self.window.updates.check(manual=True, on_status=lambda text: self.send("update_status", text), quiet=True)
         elif name == "data_folder":
             p._open(self.ctx.paths.root)
         elif name == "log_folder":
@@ -382,7 +382,16 @@ class Bridge(QObject):
         return True
 
     def api_open_update(self):
-        self.window._open_update()
+        # no dialog: the Settings card carries the text and the button
+        self.send("go", {"screen": "settings"})
+        return True
+
+    def api_install_update(self):
+        w = self.window
+        rel = getattr(w, "pending_update", None)
+        if rel is None:
+            return False
+        w.updates.install(rel, lambda info: self.send("update_progress", info))
         return True
 
     def api_open_content(self):

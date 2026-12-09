@@ -829,7 +829,13 @@ class MainWindow(QMainWindow):
         self.pending_update = rel
         self.update_btn.setText(f"Update to {rel.version} available")
         self.update_btn.setVisible(True)
-        if first:
+        if self.web is not None:
+            # the new screens say so on the Settings card, with the button there; no dialog box
+            try:
+                self.web.bridge.send("shell", self.web.bridge.api_shell())
+            except Exception:  # noqa: BLE001
+                pass
+        elif first:
             self._open_update()
 
     def _open_update(self):

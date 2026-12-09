@@ -461,12 +461,23 @@ document.addEventListener("click", (e) => {
   S.folds = Object.assign({}, S.folds, { [b.dataset.fold]: open });
   b.setAttribute("aria-expanded", String(open)); b.nextElementSibling.classList.toggle("shut", !open);
 });
+// the update text and its button show only when an update has been released; installing happens here, no dialog box
+function updateBox() {
+  const v = (S.shell || {}).update, u = S.updating;
+  if (!v) return S.updateStatus ? `<p class="subtle" id="updateStatus">${esc(S.updateStatus)}</p>` : "";
+  if (u) return `<div class="update-ready"><p><b>Installing version ${esc(v)}</b></p><p class="${u.error ? "bad" : "subtle"}">${esc(u.text)}</p>` +
+    `${u.busy && u.pct !== null && u.pct !== undefined ? `<progress max="100" value="${u.pct}"></progress>` : ""}` +
+    `${u.busy ? "" : `<button class="btn" data-act="update-install">Try again</button>`}</div>`;
+  return `<div class="update-ready"><p><b>Version ${esc(v)} is available.</b></p><p class="subtle">Your learning records and settings are kept. A backup is made first, and the app restarts by itself when the update is done.</p>` +
+    `<button class="btn" data-act="update-install">Update to ${esc(v)}</button></div>`;
+}
+function showUpdateBox() { const el = $("#updateBox"); if (el) el.innerHTML = updateBox(); }
 function renderSettings() {
   const d = S.settings;
   put(header("Control centre", "Settings", "Updates, display, data, consent, session plan and revision planning.") +
     `<div class="settings-grid">` +
     `<article class="card">${cardHead("Updates")}<p><button class="plain" data-setting="version_tap"><b>${esc(d.app_name)} ${esc(d.version)}</b></button></p>` +
-    `<p class="subtle" id="updateStatus">${esc(S.updateStatus || "Last checked for updates: " + d.last_check)}</p>${action("updates", "Check for updates", "")}${newsPart(d)}</article>` +
+    `<div id="updateBox">${updateBox()}</div>${action("updates", "Check for updates", "")}${newsPart(d)}</article>` +
     `<article class="card">${cardHead("Profile and display")}<div class="form-grid"><div class="field"><label for="pName">Display name</label><input class="input-control" id="pName" value="${esc(d.name)}" placeholder="No full legal name needed"></div>` +
     `<div class="field"><label for="pFont">Text size (pt)</label><input class="input-control" id="pFont" type="number" min="9" max="22" value="${d.font_size}"></div>` +
     `<div class="field"><label for="pDate">Date format</label><select class="input-control" id="pDate">${d.date_formats.map((f) => `<option value="${esc(f.value)}" ${f.value === d.date_format ? "selected" : ""}>${f.label}</option>`).join("")}</select></div></div>` +
@@ -536,7 +547,8 @@ document.addEventListener("click", async (e) => {
     case "session-delete": await api("session_delete", { session_id: Number(ds.id) }); break;
     case "objective-open": await api("objective_open", { lo_id: Number(ds.id) }); break;
     case "family-all": S.familyAll = !S.familyAll; keepScroll(renderFamily); break;
-    case "update": api("open_update"); break;
+    case "update": go("settings"); break;
+    case "update-install": S.updating = { text: "Starting...", pct: null, busy: true, error: false }; showUpdateBox(); api("install_update"); break;
     case "content": api("open_content"); break;
     case "topup": await api("topup"); break;
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
@@ -597,7 +609,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 function onEvent(name, payload) {
   let p = null; try { p = payload ? JSON.parse(payload) : null; } catch (e) { p = payload; }
   if (name === "shell") {
-    S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide(); renderTop();
+    S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide(); renderTop(); showUpdateBox();
     if (S.active === "practice") load("practice");
   } else if (name === "wallet") {
     showWallet(p);
@@ -605,7 +617,9 @@ function onEvent(name, payload) {
     // a screen being typed in is left alone
     if (!LEGACY.includes(S.active) && !["settings", "credits"].includes(S.active)) load(S.active);
   } else if (name === "update_status") {
-    S.updateStatus = p; const el = $("#updateStatus"); if (el) el.textContent = p;
+    S.updateStatus = p; showUpdateBox();
+  } else if (name === "update_progress") {
+    S.updating = p; showUpdateBox();
   } else if (name === "go") {
     go(p.screen, Object.assign({ fromApp: true }, p.args || {}));
   } else if (name === "active") {
