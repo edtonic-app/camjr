@@ -244,6 +244,21 @@ def save_prompt(db: Database, session_id: int, build: PromptBuild, kind: str = "
                                      [i["ref"] for i in build.included if i["kind"] == "repository question"])
 
 
+LESSON_PROMPT_NOTE = "Lesson inside CamJr: the teaching brief is built on the server and is not kept on this computer."
+
+
+def note_lesson_brief(db: Database, session_id: int) -> None:
+    """0.32.1: record that a lesson inside CamJr used the current brief (new questions only). Without this record the
+    report check treated it as an old copy-paste session and no question the tutor wrote counted towards progress."""
+    if latest_prompt(db, session_id):
+        return
+    db.student.execute(
+        "INSERT INTO session_prompts(session_id, kind, prompt_text, prompt_hash, template_version, included_refs_json, "
+        "omitted_json, created_at) VALUES (?,'session',?,?,?,'[]','[]',?)",
+        (session_id, LESSON_PROMPT_NOTE, hashlib.sha256(LESSON_PROMPT_NOTE.encode()).hexdigest(), PROMPT_TEMPLATE_VERSION,
+         now_iso()))
+
+
 def latest_prompt(db: Database, session_id: int) -> dict | None:
     r = db.student.execute("SELECT * FROM session_prompts WHERE session_id=? AND kind='session' ORDER BY prompt_id DESC "
                            "LIMIT 1", (session_id,)).fetchone()
@@ -542,7 +557,9 @@ def generated_counts(it: dict, flags: list[str]) -> bool:
     Every lesson question is now written by the tutor, so a generated question counts towards progress when the
     automatic checks pass: the tutor recorded the mark scheme it marked against, the question is not a copy of an
     example (that is a flag), the marking is not uncertain and nothing about the item was flagged."""
-    return (it.get("origin") == "ai_generated" and bool((it.get("tutor_mark_scheme") or "").strip())
+    # 0.32.1: an English item has no "origin" field (its tasks are always the tutor's own), so none could ever count
+    origin = it.get("origin") or ("ai_generated" if it.get("task_type") else None)
+    return (origin == "ai_generated" and bool((it.get("tutor_mark_scheme") or "").strip())
             and (it.get("question_text") or it.get("task_instructions") or it.get("generated_text"))
             and not it.get("uncertain") and not flags)
 

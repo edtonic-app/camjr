@@ -26,7 +26,7 @@ from app.config import APP_VERSION, Paths, Settings
 from app.db.connection import Database, integrity_check, now_iso
 from app.logging_setup import get_logger
 
-KINDS = ("auto", "manual", "pre-restore", "pre-migration", "pre-delete", "pre-update", "pre-content")
+KINDS = ("auto", "manual", "pre-restore", "pre-migration", "pre-delete", "pre-update", "pre-content", "pre-recount")
 
 
 # Release R renamed the backup files from stage9-backup-... to camjr-backup-...; older ones are still listed and kept.
