@@ -30,6 +30,7 @@ WHATS_NEW = {
     "0.32.0": [
         "A new computer gets its subjects and topics by itself after a parent signs in. No connection file is needed.",
         "CamJr Studio: Publish to server also sends that topic list.",
+        "Credit usage has a large Recharge now button at the top.",
     ],
     "0.31.0": [
         "A lesson shows what it is doing while it loads, and appears when it is ready.",
