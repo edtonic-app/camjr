@@ -64,6 +64,7 @@ const Explore = (() => {
 
   /* ---------------------------------------------------------------- the curriculum map you can turn */
   let nodes = [], edges = [], canvas = null, drawn = [];
+  const GHOST = 0.05, CLICKABLE = 0.3;                     // anything fainter than CLICKABLE is background: no name, no click
   function sphere(i, n, r) {                      // n points spread evenly over a ball
     if (n === 1) return [0, r * 0.7, 0];
     const y = 1 - 2 * (i + 0.5) / n, ring = Math.sqrt(1 - y * y), a = i * 2.39996;
@@ -154,7 +155,7 @@ const Explore = (() => {
       const p = drawn[i], t = state.open;
       p.x += (to.x - p.x) * t; p.y += (to.y - p.y) * t; p.side = to.side; p.k = 1; p.z = 0;
     });
-    const GHOST = 0.05, front = (z) => (z <= 0 ? 1 : Math.max(0.06, 1 - z / 90));
+    const front = (z) => (z <= 0 ? 1 : Math.max(0.06, 1 - z / 90));
     const shade = (i) => {
       if (q) return hit(nodes[i]) ? 1 : GHOST;
       if (spread) {
@@ -165,7 +166,7 @@ const Explore = (() => {
       if (near) return near.has(i) ? 1 : GHOST;
       return nodes[i].kind === "subject" ? Math.max(0.45, front(drawn[i].z)) : front(drawn[i].z);
     };
-    drawn.forEach((p, i) => { p.a = shade(i); });
+    drawn.forEach((p, i) => { p.a = shade(i); p.box = null; });
     edges.forEach(([a, b, kind]) => {
       const p = drawn[a], r = drawn[b], link = kind === "link", weak = Math.min(p.a, r.a);
       const mine = link && (state.pick === a || state.pick === b);
@@ -188,6 +189,7 @@ const Explore = (() => {
     const wants = (i) => {
       const n = nodes[i], p = drawn[i];
       if (i === state.pick) return 0;
+      if (p.a < CLICKABLE) return null;                   // the faded background carries no names
       if (spread) return spread.has(i) || p.a === 1 ? 1 : null;
       if (q) return hit(n) && n.kind === "lo" ? 2 : null;
       if (near) return near.has(i) ? (n.kind === "lo" ? 2 : 1) : null;
@@ -208,7 +210,7 @@ const Explore = (() => {
       const box = [x - 3, y - 12, x + w + 3, y + 3];
       if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) return;
       if (i !== state.pick && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
-      taken.push(box);
+      taken.push(box); p.box = box;                      // the name can be clicked too
       g.globalAlpha = p.a < 0.5 ? 0.6 : 1; g.fillStyle = css.color; g.textAlign = "left";
       g.fillText(text, x, y);
     });
@@ -226,6 +228,7 @@ const Explore = (() => {
     requestAnimationFrame(step);
   }
   function pick(i) {
+    if (i === state.pick) return wholeMap();                     // tapping what is open closes it
     const n = nodes[i], panel = document.getElementById("mapDetail");
     if (hubOf(i) !== hubOf(state.pick)) state.open = 0;        // a new group opens out from where it was
     state.pick = i; state.hover = null;
@@ -255,20 +258,19 @@ const Explore = (() => {
     document.getElementById("mapDetail").innerHTML = mapHelp();
     let from = null, moved = false;
     canvas.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
-    // the dot at a point: a foreground one wins over a ghost lying near it
+    // what is at a point: a dot, or its name. The faded background is not there to be clicked.
     const under = (e) => {
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      for (const least of [0.3, 0]) {
-        let best = -1, near = 14;
-        drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r * 0.5; if (p.a >= least && d < near) { near = d; best = i; } });
-        if (best >= 0) return best;
-      }
-      return -1;
+      let best = -1, near = 14;
+      drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r * 0.5; if (p.a >= CLICKABLE && d < near) { near = d; best = i; } });
+      if (best >= 0) return best;
+      drawn.forEach((p, i) => { const b = p.box; if (p.a >= CLICKABLE && b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) best = i; });
+      return best;
     };
     const hover = (i) => { if (i !== state.hover) { state.hover = i; canvas.style.cursor = i === null ? "" : "pointer"; paint(); } };
     canvas.addEventListener("pointerleave", () => hover(null));
     canvas.addEventListener("pointermove", (e) => {
-      if (!from) { if (state.pick === null) { const i = under(e); hover(i < 0 ? null : i); } return; }
+      if (!from) { const i = under(e); if (state.pick === null) hover(i < 0 ? null : i); else canvas.style.cursor = i < 0 ? "" : "pointer"; return; }
       const dx = e.clientX - from[0], dy = e.clientY - from[1];
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true; from = [e.clientX, e.clientY];

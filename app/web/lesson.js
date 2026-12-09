@@ -257,8 +257,8 @@ const Lesson = (() => {
     work();
   }
   /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
-  // each step lights as it is reached and ticks when done; the one running counts its seconds
-  function stepList(ul, steps, step) {
+  // each step lights as it is reached and ticks when done; while opening, the one running counts its seconds (not while saving)
+  function stepList(ul, steps, step, seconds = true) {
     const key = (steps || []).join("|");
     if (ul.dataset.key !== key) {
       ul.dataset.key = key; ul.textContent = "";
@@ -270,7 +270,7 @@ const Lesson = (() => {
     clearInterval(ul.timer);
     [...ul.children].forEach((li, i) => { li.className = i < step ? "done" : i === step ? "now" : ""; li.lastChild.textContent = ""; });
     const now = ul.children[step], from = Date.now();
-    if (now) ul.timer = setInterval(() => { const s = Math.round((Date.now() - from) / 1000); now.lastChild.textContent = s >= 3 ? `${s} s` : ""; }, 500);
+    if (now && seconds) ul.timer = setInterval(() => { const s = Math.round((Date.now() - from) / 1000); now.lastChild.textContent = s >= 3 ? `${s} s` : ""; }, 500);
   }
   let loadWait = 0;
   function loading(l) {
@@ -300,7 +300,7 @@ const Lesson = (() => {
     $("endTitle").textContent = e.title || "";
     $("endTopic").textContent = e.topic || "";
     $("endNote").textContent = e.note || "";
-    stepList($("endSteps"), e.steps, e.step);
+    stepList($("endSteps"), e.steps, e.step, false);
     $("endScore").hidden = !(e.score || e.meta);
     $("endScore").querySelector("b").textContent = e.score || "";
     $("endScore").querySelector("span").textContent = e.meta || "";

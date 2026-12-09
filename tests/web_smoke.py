@@ -156,6 +156,40 @@ check(until(lambda: js("!!document.querySelector('.modal-card [data-start]')")),
 shot("06-practise-window")
 js("document.querySelector('.modal-card [data-act=close]').click()")
 
+# Curriculum map: names can be clicked, the faded background cannot, and tapping what is open closes it
+js("go('curriculum')")
+until(lambda: js("!!document.getElementById('map3d')"))
+js("document.querySelector('[data-map-subject=MATH]').click()")
+until(lambda: js("Explore.seen().nodes.some((n) => n.kind === 'strand') && Explore.seen().drawn.length > 5"))
+js("""window.tap = (i, dx) => { const c = document.getElementById('map3d'), r = c.getBoundingClientRect(), d = Explore.seen().drawn[i];
+  const o = { clientX: r.left + (dx === undefined ? d.x : dx), clientY: r.top + d.y, pointerId: 1, bubbles: true };
+  c.setPointerCapture = () => {}; c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); };
+  window.frontStrand = () => { const m = Explore.seen(); let b = -1; m.nodes.forEach((n, i) => { if (n.kind === 'strand' && m.drawn[i].a >= 0.3 && (b < 0 || m.drawn[i].a > m.drawn[b].a)) b = i; }); return b; };""")
+strand = js("frontStrand()")
+check(strand >= 0, "a strand is in front of the map")
+js(f"tap({strand})")
+check(until(lambda: js(f"Explore.seen().state.pick === {strand} && Explore.seen().state.open === 1")), "tapping a strand opens it")
+kid = js(f"Explore.seen().nodes.findIndex((n, i) => n.kind === 'lo' && Explore.seen().drawn[i].box && Explore.seen().drawn[i].a >= 0.3)")
+check(kid >= 0, "the objectives of the open strand carry names")
+js(f"tap({kid}, Explore.seen().drawn[{kid}].box[0] + 2)")
+check(until(lambda: js(f"Explore.seen().state.pick === {kid}")), "clicking an objective's name chooses it")
+back = js("Explore.seen().nodes.findIndex((n, i) => n.kind === 'lo' && Explore.seen().drawn[i].a < 0.3)")
+if back >= 0:
+    js(f"tap({back})")
+    check(js(f"Explore.seen().state.pick === {kid}"), "the faded background cannot be clicked")
+    check(js(f"!Explore.seen().drawn[{back}].box"), "the faded background carries no name")
+js(f"tap({kid})")
+check(until(lambda: js("Explore.seen().state.pick === null")), "tapping what is chosen closes it")
+
+# Settings: the update text and button show only when an update has been released
+js("go('settings')")
+until(lambda: js("!!document.querySelector('#updateBox')"))
+check(js("document.querySelector('#updateBox').textContent.trim()") == "", "no update text when nothing has been released")
+js("S.shell = Object.assign({}, S.shell, {update: '9.9.9'}); showUpdateBox()")
+check(js("document.querySelector('#updateBox [data-act=update-install]') !== null && document.querySelector('#updateBox').textContent.includes('9.9.9')"),
+      "an update released: the text and its button are in the card")
+js("S.shell = Object.assign({}, S.shell, {update: null}); showUpdateBox()")
+
 # Settings: the session plan
 os.environ["CAMJR_LESSONS"] = "1"
 js("go('settings')")
