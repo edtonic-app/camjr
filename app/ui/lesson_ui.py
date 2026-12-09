@@ -9,10 +9,13 @@ Google) and the message is sent again afterwards.
 """
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.core import lesson_tools, sessions
+from app.logging_setup import get_logger
 from app.premium import rupees
 from app.ui.lesson_view import ChatView
 from app.ui import web_api
@@ -102,6 +105,7 @@ class LessonPanel(QWidget):
     def open(self, session_id: int) -> None:
         if self.busy:                    # a lesson is still being saved or answered: leave it alone
             return
+        started = time.perf_counter()
         db = self.ctx.db
         s = sessions.get_session(db, session_id)
         self.session = s
@@ -120,10 +124,16 @@ class LessonPanel(QWidget):
         self.view.set_marks(self.chat.marks)
         self._note("")
         self._render()
-        if not self._load_account():
-            return
-        if not self.chat.started and not self.busy:
+        drawn = time.perf_counter()
+        ready = self._load_account()
+        loaded = time.perf_counter()
+        first = ready and not self.chat.started and not self.busy
+        if first:
             self._exchange(lambda: self.chat.begin(self._net()), "Your tutor is getting ready...")
+        get_logger().info("Lesson opened (%s): screen %.1f s, account %.1f s, first reply %s",
+                          "new" if first else "resumed" if self.chat.started else "not ready",
+                          drawn - started, loaded - drawn,
+                          f"{time.perf_counter() - loaded:.1f} s" if first else "none")
 
     def _net(self, busy_text: str | None = None):
         """How the chat reaches the server: the network call runs on a background thread (the window keeps drawing);

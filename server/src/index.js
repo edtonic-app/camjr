@@ -152,6 +152,17 @@ function reply(data, status = 200) {
 function fail(status, error, message) {
   return reply({ error, message }, status);
 }
+// How long each step of a request took, in ms, sent back so a slow reply can be traced. A Worker's clock moves only
+// after network or database work, which is what is being measured.
+function stopwatch() {
+  const began = Date.now();
+  let last = began;
+  const ms = {};
+  return {
+    mark(name) { const t = Date.now(); ms[name] = t - last; last = t; },
+    result() { return { ...ms, total: Date.now() - began }; },
+  };
+}
 class HttpError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
@@ -366,6 +377,7 @@ async function hello(request, env) {
 const HISTORY_LINES = 500;       // lines of credit history the app can filter by date (0.26.0)
 
 async function me(request, env) {
+  const watch = stopwatch();
   const acc = await accountFromRequest(request, env);
   const settings = await loadSettings(env.DB);
   if (acc.link_id) await env.DB.prepare('UPDATE links SET last_seen = ? WHERE id = ?').bind(now(), acc.link_id).run();
@@ -377,13 +389,16 @@ async function me(request, env) {
     + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) WHEN kind = 'chat' AND reason LIKE 'lesson:%' THEN reason "
     + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT " + HISTORY_LINES)
     .bind(acc.id).all();
+  watch.mark('history');
   const st = await studentState(env.DB, acc.id);
   // 0.26.0: which model answers each subject, for the app's "About the tutor" note
   const levels = publicLevels(settings).map((p) => ({ ...p, models: Object.fromEntries(
     p.subjects.map((s) => [s, modelFor(settings.levels.find((l) => l.id === p.id), s)])) }));
+  const blocked = await isBlocked(env.DB, acc.id);
+  watch.mark('state');
   return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results,
-    blocked: await isBlocked(env.DB, acc.id), topup: topupInfo(settings, env),
-    linked: !!acc.link_id, student: st.student, consent: st.consent });
+    blocked, topup: topupInfo(settings, env),
+    linked: !!acc.link_id, student: st.student, consent: st.consent, timing: watch.result() });
 }
 
 async function isBlocked(db, id) {
@@ -558,6 +573,7 @@ function chargeFor(costUsd, settings) {
 }
 
 async function chat(request, env, lessonHook = null) {
+  const watch = stopwatch();
   const acc = await accountFromRequest(request, env);
   const body = await readJson(request);
   const settings = await loadSettings(env.DB);
@@ -568,6 +584,7 @@ async function chat(request, env, lessonHook = null) {
   if (!model) throw new HttpError(503, 'level_not_ready', `${level.name} is not set up for this subject yet.`);
   checkMessages(body.messages, level, lessonHook ? 200 : 60);   // a lesson is a long conversation
   await requireActive(env.DB, acc);
+  watch.mark('checks');
   // 0.18.0: a lesson message. The server builds the teaching brief; the app can only choose a published lesson.
   let brief = '';
   if (lessonHook) {
@@ -579,6 +596,7 @@ async function chat(request, env, lessonHook = null) {
       last.role === 'user' && last.content === CHANGE_TEXT ? CHANGE_NOW : ''].filter(Boolean);
     brief = [await lessonHook(body), ...extra].join('\n\n');
   }
+  watch.mark('lesson');
 
   // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
   const ref = lessonHook && /^[A-Za-z0-9-]{4,40}$/.test(String(body.session_ref || '')) ? `lesson:${body.session_ref}` : null;
@@ -598,6 +616,7 @@ async function chat(request, env, lessonHook = null) {
     "INSERT INTO ledger (account_id, at, kind, amount, status, level, model) VALUES (?, ?, 'chat', ?, 'held', ?, ?)")
     .bind(acc.id, t, -hold, `${level.id}/${body.subject}`, model).run();
   const ledgerId = row.meta.last_row_id;
+  watch.mark('hold');
 
   const release = async (why) => {
     await env.DB.batch([
@@ -641,6 +660,7 @@ async function chat(request, env, lessonHook = null) {
   }
 
   const aiMs = Date.now() - asking;
+  watch.mark('ai');
   const usage = data.usage || {};
   const costUsd = typeof usage.cost === 'number' && usage.cost > 0 ? usage.cost : 0;
   // The real cost is charged even when it is more than the hold, as long as the balance covers it; the balance
@@ -657,7 +677,9 @@ async function chat(request, env, lessonHook = null) {
   const charge = -(await env.DB.prepare('SELECT amount FROM ledger WHERE id = ?').bind(ledgerId).first()).amount;
   const after = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
   const choice = data.choices[0];
+  watch.mark('billing');
   return reply({
+    timing: watch.result(),
     reply: (choice.message && choice.message.content) || '',
     finish: choice.finish_reason || null,
     charge_paise: charge,

@@ -980,6 +980,7 @@ test('lessons: the learner can drop a question; English gets its question rules 
   const maths = await lessonMsg(a.data.token, { screen: 'notebook2' });
   assert.equal(maths.status, 200);
   assert.ok(maths.data.ai_ms >= 0 && 'tokens_in' in maths.data && 'tokens_out' in maths.data);
+  assert.deepEqual(Object.keys(maths.data.timing), ['checks', 'lesson', 'hold', 'ai', 'billing', 'total']);
   await lessonMsg(a.data.token, { screen: 'notebook2', messages: [{ role: 'user', content: 'Give me a different question.' }] });
   const [plain, dropped] = ai.calls.map((c) => c.body.messages[0].content);
   assert.ok(plain.includes('The learner can drop any question') && !plain.includes('THE LEARNER HAS JUST DROPPED'));
