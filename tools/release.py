@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,6 +36,23 @@ def versions() -> dict[str, str]:
         "packaging/version_info.txt FileVersion": re.search(r"'FileVersion', '([^']+)'", vi).group(1),
         "packaging/version_info.txt filevers": ".".join(filevers.groups()),
     }
+
+
+# files only the Studio uses: if a release changes one of these, the Studio installer must be published too
+STUDIO_ONLY = re.compile(
+    r"^app/(ui/(studio\w*|google_ui|batch_dialogs|classify_ui|premium_ui)\.py|web/studio\.(js|css|html)|cloud/google\w*\.py|premium/admin\.py)$")
+
+
+def studio_changes() -> list[str] | None:
+    """Studio-only files changed since the last release tag; None when git or the tag is not available."""
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    try:
+        tag = git("describe", "--tags", "--abbrev=0").strip()
+        files = git("diff", "--name-only", tag, "HEAD").split()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [f for f in files if STUDIO_ONLY.match(f)]
 
 
 def problems() -> list[str]:
