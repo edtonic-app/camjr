@@ -18,7 +18,7 @@ const Lesson = (() => {
       const w = c.clientWidth || 88, dpr = window.devicePixelRatio || 1;
       if (c.width !== Math.round(w * dpr)) { c.width = c.height = Math.round(w * dpr); }
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, w);
-      const m = w / 2, r = w * 0.31, rgb = mode === "thinking" ? "240,182,99" : "139,216,245";
+      const m = w / 2, r = w * 0.31, warm = document.body.classList.contains("light"), rgb = mode === "thinking" ? (warm ? "176,112,16" : "240,182,99") : (warm ? "138,75,18" : "139,216,245");
       phase += mode === "thinking" ? 0.032 : mode === "speaking" ? 0.065 : 0.014;
       energy += ((mode === "speaking" ? target : 0) - energy) * 0.16;
       const halo = g.createRadialGradient(m, m, r * 0.3, m, m, r * 1.5);
@@ -217,7 +217,7 @@ const Lesson = (() => {
     ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
   }
   function grow() {}                               // the answer box grows by itself
-  /* the notebook goes to the tutor as a picture, with the answer, when there is something new in it */
+  /* the learner's work goes to the tutor as a picture, with the answer, when there is something new in it */
   let withWork = true, sentWork = {};
   function work() {
     const b = $("workBtn"), here = viewing === null && Tools.worked();
@@ -228,7 +228,7 @@ const Lesson = (() => {
     b.disabled = false;
     const on = withWork && !same;
     b.setAttribute("aria-pressed", String(on));
-    b.textContent = on ? "✓ My notebook work goes too" : same ? "Notebook work already sent · send again" : "Send my notebook work too";
+    b.textContent = on ? "✓ My drawing and writing go too" : same ? "Drawing already sent · send again" : "Send my drawing and writing too";
     b.dataset.same = same ? "1" : "";
   }
   function insert(text) { MathBox.insert(text); }
@@ -256,18 +256,51 @@ const Lesson = (() => {
     $("theme").textContent = data.theme === "light" ? "Dark theme" : "Light theme";
     work();
   }
+  /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
+  // each step lights as it is reached and ticks when done; the one running counts its seconds
+  function stepList(ul, steps, step) {
+    const key = (steps || []).join("|");
+    if (ul.dataset.key !== key) {
+      ul.dataset.key = key; ul.textContent = "";
+      (steps || []).forEach((t) => { const li = el("li"); li.append(el("span", "", t), el("small")); ul.appendChild(li); });
+      ul.dataset.step = "";
+    }
+    if (ul.dataset.step === String(step)) return;
+    ul.dataset.step = String(step);
+    clearInterval(ul.timer);
+    [...ul.children].forEach((li, i) => { li.className = i < step ? "done" : i === step ? "now" : ""; li.lastChild.textContent = ""; });
+    const now = ul.children[step], from = Date.now();
+    if (now) ul.timer = setInterval(() => { const s = Math.round((Date.now() - from) / 1000); now.lastChild.textContent = s >= 3 ? `${s} s` : ""; }, 500);
+  }
+  let loadWait = 0;
+  function loading(l) {
+    const box = $("loading");
+    if (!l) {
+      if (box.hidden) return;
+      box.hidden = true; clearTimeout(loadWait); loadWait = 0; stepList($("loadSteps"), [], 0);
+      app.inert = !$("ending").hidden;
+      if (data.canType && !data.waiting && !app.inert) answer.focus();
+      return;
+    }
+    if (box.hidden) { $("loadLater").hidden = true; loadWait = setTimeout(() => { $("loadLater").hidden = false; }, 8000); }
+    box.hidden = false; app.inert = true;
+    $("loadTitle").textContent = l.title || "";
+    $("loadTopic").textContent = l.topic || "";
+    $("loadNote").textContent = l.note || "";
+    stepList($("loadSteps"), l.steps, l.step);
+  }
+
   /* ---------------------------------------------------------------- the end of the lesson (0.24.0) */
   function ending(e) {
     const box = $("ending");
-    app.inert = !!e;
-    if (!e) { box.hidden = true; return; }
+    app.inert = !!e || !$("loading").hidden;
+    if (!e) { box.hidden = true; stepList($("endSteps"), [], 0); return; }
     Voice.stop(false);
     box.hidden = false; box.dataset.kind = e.kind;
     $("endTitle").textContent = e.title || "";
     $("endTopic").textContent = e.topic || "";
     $("endNote").textContent = e.note || "";
-    const steps = $("endSteps"); steps.textContent = "";
-    (e.steps || []).forEach((t, i) => steps.appendChild(el("li", i < e.step ? "done" : i === e.step ? "now" : "", t)));
+    stepList($("endSteps"), e.steps, e.step);
     $("endScore").hidden = !(e.score || e.meta);
     $("endScore").querySelector("b").textContent = e.score || "";
     $("endScore").querySelector("span").textContent = e.meta || "";
@@ -322,7 +355,7 @@ const Lesson = (() => {
     const filled = own && viewing === null ? Picture.tables() : "";
     if (!t && !attach && !filled) return;
     if (filled) t = (t ? t + "\n\n" : "") + filled;
-    const message = { type: "send", text: t || "Here is my work in the notebook." };
+    const message = { type: "send", text: t || "Here is my work." };
     if (attach) {
       const picture = Picture.make();
       if (picture) { message.picture = picture; sentWork[data.title + "|" + (data.page || 0)] = Tools.signature(); withWork = true; }
@@ -347,6 +380,7 @@ const Lesson = (() => {
   $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("end").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
+  $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("again").addEventListener("click", () => Voice.say(data.say));
   $("mute").addEventListener("click", () => {
     // the app decides: turning on may first mean asking to download the voice
@@ -373,7 +407,7 @@ const Lesson = (() => {
   Geometry.init();
   Subjects.init({ insert });
   return {
-    set, send, ending,
+    set, send, ending, loading,
     controls(d) {
       const was = !!data.voiceOn;
       data = Object.assign(data, d); controls();

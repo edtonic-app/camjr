@@ -293,3 +293,15 @@ def test_start_goes_straight_to_the_lesson_with_the_plan_from_settings(env, qapp
     plan = sessions.get_session(ctx.db, page.session_id)["plan"]
     assert [a["id"] for a in plan][:2] == ["A2", "A1"] and plan[0]["minutes"] == 11
     assert sessions.get_session(ctx.db, page.session_id)["status"] == "in_progress"
+
+
+def test_the_loading_screen_goes_through_its_steps_and_always_closes(env, qapp, monkeypatch):
+    page, fake, sid, _ = _page(env, qapp, monkeypatch)
+    seen = []
+    monkeypatch.setattr(page.lesson.view, "loading", lambda s: seen.append(s and s["step"]))
+    page._open_lesson()
+    assert seen == [0, 1, 2, 3, None]                 # opening, connecting, first question, all ticked, lesson shown
+    seen.clear()
+    fake.account = lambda: (_ for _ in ()).throw(PremiumError("offline", "Can't reach the tutor right now."))
+    page.lesson.open(sid)
+    assert seen == [0, 1, None]                       # no connection: the screen closes and the lesson says why

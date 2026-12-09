@@ -20,7 +20,7 @@ SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
 LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
-CUE = "Look at your notebook and answer the question."
+CUE = "Look at the question on the right and answer it."
 # sentences a model writes in the notebook that are really the tutor talking
 TALK = re.compile(r"^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)", re.I)
 MARKS = re.compile(r"\s*\[\s*\d+\s*marks?\s*\]", re.I)
@@ -103,9 +103,9 @@ def _tidy(p: dict, cue: bool) -> dict:
             if b["type"] == "text" and (b["text"].endswith("?") or re.search(MARKS.pattern + r"$", b["text"], re.I)):
                 b["type"] = "question"
                 break
-    say = " ".join([MARKS.sub("", p["say"]).strip(), *lead]).strip()
+    say = plain_words(" ".join([MARKS.sub("", p["say"]).strip(), *lead]).strip())
     if cue and p["action"] != "keep" and any(b["type"] == "question" for b in found) \
-            and not re.search(r"notebook|board|\banswer\b|have a go|your turn", say, re.I):
+            and not re.search(r"screen|board|on the right|\banswer\b|have a go|your turn", say, re.I):
         say = f"{say} {CUE}".strip()
     return {**p, "say": say, "blocks": found}
 
@@ -143,6 +143,16 @@ def learned(content: str) -> list[dict]:
         if text:
             out.append({"how": "shown" if "shown" in m.group(1).lower() else "got", "text": text})
     return out
+
+
+# the learner does not know any part of the screen by the name "notebook" (0.31.0); a science "lab notebook" stays
+_CALLED = re.compile(r"\b(in|on|into|at) (?:the|your|our|this) notebook\b", re.I)
+_NAMED = re.compile(r"\b(?:the|your|our|this) notebook\b", re.I)
+
+
+def plain_words(text: str) -> str:
+    text = _CALLED.sub(lambda m: ("On" if m.group(1)[0].isupper() else "on") + " the screen", text or "")
+    return _NAMED.sub(lambda m: ("The" if m.group(0)[0].isupper() else "the") + " screen", text)
 
 
 def parse(content: str, cue: bool = True) -> dict:

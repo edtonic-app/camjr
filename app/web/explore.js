@@ -2,7 +2,7 @@
    Each sits beside what the screen already had; nothing here replaces a list or a button. */
 "use strict";
 const Explore = (() => {
-  const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], pick: null, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
+  const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], pick: null, hover: null, open: 1, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
   const TONE = { mastered: "#4fe0c0", provisional: "#9bdcff", learning: "#ffbd5c", missing: "#ff7fae", "": "#8496bd" };
   const WORDS = [["mastered", "Mastery confirmed"], ["provisional", "Provisional / demonstrated"], ["learning", "Learning"], ["missing", "Needs review"], ["", "Not started"]];
 
@@ -15,7 +15,7 @@ const Explore = (() => {
     ["interpret", "Say what the information means and what you can conclude."], ["estimate", "Give a sensible value and say how you reached it."], ["plan", "Set out the steps before you start."],
     ["write", "Produce your own text that does the job described."], ["read", "Read and show what you took from it."], ["discuss", "Give more than one view and say where you stand."], ["draw", "Make an accurate drawing and label it."],
     ["construct", "Make it accurately with instruments."], ["solve", "Find the answer and check it works."], ["present", "Share it clearly so that others can follow."]];
-  const STEPS = [["remember", "Remember", "Recall it"], ["understand", "Understand", "Explain it"], ["apply", "Apply", "Use it"], ["analyse", "Analyse", "Take it apart"], ["evaluate", "Evaluate", "Judge it"], ["create", "Create", "Make something with it"]];
+  const LEVEL = { remember: 1, understand: 2, apply: 3, analyse: 4, evaluate: 5, create: 5 };
   function expects(text) {
     const first = String(text || "").trim().toLowerCase().split(/[^a-z]+/)[0];
     const found = VERBS.find(([v]) => first === v || first === v + "s");
@@ -23,15 +23,17 @@ const Explore = (() => {
   }
   function meaningBody(o, who) {
     const verb = expects(o.text);
-    const steps = `<div class="ex-steps">${STEPS.map(([k, name, does]) => { const v = (o.steps || {})[k]; return `<span class="ex-step ${v ? (v.shown ? "got" : "tried") : ""}"><b>${name}</b><small>${v ? (v.shown ? "Shown" : "Tried") : does}</small></span>`; }).join("")}</div>`;
+    // the highest step shown without help; the last two kinds of thinking share the fifth dot
+    const n = Object.entries(o.steps || {}).reduce((m, [k, v]) => (v.shown ? Math.max(m, LEVEL[k] || 0) : m), 0);
+    const dots = `<p class="ex-level" role="img" aria-label="Level ${n} of 5">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}<span>${n ? `${n} of 5` : "Not yet"}</span></p>`;
     if (who === "parent") {
       return `<h4>Where it stands</h4><p>${o.sessions ? `${o.sessions} finished lesson${o.sessions === 1 ? "" : "s"} on this.` : "No finished lesson on this yet."}` +
         `${o.last_score === null || o.last_score === undefined ? " No score recorded yet." : ` Latest score: ${Math.round(o.last_score)}%.`}</p>` +
         `<h4>How you can help, without knowing the subject</h4><ul class="bullets"><li>Ask: “Can you teach me this in your own words?”</li>` +
         `<li>Ask for one example of their own, not one from the lesson.</li>${verb ? `<li>The wording starts with “${esc(verb[0])}”: ${esc(verb[1].replace("you ", "they "))}</li>` : ""}</ul>` +
-        `<h4>Steps with a record</h4>${steps}`;
+        `<h4>Level reached</h4>${dots}`;
     }
-    return `${verb ? `<h4>What “${esc(verb[0])}” asks of you</h4><p>${esc(verb[1])}</p>` : ""}<h4>Your steps</h4>${steps}` +
+    return `${verb ? `<h4>What “${esc(verb[0])}” asks of you</h4><p>${esc(verb[1])}</p>` : ""}<h4>Your level</h4>${dots}` +
       `<h4>Check yourself</h4><ul class="bullets"><li>Can I explain it without looking?</li><li>Can I use it on something new?</li><li>Can I say where a common mistake would creep in?</li></ul>`;
   }
   function meaning(o, who = state.who) {
@@ -89,16 +91,36 @@ const Explore = (() => {
     });
     (data.links || []).forEach(([from, to]) => { if (byLo[from] !== undefined && byLo[to] !== undefined) edges.push([byLo[from], byLo[to], "link"]); });
   }
-  // the picked dot with what it belongs to and what it builds on
-  function focused() {
-    if (state.pick === null || !nodes[state.pick]) return null;
-    const set = new Set([state.pick]);
-    const down = (i) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && a === i) { set.add(b); down(b); } });
-    const up = (i) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && b === i) { set.add(a); up(a); } });
-    up(state.pick);
-    if (nodes[state.pick].kind === "lo") edges.forEach(([a, b, kind]) => { if (kind === "link" && (a === state.pick || b === state.pick)) { set.add(a); set.add(b); } });
-    else down(state.pick);
+  // a dot with what it belongs to and what it builds on
+  function focused(i = state.pick) {
+    if (i === null || !nodes[i]) return null;
+    const set = new Set([i]);
+    const down = (j) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && a === j) { set.add(b); down(b); } });
+    const up = (j) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && b === j) { set.add(a); up(a); } });
+    up(i);
+    if (nodes[i].kind === "lo") edges.forEach(([a, b, kind]) => { if (kind === "link" && (a === i || b === i)) { set.add(a); set.add(b); } });
+    else down(i);
     return set;
+  }
+  // the group being looked at: a picked subject or strand, or the strand of a picked objective
+  function hubOf(i) {
+    if (i === null || !nodes[i]) return null;
+    if (nodes[i].kind !== "lo") return i;
+    const e = edges.find(([, b, kind]) => kind === "tree" && b === i);
+    return e ? e[0] : null;
+  }
+  // that group is laid out flat in front, in two columns, so no name sits on another; the rest stays far behind
+  function fan(hub, W, full) {
+    const H = full - 40;                                 // the zoom buttons keep the bottom strip
+    const kids = edges.filter(([a, , kind]) => kind === "tree" && a === hub).map((e) => e[1]);
+    const rows = Math.ceil(kids.length / 2), gap = Math.min(36, (H - 56) / Math.max(1, rows)), out = new Map();
+    out.set(hub, { x: W / 2, y: H / 2, side: 0 });
+    kids.forEach((j, k) => {
+      const side = k < rows ? -1 : 1, row = k < rows ? k : k - rows, count = side < 0 ? rows : kids.length - rows;
+      const y = H / 2 + (row - (count - 1) / 2) * gap, bend = 1 - Math.pow((y - H / 2) / (H / 2), 2);
+      out.set(j, { x: W / 2 + side * W * (0.11 + 0.07 * bend), y, side });
+    });
+    return out;
   }
   const FILLER = new Set("a an the of to and or in on for with how what why that is are be as by from their its some different use using".split(" "));
   function brief(name) {
@@ -110,7 +132,7 @@ const Explore = (() => {
   function paint() {
     if (!canvas || !canvas.isConnected) return;
     const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
-    if (canvas.width !== Math.round(W * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }
+    if (canvas.width !== Math.round(W * ratio) || canvas.height !== Math.round(H * ratio)) { canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio); }   // else dots turn oval
     const g = canvas.getContext("2d"), css = getComputedStyle(canvas);
     g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, W, H);
     const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw), cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
@@ -123,52 +145,81 @@ const Explore = (() => {
     });
     const q = (S.map.query || "").trim().toLowerCase();
     const hit = (n) => !q || (n.kind === "lo" && `${n.row.code} ${n.row.title} ${n.row.text} ${n.row.strand}`.toLowerCase().includes(q));
-    // what is in focus stays clear; everything else all but disappears
-    const focus = q ? null : focused();
-    const clear = (i) => (focus ? focus.has(i) : hit(nodes[i]));
-    edges.forEach(([a, b, kind]) => {
-      const p = drawn[a], r = drawn[b], link = kind === "link";
-      const on = !focus && !q ? true : clear(a) && clear(b);
-      g.strokeStyle = link ? "#ffd866" : css.color; g.globalAlpha = !on ? 0.03 : link ? 0.85 : focus ? 0.45 : 0.14; g.lineWidth = link ? 1.4 : 1;
-      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(r.x, r.y); g.stroke();
-      if (link) { const t = Math.atan2(r.y - p.y, r.x - p.x); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t - 0.4), p.y + 9 * Math.sin(t - 0.4)); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t + 0.4), p.y + 9 * Math.sin(t + 0.4)); g.stroke(); }
+    // The foreground stands alone; everything else is a faint ghost. The foreground is: what a search found, or the
+    // group that was tapped (laid out flat), or the branch under the pointer, or else whatever is turned to the front.
+    const hub = q ? null : hubOf(state.pick), spread = hub === null ? null : fan(hub, W, H);
+    const near = !q && !spread ? focused(state.hover) : null;
+    const linked = spread && nodes[state.pick].kind === "lo" ? focused(state.pick) : null;
+    if (spread) spread.forEach((to, i) => {
+      const p = drawn[i], t = state.open;
+      p.x += (to.x - p.x) * t; p.y += (to.y - p.y) * t; p.side = to.side; p.k = 1; p.z = 0;
     });
-    const order = nodes.map((n, i) => i).sort((a, b) => drawn[b].z - drawn[a].z);
+    const GHOST = 0.05, front = (z) => (z <= 0 ? 1 : Math.max(0.06, 1 - z / 90));
+    const shade = (i) => {
+      if (q) return hit(nodes[i]) ? 1 : GHOST;
+      if (spread) {
+        if (linked && linked.has(i) && nodes[i].kind === "lo") return 1;
+        if (!spread.has(i)) return GHOST;
+        return linked && i !== hub ? 0.4 : 1;
+      }
+      if (near) return near.has(i) ? 1 : GHOST;
+      return nodes[i].kind === "subject" ? Math.max(0.45, front(drawn[i].z)) : front(drawn[i].z);
+    };
+    drawn.forEach((p, i) => { p.a = shade(i); });
+    edges.forEach(([a, b, kind]) => {
+      const p = drawn[a], r = drawn[b], link = kind === "link", weak = Math.min(p.a, r.a);
+      const mine = link && (state.pick === a || state.pick === b);
+      g.strokeStyle = link ? "#ffbd3a" : css.color;
+      g.globalAlpha = mine ? 0.9 : weak <= 0.1 ? 0.02 : link ? 0.7 * weak : (spread || near ? 0.35 : 0.16) * weak;
+      g.lineWidth = link ? 1.4 : 1;
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(r.x, r.y); g.stroke();
+      if (link && g.globalAlpha > 0.1) { const t = Math.atan2(r.y - p.y, r.x - p.x); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t - 0.4), p.y + 9 * Math.sin(t - 0.4)); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t + 0.4), p.y + 9 * Math.sin(t + 0.4)); g.stroke(); }
+    });
+    const order = nodes.map((n, i) => i).sort((a, b) => drawn[a].a - drawn[b].a || drawn[b].z - drawn[a].z);
     order.forEach((i) => {
-      const n = nodes[i], p = drawn[i], depth = Math.max(0.35, Math.min(1, 1 - p.z / 900));
+      const n = nodes[i], p = drawn[i];
       p.r = Math.max(2.5, Math.min(n.kind === "subject" ? 17 : n.kind === "strand" ? 11 : 8, (n.kind === "subject" ? 15 : n.kind === "strand" ? 9 : 6) * p.k));
-      g.globalAlpha = !focus && !q ? depth : clear(i) ? 1 : 0.07;
+      g.globalAlpha = p.a;
       g.fillStyle = n.kind === "lo" ? TONE[n.row.tone] || TONE[""] : n.kind === "subject" ? "#63a4ff" : "#9d8cff";
       g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
       if (state.pick === i || (q && hit(n))) { g.strokeStyle = css.color; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, p.r + 4, 0, 7); g.stroke(); }
     });
-    // names last, a few words each, the most important first, and never on top of one another
+    // names last, only for the foreground, a few words each, and never on top of one another
     const wants = (i) => {
-      const n = nodes[i];
+      const n = nodes[i], p = drawn[i];
       if (i === state.pick) return 0;
-      if (focus) return focus.has(i) ? (n.kind === "lo" ? 2 : 1) : null;
+      if (spread) return spread.has(i) || p.a === 1 ? 1 : null;
       if (q) return hit(n) && n.kind === "lo" ? 2 : null;
+      if (near) return near.has(i) ? (n.kind === "lo" ? 2 : 1) : null;
       if (n.kind === "subject") return 1;
+      if (p.a < 0.75) return null;
       if (n.kind === "strand") return state.zoom > 1.1 || S.map.subject ? 2 : null;
       return state.zoom > 2.4 ? 3 : null;
     };
     const taken = [];
     order.slice().reverse().map((i) => [wants(i), i]).filter(([w]) => w !== null).sort((a, b) => a[0] - b[0]).forEach(([, i]) => {
-      const n = nodes[i], p = drawn[i], text = i === state.pick || n.kind === "lo" ? brief(n.name) : n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
-      g.font = `${n.kind === "subject" ? "600 14px" : i === state.pick ? "600 13px" : "11.5px"} Inter, "Segoe UI", sans-serif`;
-      const w = g.measureText(text).width, box = [p.x - w / 2 - 3, p.y - p.r - 18, p.x + w / 2 + 3, p.y - p.r - 3];
+      const n = nodes[i], p = drawn[i], side = spread && spread.has(i) ? p.side : 0;
+      let text = n.kind === "lo" ? brief(n.name) : n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
+      g.font = `${n.kind === "subject" ? "600 14px" : i === state.pick || i === hub ? "600 13px" : "12px"} Inter, "Segoe UI", sans-serif`;
+      const room = side < 0 ? p.x - p.r - 12 : side > 0 ? W - p.x - p.r - 12 : W - 8;
+      while (text.length > 4 && g.measureText(text).width > room) text = text.slice(0, -2) + "…";
+      const w = g.measureText(text).width;
+      const x = side < 0 ? p.x - p.r - 7 - w : side > 0 ? p.x + p.r + 7 : p.x - w / 2, y = side ? p.y + 4 : p.y - p.r - 6;
+      const box = [x - 3, y - 12, x + w + 3, y + 3];
       if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) return;
       if (i !== state.pick && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
       taken.push(box);
-      g.globalAlpha = 1; g.fillStyle = css.color; g.textAlign = "center";
-      g.fillText(text, p.x, p.y - p.r - 6);
+      g.globalAlpha = p.a < 0.5 ? 0.6 : 1; g.fillStyle = css.color; g.textAlign = "left";
+      g.fillText(text, x, y);
     });
     g.globalAlpha = 1;
   }
   function glide(to, zoom) {                      // moves only to take you where you tapped, then stops
     const from = state.focus.slice(), z0 = state.zoom, t0 = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const opening = state.open < 1;
     const step = (now) => {
       const t = still ? 1 : Math.min(1, (now - t0) / 350), e = 1 - Math.pow(1 - t, 3);
+      if (opening) state.open = e;
       state.focus = from.map((v, i) => v + (to[i] - v) * e); state.zoom = z0 + (zoom - z0) * e;
       paint(); if (t < 1) requestAnimationFrame(step);
     };
@@ -176,45 +227,55 @@ const Explore = (() => {
   }
   function pick(i) {
     const n = nodes[i], panel = document.getElementById("mapDetail");
-    state.pick = i;
-    if (n.kind === "lo") { glide(n.at, Math.max(state.zoom, 1.7)); detail(panel, n.row.lo_id); }
+    if (hubOf(i) !== hubOf(state.pick)) state.open = 0;        // a new group opens out from where it was
+    state.pick = i; state.hover = null;
+    if (n.kind === "lo") { glide(n.at, Math.max(state.zoom, 1.3)); detail(panel, n.row.lo_id); }
     else {
-      glide(n.at, n.kind === "subject" ? 1.6 : 2.5);
+      glide(n.at, n.kind === "subject" ? 1.2 : 1.4);
       const mine = nodes.map((m, j) => [m, j]).filter(([m]) => m.kind === "lo" && m.code === n.code && (n.kind === "subject" || m.row.strand === n.name));
       panel.dataset.lo = "";
       panel.innerHTML = `<div class="eyebrow">${n.kind}</div><h3>${esc(n.name)}</h3><p class="subtle">${mine.length} objectives. Tap one.</p><div class="ex-list">` +
         mine.map(([m, j]) => `<button data-node="${j}"><i style="background:${TONE[m.row.tone] || TONE[""]}"></i>${esc(m.name)}</button>`).join("") + `</div>`;
     }
   }
-  function wholeMap() { state.pick = null; glide([0, 0, 0], 1); const p = document.getElementById("mapDetail"); p.dataset.lo = ""; p.innerHTML = mapHelp(); }
-  const mapHelp = () => `<h3>Pick a dot</h3><p class="subtle">Drag to turn the map. Scroll, or use + and −, to move closer. Tap a dot to see what it means and to practise it.</p>` +
+  function wholeMap() { state.pick = null; state.hover = null; state.open = 1; glide([0, 0, 0], 1); const p = document.getElementById("mapDetail"); p.dataset.lo = ""; p.innerHTML = mapHelp(); }
+  const mapHelp = () => `<h3>Pick a dot</h3><p class="subtle">Drag to turn the map. Scroll, or use + and −, to move closer. Tap a dot: its group comes to the front and the rest fades back.</p>` +
     `<div class="ex-legend">${WORDS.map(([t, n]) => `<span><i style="background:${TONE[t]}"></i>${n}</span>`).join("")}</div>` +
     `<p class="subtle">${edges.some((e) => e[2] === "link") ? "A yellow line is a checked link: one objective builds on the other (the arrow points to the earlier one)." : "No checked “builds on” links are loaded yet, so none are drawn."}</p>`;
   const mapSlot = () => `<article class="card ex-map"><div class="ex-stage"><canvas id="map3d" tabindex="0" aria-label="Curriculum map in three dimensions. Arrow keys turn it, plus and minus move closer. The same objectives are listed in the table below."></canvas>` +
     `<div class="ex-zoom"><button data-z="1.25" aria-label="Closer">+</button><button data-z="0.8" aria-label="Further">−</button><button data-z="0">Whole map</button></div></div><div class="ex-detail" id="mapDetail"></div></article>`;
   let lastSubject = null;
+  const resized = window.ResizeObserver ? new ResizeObserver(() => requestAnimationFrame(paint)) : null;
   function map(data) {
     canvas = document.getElementById("map3d"); if (!canvas || !data.rows.length) return;
+    if (resized) { resized.disconnect(); resized.observe(canvas); }
     layout(data, S.map.subject);
     if (lastSubject !== S.map.subject) { state.focus = [0, 0, 0]; state.zoom = 1; lastSubject = S.map.subject; }
-    state.pick = null;
+    state.pick = null; state.hover = null; state.open = 1;
     document.getElementById("mapDetail").innerHTML = mapHelp();
     let from = null, moved = false;
     canvas.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
+    // the dot at a point: a foreground one wins over a ghost lying near it
+    const under = (e) => {
+      const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      for (const least of [0.3, 0]) {
+        let best = -1, near = 14;
+        drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r * 0.5; if (p.a >= least && d < near) { near = d; best = i; } });
+        if (best >= 0) return best;
+      }
+      return -1;
+    };
+    const hover = (i) => { if (i !== state.hover) { state.hover = i; canvas.style.cursor = i === null ? "" : "pointer"; paint(); } };
+    canvas.addEventListener("pointerleave", () => hover(null));
     canvas.addEventListener("pointermove", (e) => {
-      if (!from) return;
+      if (!from) { if (state.pick === null) { const i = under(e); hover(i < 0 ? null : i); } return; }
       const dx = e.clientX - from[0], dy = e.clientY - from[1];
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true; from = [e.clientX, e.clientY];
       state.yaw -= dx * 0.008; state.pitch = Math.max(-1.3, Math.min(1.3, state.pitch + dy * 0.008)); paint();
     });
     canvas.addEventListener("pointerup", (e) => {
-      if (from && !moved) {
-        const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        let best = -1, near = 14;
-        drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r * 0.5; if (d < near) { near = d; best = i; } });
-        if (best >= 0) pick(best);
-      }
+      if (from && !moved) { const i = under(e); if (i >= 0) pick(i); }
       from = null;
     });
     const zoomBy = (k) => { state.zoom = Math.max(0.5, Math.min(5, state.zoom * k)); paint(); };

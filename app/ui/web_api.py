@@ -65,7 +65,8 @@ def short_title(lo: dict) -> str:
     for i, w in enumerate(words):
         lw = w.lower().strip(",")
         nxt = words[i + 1].lower() if i + 1 < len(words) else ""
-        if i >= 1 and (lw in _CUT or (lw == "and" and (nxt in _VERBS or nxt in ("how", "why", "the")))):
+        thin = len(out) == 1 and out[0].lower() in ("situation", "relationship", "way", "idea", "fact")
+        if i >= 1 and not thin and (lw in _CUT or (lw == "and" and (nxt in _VERBS or nxt in ("how", "why", "the")))):
             break
         out.append(w)
         if len(out) >= 6:

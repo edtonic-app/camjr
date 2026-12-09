@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEventLoop, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.core import lesson_tools, sessions
@@ -115,6 +115,8 @@ class LessonPanel(QWidget):
         self.view.title = f"{s['subject_name']} · {title}"
         self.sub.setText(wording)
         self.chat = LessonChat(db, self.ctx.settings, client_for(self.ctx), session_id)
+        new = not self.chat.started
+        self.view.loading(ending.opening(0, self.view.title, new))      # 0.31.0: say what is happening
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self.view.subject = s["subject_code"]
         self.view.levels = web_api.thinking_steps(db, s["subject_code"], s["objectives"][0]["lo_id"])
@@ -125,15 +127,30 @@ class LessonPanel(QWidget):
         self._note("")
         self._render()
         drawn = time.perf_counter()
-        ready = self._load_account()
-        loaded = time.perf_counter()
-        first = ready and not self.chat.started and not self.busy
-        if first:
-            self._exchange(lambda: self.chat.begin(self._net()), "Your tutor is getting ready...")
+        try:
+            self.view.loading(ending.opening(1, self.view.title, new))
+            ready = self._load_account()
+            loaded = time.perf_counter()
+            first = ready and not self.chat.started and not self.busy
+            if first:
+                self.view.loading(ending.opening(2, self.view.title, new))
+                self._exchange(lambda: self.chat.begin(self._net()), "Your tutor is getting ready...")
+            if ready and self.chat.started:                  # everything is in: tick the last step, then show it
+                self.view.loading(ending.opening(3, self.view.title, new))
+                self._beat(450)
+        finally:
+            self.view.loading(None)
         get_logger().info("Lesson opened (%s): screen %.1f s, account %.1f s, first reply %s",
                           "new" if first else "resumed" if self.chat.started else "not ready",
                           drawn - started, loaded - drawn,
                           f"{time.perf_counter() - loaded:.1f} s" if first else "none")
+
+    def _beat(self, ms: int) -> None:
+        """Gives the page time to show a step as done before the next thing happens."""
+        if self.view.web is not None:
+            loop = QEventLoop()
+            QTimer.singleShot(ms, loop.quit)
+            loop.exec()
 
     def _net(self, busy_text: str | None = None):
         """How the chat reaches the server: the network call runs on a background thread (the window keeps drawing);
@@ -331,10 +348,16 @@ class LessonPanel(QWidget):
         self.view.ending(ending.saving())
         busy_text = None if self.view.web else "Saving your lesson..."
         res = None
+
+        def reached(n):
+            self.view.ending(ending.saving(n))
+            if n:
+                self._beat(500)
+
         try:
             for attempt in (1, 2):
                 try:
-                    res = self.chat.finish(self._net(busy_text), lambda n: self.view.ending(ending.saving(n)))
+                    res = self.chat.finish(self._net(busy_text), reached)
                 except PremiumError as exc:
                     if exc.code in GATE_CODES and attempt == 1 and self._through_gate():
                         continue
@@ -354,7 +377,13 @@ class LessonPanel(QWidget):
         if res is None:
             return
         self._render()
-        self.view.ending(ending.saving(2))
+        self.busy = True                                       # nothing else starts while the last ticks show
+        try:
+            for n in (2, 3):
+                self.view.ending(ending.saving(n))
+                self._beat(500)
+        finally:
+            self.busy = False
         self.finished.emit(res)
 
     def _failed(self, why: str) -> None:

@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from app import edition, support
-from app.config import APP_NAME, APP_VERSION, SUBJECTS
+from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
 from app.core import chapters, curriculum, lesson_tools, pathway, planner, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
 from app.premium.client import client_for
@@ -210,7 +210,10 @@ def settings_page(ctx) -> dict:
     consent = None
     if client.is_linked():
         consent = client.student_name() or client.saved_account()
+    news = [{"version": v, "notes": n} for v, n in list(WHATS_NEW.items())]
     return {"app_name": APP_NAME, "version": APP_VERSION,
+            "news": [x for x in news if x["version"] == APP_VERSION]
+                    + [x for x in news if x["version"] != APP_VERSION][:3],      # 0.31.0: shown under Updates
             "last_check": ctx.fmt_date(u["last_check"], True) if u.get("last_check") else "not yet",
             "name": s.get("display_name") or "", "font_size": int(s.get("font_size", 11)),
             "high_contrast": bool(s.get("high_contrast")), "classic": bool(s.get("classic_ui")),

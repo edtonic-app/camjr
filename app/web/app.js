@@ -442,12 +442,27 @@ function toolsCard(d) {
     `<div class="table-wrap"><table class="tool-table"><thead><tr><th>Tool</th>${d.subjects.map((s) => `<th class="mid">${esc(s.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>` +
     `<div class="modal-actions"><button class="btn secondary" data-act="tools-default">Back to the usual set</button><button class="btn" data-act="tools-save">Save</button></div></article>`;
 }
+// a heading that opens and closes what is under it
+const fold = (key, title, body, open) => { const on = S.folds && key in S.folds ? S.folds[key] : open; return `<button class="fold-head" data-fold="${key}" aria-expanded="${on}">${title}</button><div class="fold${on ? "" : " shut"}"><div>${body}</div></div>`; };
+function newsPart(d) {
+  const [now, ...older] = d.news || [];
+  if (!now) return "";
+  const list = (n) => `<ul>${n.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+  return `<div class="news">${fold("new", "What is new in this version", list(now), true)}` +
+    `${older.length ? fold("older", "Earlier updates", `<div class="fold-older">${older.map((n) => `<h4>${esc(n.version)}</h4>${list(n)}`).join("")}</div>`, false) : ""}</div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-fold]"); if (!b) return;
+  const open = b.getAttribute("aria-expanded") !== "true";
+  S.folds = Object.assign({}, S.folds, { [b.dataset.fold]: open });
+  b.setAttribute("aria-expanded", String(open)); b.nextElementSibling.classList.toggle("shut", !open);
+});
 function renderSettings() {
   const d = S.settings;
   put(header("Control centre", "Settings", "Updates, display, data, consent, session plan and revision planning.") +
     `<div class="settings-grid">` +
     `<article class="card">${cardHead("Updates")}<p><button class="plain" data-setting="version_tap"><b>${esc(d.app_name)} ${esc(d.version)}</b></button></p>` +
-    `<p class="subtle" id="updateStatus">${esc(S.updateStatus || "Last checked for updates: " + d.last_check)}</p>${action("updates", "Check for updates", "")}</article>` +
+    `<p class="subtle" id="updateStatus">${esc(S.updateStatus || "Last checked for updates: " + d.last_check)}</p>${action("updates", "Check for updates", "")}${newsPart(d)}</article>` +
     `<article class="card">${cardHead("Profile and display")}<div class="form-grid"><div class="field"><label for="pName">Display name</label><input class="input-control" id="pName" value="${esc(d.name)}" placeholder="No full legal name needed"></div>` +
     `<div class="field"><label for="pFont">Text size (pt)</label><input class="input-control" id="pFont" type="number" min="9" max="22" value="${d.font_size}"></div>` +
     `<div class="field"><label for="pDate">Date format</label><select class="input-control" id="pDate">${d.date_formats.map((f) => `<option value="${esc(f.value)}" ${f.value === d.date_format ? "selected" : ""}>${f.label}</option>`).join("")}</select></div></div>` +

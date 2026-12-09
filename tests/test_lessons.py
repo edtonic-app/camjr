@@ -349,6 +349,6 @@ def test_a_notebook_picture_goes_once_and_the_saved_chat_stays_text(env):
     chat.send("here", picture="data:image/png;base64,AAAA")
     parts = srv.bodies[-1]["messages"][-1]["content"]
     assert [p["type"] for p in parts] == ["text", "image_url"]
-    assert all(isinstance(m["content"], str) for m in chat.messages) and "notebook work" in chat.messages[0]["content"]
+    assert all(isinstance(m["content"], str) for m in chat.messages) and "picture of my work" in chat.messages[0]["content"]
     chat.send("next")
     assert all(isinstance(m["content"], str) for m in srv.bodies[-1]["messages"])

@@ -10,6 +10,14 @@ from app.logging_setup import get_logger
 STEPS = ("Your tutor is writing up the lesson", "Checking your results", "Getting your summary ready")
 
 
+def opening(step: int, topic: str, new: bool = True) -> dict:
+    """What is happening while a lesson opens (0.31.0). The lesson itself is shown only when it is ready."""
+    steps = ["Opening your lesson", "Connecting to CamJr",
+             "Your tutor is preparing the first question" if new else "Bringing back where you were"]
+    return {"title": "Getting your lesson ready\u2026", "topic": topic, "steps": steps, "step": step,
+            "note": "The first question can take a little while." if new else ""}
+
+
 def saving(step: int = 0) -> dict:
     return {"kind": "saving", "title": "Saving your lesson\u2026", "steps": list(STEPS), "step": step,
             "note": "Nothing to do. This happens by itself."}
