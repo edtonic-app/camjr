@@ -420,6 +420,13 @@ def main() -> int:
                 get_logger().info("Rejected %s placeholder item(s) stored by mistake", n)
     except Exception as exc:  # noqa: BLE001
         get_logger().warning("Placeholder clean-up skipped: %s", exc)
+    try:   # 0.32.1: lessons that were left out of progress are counted (backup first)
+        from app.core import recount
+        n = recount.run(db, paths, settings)
+        if n:
+            get_logger().info("Counted %s earlier lesson answer(s) towards progress", n)
+    except Exception as exc:  # noqa: BLE001 - tried again at the next start; the app must open
+        get_logger().warning("Earlier lessons could not be counted: %s", exc)
     ctx = AppContext(paths, settings, db)
     win = MainWindow(ctx)
 

@@ -138,6 +138,7 @@ class LessonChat:
         self.messages.append({"role": "user", "content": text.strip()})
         self.messages.append({"role": "assistant", "content": r.text})
         self.last = r
+        sessions.note_lesson_brief(self.db, self.session_id)
         self.save()
         return r
 
@@ -173,6 +174,7 @@ class LessonChat:
         if text is None:
             text = self.send(END_TEXT, net, report=True).text
         sessions.mark_started(self.db, self.session_id)
+        sessions.note_lesson_brief(self.db, self.session_id)      # also a lesson begun before 0.32.1
         sessions.save_draft(self.db, self.session_id, None, text)
         step(1)
         res = sessions.submit_report(self.db, self.settings, self.session_id, text)
