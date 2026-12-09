@@ -79,7 +79,7 @@ def noted(text: str) -> str:
 class LessonChat:
     """One lesson's conversation. The chat is saved after every reply, so closing the app loses nothing."""
 
-    def __init__(self, db: Database, settings: Settings, client: PremiumClient, session_id: int, level: str = "standard"):
+    def __init__(self, db: Database, settings: Settings, client: PremiumClient, session_id: int, level: str = "lite"):
         self.db, self.settings, self.client, self.session_id = db, settings, client, session_id
         self.level = level
         self.messages: list[dict] = []

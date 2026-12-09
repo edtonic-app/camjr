@@ -349,7 +349,7 @@ class MainWindow(QMainWindow):
         self.current = "overview"
 
     def ui_theme(self) -> str:
-        return "light" if self.ctx.settings.get("ui_theme") == "light" else "dark"
+        return "dark" if self.ctx.settings.get("ui_theme") == "dark" else "light"      # light unless the learner chose dark (0.32.3)
 
     def _web_zoom(self):
         z = max(0.8, min(1.6, int(self.ctx.settings.get("font_size", 11)) / 11))

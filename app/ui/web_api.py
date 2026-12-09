@@ -114,7 +114,7 @@ def shell(ctx, pending_update=None, pending_content=None) -> dict:
     if not show_review:
         review = 0
     c = content.config(ctx.settings)
-    return {"version": APP_VERSION, "theme": ctx.settings.get("ui_theme") or "dark",
+    return {"version": APP_VERSION, "theme": ctx.settings.get("ui_theme") or "light",
             "high_contrast": bool(ctx.settings.get("high_contrast")), "demo": bool(db.demo),
             "role": content.role(ctx.settings), "role_fixed": bool(__import__("app.edition", fromlist=["x"]).fixed_role()),
             "app_name": __import__("app.config", fromlist=["x"]).APP_NAME, "name": _learner_name(ctx), "content_version": c.get("installed_version") or 0,
@@ -130,7 +130,7 @@ def _learner_name(ctx) -> str:
 def tutor_level(settings) -> str:
     """The level chosen in the sidebar (Lite / Standard / Premium); lessons start with it."""
     v = settings.get("tutor_level")
-    return v if v in ("lite", "standard", "premium") else "standard"
+    return v if v in ("lite", "standard", "premium") else "lite"      # the cheapest level until the learner picks another (0.32.3)
 
 
 def lesson_title(db, session: dict) -> tuple[str, str]:

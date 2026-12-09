@@ -160,17 +160,27 @@ def parse(content: str, cue: bool = True) -> dict:
     return _tidy(_read(LEARNED.sub("", content or "")), cue)
 
 
+# what the app itself sends for its buttons: these are not answers, so nothing can have been learned from them
+COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.")
+
+
+def is_answer(text: str) -> bool:
+    return bool(text and text.strip()) and text not in COMMANDS and not text.startswith("<correction_request")
+
+
 def screen(messages: list[dict]) -> dict:
     """What the lesson screen shows after these messages. The notebook is rebuilt by replaying every reply, so a
     lesson that was left for later comes back with the same page."""
     board: list[dict] = []
     say, state, finished, fresh, turns, page = "", "open", False, 0, 0, 0
     asked, wins, earlier = "", {}, []
+    answered = False                                          # has the learner answered since the tutor last spoke?
     for m in messages:
         if m.get("role") != "assistant":
             # the learner's own words stay in the notebook, under what they were answering
             text = m.get("content", "")
-            if board and text not in ("END SESSION", "Next, please.", "Give me a different question.") and not text.startswith("<correction_request"):
+            answered = bool(board) and is_answer(text)
+            if answered:
                 board = board + [{"type": "answer", "text": text}]
             continue
         p = parse(m.get("content", ""))
@@ -179,12 +189,18 @@ def screen(messages: list[dict]) -> dict:
             continue                                  # only the report
         turns += 1
         say = p["say"]
+        answering = asked                                     # the question the learner has just dealt with
         for b in p["blocks"]:
             if b["type"] == "question":
                 asked = b["text"]
+        # Something is learned only by answering (or being shown after a try). A reply that opens a new page, or follows
+        # "Next, please.", is the tutor setting up: a line written then is about what is still to be learned (0.32.3).
+        if not answered:
+            noted = []
         # the board still fills when the tutor writes no <learned> line: the question it was about is noted
-        if not noted and p["state"] in ("solved", "shown") and p["state"] != state and asked:
-            noted = [{"how": "got" if p["state"] == "solved" else "shown", "text": asked[:160]}]
+        elif not noted and p["state"] in ("solved", "shown") and p["state"] != state and answering:
+            noted = [{"how": "got" if p["state"] == "solved" else "shown", "text": answering[:160]}]
+        answered = False
         for w in noted:
             key = w["text"].lower()
             if key not in wins or w["how"] == "got":          # shown first, done alone later: it becomes "got"

@@ -138,6 +138,7 @@ const LEARNED_STYLE = [
   'The screen also has a LEARNING BOARD. When this reply shows that the learner has just learned something, add after the three parts one more part:',
   '<learned how="got">One short plain sentence, under 15 words, naming the idea or method.</learned>',
   'Use how="got" when the learner did it themselves, how="shown" when you had to show them. Never repeat an earlier line, never add one for a greeting, a question or a wrong try, and never mention the board in say.',
+  'Only the reply to the learner\'s own answer may carry a learned line, and it names what THAT answer showed they can do. Never write one in a reply that only sets a new question, background or passage, or that follows "Next, please." or a changed question: what you are about to teach is not learned yet.',
 ].join('\n');
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
