@@ -16,12 +16,14 @@ from __future__ import annotations
 import base64
 import json
 import secrets
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core import protect
+from app.logging_setup import get_logger
 from app.premium import device
 
 TIMEOUT = 150   # the server waits up to 120 s for the AI
@@ -132,6 +134,19 @@ def server_url(settings) -> str:
     return canonical_server(((data.get("premium") or {}).get("server")) or DEFAULT_SERVER)
 
 
+TIMED = ("/v1/me", "/v1/lesson")      # the calls a student waits for
+
+
+def timing_line(method: str, path: str, seconds: float, timing) -> str:
+    """Where the wait went: the server's own steps, and the rest (internet, connecting, this computer)."""
+    line = f"Server call {method} {path}: {seconds:.1f} s in all"
+    if not isinstance(timing, dict) or not isinstance(timing.get("total"), (int, float)):
+        return line + " (the server did not send its timing)"
+    steps = ", ".join(f"{k} {v / 1000:.1f}" for k, v in timing.items() if k != "total" and isinstance(v, (int, float)))
+    inside = timing["total"] / 1000
+    return f"{line}; server {inside:.1f} s ({steps}); outside the server {max(0.0, seconds - inside):.1f} s"
+
+
 class PremiumClient:
     def __init__(self, server: str, state_file: Path, app_version: str = "", opener=None, hashes=None):
         self.server = (server or "").strip().rstrip("/")
@@ -193,9 +208,14 @@ class PremiumClient:
         if token:
             hdrs["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(self.server + path, data=data, headers=hdrs, method=method)
+        started = time.perf_counter()
         try:
             with self._open(req, timeout=timeout or TIMEOUT) as r:
-                return json.loads(r.read().decode("utf-8") or "{}")
+                answer = json.loads(r.read().decode("utf-8") or "{}")
+            if path in TIMED:
+                get_logger().info(timing_line(method, path, time.perf_counter() - started,
+                                              answer.get("timing") if isinstance(answer, dict) else None))
+            return answer
         except urllib.error.HTTPError as exc:
             try:
                 payload = json.loads(exc.read().decode("utf-8") or "{}")
