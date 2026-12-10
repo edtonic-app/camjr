@@ -298,6 +298,12 @@ class StudioApi:
         return bool(files)
 
     @needs("upload")
+    def do_edit_details(self, rid: str, changes: dict):
+        before = self.lib.require(rid)["subject"]
+        r = self.lib.edit_details(rid, changes)
+        return {"title": r["title"], "subject_changed": before != r["subject"]}
+
+    @needs("upload")
     def do_remove(self, rid: str, reason: str = ""):
         self.lib.remove(rid, reason)
         return True
@@ -316,7 +322,7 @@ class StudioApi:
         for i in items:
             i["mapping"] = mapping.of(self.lib, i["id"])
         files = {k: {"name": f["name"], "pages": f["pages"]} for k, f in (r.get("files") or {}).items() if f}
-        return {**self._summary(r, items), "files": files, "items": items, "total_marks": r.get("total_marks") or r.get("read_total"),
+        return {**self._summary(r, items), "origin": r.get("origin"), "files": files, "items": items, "total_marks": r.get("total_marks") or r.get("read_total"),
                 "checks": extract.open_checks(r), "source_link": r.get("source_link", ""),
                 "history": self.lib.store.history("resource", rid)[-40:]}
 

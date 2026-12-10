@@ -164,6 +164,22 @@ function chapterDialog(f) {
     <button class="btn gold" data-act="add-chapter" data-path="${esc(f.path)}">Upload</button></div>`);
 }
 
+function detailsDialog() {
+  const r = S.res;
+  const field = (id, label, value) => `<div><label class="f">${label}</label><input data-d="${id}" value="${esc(value ?? "")}" style="width:100%"></div>`;
+  const select = (id, label, options) => `<div><label class="f">${label}</label><select data-d="${id}" style="width:100%">${options}</select></div>`;
+  const subject = select("subject", "Subject", Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, r.subject)).join(""));
+  const chapter = select("chapter", "Syllabus chapter (optional)", opt("", "Not chosen", r.chapter) + S.boot.chapters.map((c) => opt(c.key, `${subjectName(c.subject)} - ${c.name}`, r.chapter)).join(""));
+  const body = r.type === "qp"
+    ? select("origin", "Kind", opt("official", "Official", r.origin) + opt("school", "School", r.origin)) + subject + field("year", "Year", r.year)
+      + select("session", "Session", opt("", "-", r.session) + S.boot.sessions.map((s) => opt(s, s, r.session)).join(""))
+      + field("paper", "Paper number", r.paper) + field("variant", "Variant", r.variant) + field("title", "Title (school papers)", r.origin === "school" ? r.title : "") + chapter
+    : subject + field("book", "Book name", r.book) + field("chapter_no", "Chapter number", r.chapter_no) + field("chapter_name", "Chapter name", r.chapter_name) + chapter;
+  modal(`<h2>Edit details</h2><div class="grid2">${body}</div>
+    <p class="small muted">Nothing is read again. If you change the subject, press “Match to syllabus” afterwards.</p>
+    <div class="bar"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="save-details">Save</button></div>`);
+}
+
 // ------------------------------------------------------------------ one file: the page beside what was read
 async function resourceView(main) {
   const r = await api("resource", { rid: S.rid });
@@ -180,7 +196,7 @@ async function resourceView(main) {
       ${can("process") && read ? `<button class="btn" data-act="match">Match to syllabus</button>` : ""}
       ${can("process") && read && r.type !== "qp" ? `<button class="btn" data-act="generate">Draft new questions</button>` : ""}
       ${can("approve") && read ? `<button class="btn good" data-act="approve-doc">Approve file</button>` : ""}
-      ${can("upload") ? `<button class="btn bad" data-act="remove">Remove</button>` : ""}</div>
+      ${can("upload") ? `<button class="btn" data-act="details">Edit details</button><button class="btn bad" data-act="remove">Remove</button>` : ""}</div>
     ${mathsWarn}
     <div class="split"><div class="card sticky"><div class="bar">${roles.map((k) => `<button class="btn small${k === S.role ? " on" : ""}" data-act="role" data-id="${k}">${{ qp: "Question paper", ms: "Mark scheme", chapter: "Chapter" }[k]}</button>`).join("")}
         <span class="grow"></span><button class="btn small" data-act="prev">‹</button><span id="pageno" class="small"></span><button class="btn small" data-act="next">›</button></div>
@@ -510,6 +526,15 @@ const ACT = {
   match: () => job("match", { rid: S.rid }),
   generate: () => job("generate", { rid: S.rid, count: 8 }),
   "add-ms": () => done(api("add_ms", { rid: S.rid })),
+  details: detailsDialog,
+  "save-details": async () => {
+    const changes = Object.fromEntries($$("#modal [data-d]").map((e) => [e.dataset.d, e.value]));
+    const r = await api("edit_details", { rid: S.rid, changes });
+    if (!r) return;
+    closeModal();
+    toast(r.subject_changed ? "Saved. Now press “Match to syllabus” (if it has been read)." : "Saved.");
+    render();
+  },
   remove: () => ask("Remove this file?", "It disappears from Studio. The original PDF stays in the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
   assign: () => done(api("assign", { rid: S.rid, email: val("assign") }), "Saved."),
   "approve-doc": () => done(api("approve_document", { rid: S.rid }), "Approved."),
