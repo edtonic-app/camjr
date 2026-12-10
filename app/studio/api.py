@@ -606,6 +606,16 @@ class StudioApi:
         chapter = next((c["name"] for c in cur["chapters"] if c["key"] == o["chapter"]), o["chapter"])
         return picprompt.build(o, chapter, library.SUBJECTS.get(o["subject"], o["subject"]), angle)
 
+    @needs("upload")
+    def do_copy_words_prompt(self, lo: str):
+        cur = self.lib.curriculum()
+        o = next((x for x in cur["objectives"] if x["lo_code"] == lo), None)
+        if not o:
+            raise ApiError("Choose a learning objective first.")
+        chapter = next((c["name"] for c in cur["chapters"] if c["key"] == o["chapter"]), o["chapter"])
+        self.host.copy_text(picprompt.build_words(o, chapter, library.SUBJECTS.get(o["subject"], o["subject"])))
+        return True
+
     @needs()
     def do_picture_prompt(self, lo: str, angle: int = 0):
         n = picprompt.count()

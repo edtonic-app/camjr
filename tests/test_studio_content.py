@@ -166,6 +166,9 @@ def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
     assert "NEIGHBOURING OBJECTIVES" in near and "9Rg.02 Sentence structure" in near and "9Rg.04 Tone" in near
     eng = picprompt.build({**o, "subject": "ENG"}, "Reading", "English", 0)
     assert "same speaker, the same listener" in eng
+    assert "THE WORDS" not in first
+    words = picprompt.build_words({**o, "before": ["9Ni.00 Earlier"]}, "Number", "Mathematics")
+    assert "9Ni.01" in words and "EVERYTHING THE OBJECTIVE COVERS" in words and "9Ni.00 Earlier" in words and "Do not mention any picture" in words
     assert picprompt.build(o, "Number", "Mathematics", 1) != first
     assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 

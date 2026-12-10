@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.34.4"
+APP_VERSION = "0.34.5"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,9 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.34.5": [
+        "CamJr Studio: the plain words beside a topic picture now have their own brief that covers the whole learning objective, not just the scene in one picture. The picture brief no longer asks for words.",
+    ],
     "0.34.4": [
         "CamJr Studio: the picture brief is better. It makes the image AI understand the objective first, say how it differs from the objectives next to it, ask one question if the idea is unclear, keep people and event the same while changing only one thing, let the picture do the teaching, and check the result against the objective before showing it. The plain-words text beside the topic picture is back: write it in the Pictures tab (the brief asks the image AI for it too) and it goes out with the pictures.",
     ],
