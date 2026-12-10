@@ -61,6 +61,25 @@ def paper(lib, tmp_path, ms=True, name="0862_s24"):
 
 
 # ------------------------------------------------------------------ the shared folder
+def test_a_clock_that_stands_still_still_gives_changes_their_order(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from app.studio import store
+
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2030, 1, 1, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(store, "datetime", Stopped)
+    monkeypatch.setattr(store, "_last", datetime.min.replace(tzinfo=timezone.utc))
+    s = Store(tmp_path, user="a")
+    for n in range(30):
+        s.write("item", "x", {"n": n})
+    assert [h["data"]["n"] for h in Store(tmp_path).history("item", "x")] == list(range(30))
+    assert Store(tmp_path).get("item", "x")["n"] == 29
+
+
 def test_two_computers_see_each_other_and_a_clash_is_flagged_until_settled(tmp_path):
     a = Store(tmp_path, user="a")
     a.write("item", "x", {"text": "one", "marks": 1})
