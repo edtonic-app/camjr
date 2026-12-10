@@ -84,6 +84,9 @@ def build(objective: dict, chapter: str, subject: str, angle: int = 0) -> str:
         "d. Is everything countable or checkable correct, and does it follow every instruction in this brief?",
         "e. Is it right for Stage 9, and could it be mistaken for teaching something else?",
         "",
-        "Reply with: the lines from Step 1, then the picture, then one line saying what the student should notice. If you could not meet any point above, say which one.",
+        "STEP 4 - THE WORDS THAT GO BESIDE THE PICTURE",
+        "Write 2 or 3 short sentences, in simple everyday words a 13-year-old understands, saying what this objective is about and why it is worth knowing. No jargon, do not repeat the objective's wording, no bullet points, under 60 words.",
+        "",
+        "Reply with: the lines from Step 1, then the picture, then one line saying what the student should notice, then the words from Step 4. If you could not meet any point above, say which one.",
     ]
     return "\n".join(lines)

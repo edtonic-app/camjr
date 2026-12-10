@@ -175,7 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
-- **0.34.4** - CamJr Studio: a better picture brief (understand first, separate from neighbouring objectives, show cause and effect, keep everything constant but one thing, ask when unclear, check against the objective). Studio only, no server change.
+- **0.34.4** - CamJr Studio: a better picture brief (understand first, separate from neighbouring objectives, show cause and effect, keep everything constant but one thing, ask when unclear, check against the objective), and the plain-words text beside the topic picture is back (written per objective in the Pictures tab, published with the pictures). Learners need this version to see the words; no server change.
 - **0.34.3** - CamJr Studio: question paper and mark scheme stay together. Better auto-pairing, pick-the-pair dropdowns in the upload window, a later upload joins its paper, and a Join button merges two records that are one paper. Removing a file now really deletes its PDF from the shared folder. Pictures are now for each learning objective (subject tabs, chapters, objectives, a copy-ready brief for an image AI, many pictures each). Studio only, no server change.
 - **0.34.2** - CamJr Studio: the Tutor Persona tab keeps only voice and guardrails, prefilled with the agreed text; name, background, personality scores and appearance removed. Studio only, no server change.
 - **0.34.1** - CamJr Studio: a file that cannot be shared (name, size) no longer holds up the rest; double dots in names are accepted (needs "Deploy credits server").

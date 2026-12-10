@@ -28,7 +28,7 @@ GITHUB_REPO = "edtonic-app/camjr"
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
     "0.34.4": [
-        "CamJr Studio: the picture brief is better. It makes the image AI understand the objective first, say how it differs from the objectives next to it, ask one question if the idea is unclear, keep people and event the same while changing only one thing, let the picture do the teaching, and check the result against the objective before showing it.",
+        "CamJr Studio: the picture brief is better. It makes the image AI understand the objective first, say how it differs from the objectives next to it, ask one question if the idea is unclear, keep people and event the same while changing only one thing, let the picture do the teaching, and check the result against the objective before showing it. The plain-words text beside the topic picture is back: write it in the Pictures tab (the brief asks the image AI for it too) and it goes out with the pictures.",
     ],
     "0.34.3": [
         "CamJr Studio: a question paper and its mark scheme now stay together. Uploading both at once pairs them better, you can pick which file is which in the upload window, a mark scheme uploaded later joins its paper, and two records that are really one paper can be merged with Join. Removing a file now deletes it for good from the shared folder; nothing is kept behind.",

@@ -380,6 +380,20 @@ class Library:
         """Pictures of one objective, or all of them. Chapter pictures from before objectives were used are not shown."""
         return [p for p in self.store.all("picture", **({"lo": lo} if lo else {})) if p.get("lo")]
 
+    def about(self, lo: str) -> str:
+        r = self.store.get("about", lo)
+        return "" if not r or r.get("deleted") else str(r.get("text") or "")
+
+    def abouts(self) -> dict:
+        return {r["id"]: r["text"] for r in self.store.all("about") if (r.get("text") or "").strip()}
+
+    def set_about(self, lo: str, text: str) -> None:
+        """What an objective is about, in plain words: shown beside its picture on the learner's topic card."""
+        if not any(o["lo_code"] == lo for o in self.curriculum()["objectives"]):
+            raise LibraryError("Choose the learning objective first.")
+        text = " ".join((text or "").split())[:600]
+        self.store.write("about", lo, {"text": text}, action="written" if text else "cleared")
+
     def remove_picture(self, pid: str) -> None:
         p = self.store.get("picture", pid)
         self.store.write("picture", pid, {"deleted": True}, action="removed")

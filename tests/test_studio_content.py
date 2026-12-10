@@ -368,3 +368,18 @@ def test_removing_a_paper_deletes_its_files(lib, tmp_path):
     assert not any(f.exists() for f in files)
     assert not files[0].parent.exists()
     assert lib.store.all("resource") == []
+
+
+def test_plain_words_for_an_objective_are_kept_and_published(lib):
+    from app.studio import publish
+    lo = lib.curriculum()["objectives"][0]["lo_code"]
+    assert lib.about(lo) == ""
+    lib.set_about(lo, "  Powers are a short way\nto write repeated   multiplying.  ")
+    assert lib.about(lo) == "Powers are a short way to write repeated multiplying." and lib.abouts() == {lo: lib.about(lo)}
+    with pytest.raises(library.LibraryError):
+        lib.set_about("NOPE", "x")
+    out = publish.pictures_for(lib, {lo})
+    assert out["files"] == {} and out["index"]["about"] == {lo: lib.about(lo)}
+    assert publish.pictures_for(lib, set())["index"]["about"] == {}
+    lib.set_about(lo, "")
+    assert lib.abouts() == {}

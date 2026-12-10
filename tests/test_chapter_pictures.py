@@ -45,3 +45,16 @@ def test_an_odd_id_from_the_server_never_becomes_a_file_name(tmp_path):
     bad = Server(1, ["../../evil"])
     cp.sync(bad, paths)
     assert not bad.fetched and cp.pick(paths, "9Ni.01") is None
+
+
+def test_plain_words_arrive_even_when_an_objective_has_no_picture(tmp_path):
+    class Client:
+        def pictures(self):
+            return {"version": 3, "index": {"chapters": {}, "topics": {}, "about": {"9RV.01": "Working out a new word from the sentence around it.", "X": " "}}}
+
+        def picture(self, pid):
+            raise AssertionError("no picture to fetch")
+
+    paths = SimpleNamespace(root=tmp_path)
+    assert cp.sync(Client(), paths)
+    assert cp.about(paths, "9RV.01").startswith("Working out") and cp.about(paths, "X") == "" and cp.pick(paths, "9RV.01") is None
