@@ -105,7 +105,7 @@ check(until(lambda: js("document.body.dataset.ready") == "1"), "the new Studio s
 check(js("document.querySelectorAll('#tabs button').length") == 7, "six tabs and chapter pictures")
 check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
 shot("00-new-studio")
-for view, words in (("prompts", "Shared parts"), ("persona", "Core identity"), ("review", "Review required"), ("settings", "Maths test")):
+for view, words in (("prompts", "Shared parts"), ("persona", "Communication and voice"), ("review", "Review required"), ("settings", "Maths test")):
     js(f"document.querySelector('[data-view={view}]').click()")
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
 js("document.querySelector('[data-act=app-settings]').click()")

@@ -19,17 +19,31 @@ def ready(lib, tmp_path):
 
 
 def tutor(lib):
-    persona.save(lib, {"identity": {"name": "Ada", "role": "maths tutor"}, "personality": {"scores": {"extraversion": 5}}})
+    persona.save(lib, {"voice": {"character": "CALM-TUTOR"}})
     persona.approve(lib)
 
 
-def test_the_persona_becomes_behaviour_not_scores(lib):
+def test_the_persona_starts_filled_with_voice_and_guardrails_only(lib):
+    text = persona.render(persona.draft(lib))
+    assert "Communication and voice:" in text and "Behavioural guardrails:" in text
+    assert "Be genuinely smart:" in text and "Never stubborn:" in text and "Limits that never bend:" in text
+    assert "If the learner is upset or unsafe:" in text
+    for gone in ("Big Five", "Core identity", "Backstory", "Physiology", "appearance", "Openness"):
+        assert gone.lower() not in text.lower()
+    assert [s[0] for s in persona.SECTIONS] == ["voice", "guardrails"]
+
+
+def test_an_emptied_persona_field_adds_nothing_and_old_fields_are_ignored(lib):
+    persona.save(lib, {"voice": {"character": "", "smart": "", "conversation": "", "flexible": "", "natural": ""},
+                       "guardrails": {"teaching": "", "marks": "", "fair": "", "limits": "", "safety": ""},
+                       "identity": {"name": "Ada"}, "personality": {"scale": 99}})
     assert persona.render(persona.draft(lib)) == ""
-    persona.save(lib, {"identity": {"name": "Ada"}, "personality": {"scale": 10, "scores": {"extraversion": 9, "openness": 2}}})
-    text = persona.info(lib)["text"]
-    assert "Ada" in text and "energetic and chatty" in text and "standard methods" in text and " 9" not in text
     with pytest.raises(persona.PersonaError):
-        persona.save(lib, {"personality": {"scale": 99}})
+        persona.approve(lib)
+    persona.save(lib, {"voice": {"character": "ONLY-THIS"}})
+    text = persona.info(lib)["text"]
+    assert "ONLY-THIS" in text and "Ada" not in text and "Be genuinely smart" not in text and "Never stubborn" not in text
+    assert len(persona.draft(lib)["voice"]["character"]) < 20 and "identity" not in persona.draft(lib)
 
 
 def test_a_prompt_is_assembled_in_order_and_only_approved_text_is_published(lib, tmp_path):
@@ -249,7 +263,7 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     assert seen["counts"]["approved"] == 1 and owner.call("resource", {"rid": r["id"]})["items"][0]["mapping"]["status"] == "manual"
 
     owner.call("seed_shared")
-    owner.call("save_persona", {"data": {"identity": {"name": "Ada"}}})
+    owner.call("save_persona", {"data": {"voice": {"character": "CALM-TUTOR"}}})
     owner.call("approve_persona")
     for s in owner.call("prompts", {"subject": "MATH"})["shared"]:
         owner.call("approve_shared", {"id": s["id"]})
@@ -263,7 +277,7 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     job = owner.call("job")
     assert job["error"] == "" and job["done"].startswith("Published version")
     live = owner.client.lessons_preview({"subject": "MATH", "lo_codes": ["DEMO-M1.1"]})["text"]
-    assert "BEGIN-WITH-SQUARES" in live and "Ada" in live and "Work out 3^2 + 14" in live and "<report>" in live
+    assert "BEGIN-WITH-SQUARES" in live and "CALM-TUTOR" in live and "Work out 3^2 + 14" in live and "<report>" in live
     from tests.test_premium import _family
     learner = _family(server, tmp_path, "learner")[0]
     from types import SimpleNamespace

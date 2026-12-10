@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.34.2** - CamJr Studio: the Tutor Persona tab keeps only voice and guardrails, prefilled with the agreed text; name, background, personality scores and appearance removed. Studio only, no server change.
 - **0.34.1** - CamJr Studio: a file that cannot be shared (name, size) no longer holds up the rest; double dots in names are accepted (needs "Deploy credits server").
 - **0.34.0** - CamJr Studio, invite only: the owner connects their Google Drive once; invited people just sign in with Google. The server passes files to and from that Drive and keeps no copies. Needs "Deploy credits server".
 - **0.33.1** - CamJr Studio: "Edit details" on an uploaded file; the update window opens in Studio (its button was on the hidden status bar).
