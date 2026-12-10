@@ -128,7 +128,8 @@ async function download(env, h, id) {
 
 async function upload(request, env, h, user) {
   const name = new URL(request.url).searchParams.get('name') || '';
-  if (!NAME.test(name) || name.includes('..')) throw new h.HttpError(400, 'bad_name', 'That file name is not allowed.');
+  // two dots inside a file name ("Unit 1..pdf") are fine; a folder step of "." or ".." is not
+  if (!NAME.test(name) || name.split('/').some((part) => part === '.' || part === '..')) throw new h.HttpError(400, 'bad_name', 'That file name is not allowed.');
   if (!name.startsWith('records/') && !user.permissions.includes('upload')) {
     throw new h.HttpError(403, 'not_allowed', 'Your role does not allow adding files.');
   }

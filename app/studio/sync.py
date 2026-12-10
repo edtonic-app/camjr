@@ -21,6 +21,10 @@ from app.studio.store import RECORDS
 
 STATE = ".sync.json"
 OVERLAP = timedelta(minutes=15)     # an upload that started earlier may only show up now: ask again a little back
+MAX_BYTES = 95 * 1024 * 1024        # the server's limit for one file
+SYSTEM_FILES = ("desktop.ini", "thumbs.db")            # Windows and Google Drive put these in folders by themselves
+# refused for this one file: carry on with the others. Anything else (offline, Drive full) stops the round.
+ONE_FILE = ("bad_name", "too_big", "empty", "http_413")
 AT_ONCE = 8                         # small files travelling together: hundreds one by one would take many minutes
 
 
@@ -39,11 +43,18 @@ def _scan(root: Path, top: str) -> list[str]:
     if not base.is_dir():
         return out
     for entry in os.scandir(base):
-        if entry.is_dir():
-            out += [f"{top}/{entry.name}/{e.name}" for e in os.scandir(entry.path) if e.is_file() and not e.name.endswith(".partial")]
-        elif not entry.name.endswith(".partial"):
-            out.append(f"{top}/{entry.name}")
+        if top == PICTURES:
+            if entry.is_file() and entry.name.endswith(".jpg"):
+                out.append(f"{top}/{entry.name}")
+        elif entry.is_dir():
+            out += [f"{top}/{entry.name}/{e.name}" for e in os.scandir(entry.path) if e.is_file() and _ours(top, e.name)]
     return sorted(out)
+
+
+def _ours(top: str, name: str) -> bool:
+    if name.lower() in SYSTEM_FILES or name.startswith((".", "~")) or name.endswith(".partial"):
+        return False
+    return top != RECORDS or name.endswith(".json")
 
 
 def import_old(old: Path, root: Path, progress=lambda text: None) -> int:
@@ -75,6 +86,7 @@ class Sync:
         self._run = threading.Lock()
         self._state = threading.RLock()
         self._listed = False                 # the whole list is asked for once each time Studio starts
+        self.refused: dict[str, str] = {}    # files that cannot go, and why; tried again when Studio is next started
         try:
             self.state = json.loads((self.root / STATE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -101,7 +113,15 @@ class Sync:
             names.append(CURRICULUM)
         with self._state:
             known = self.state["files"]
-            return [n for n in names if n == CURRICULUM or n not in known] + [n for n in records if n not in known]
+            return [n for n in names + records if (n == CURRICULUM or n not in known) and n not in self.refused]
+
+    def problem(self) -> str:
+        """What could not be sent, in words for the screen. Empty when everything went."""
+        if not self.refused:
+            return ""
+        name, why = next(iter(sorted(self.refused.items())))
+        more = f" (and {len(self.refused) - 1} more)" if len(self.refused) > 1 else ""
+        return f"Not shared: {name.rsplit('/', 1)[-1]}{more}. {why}"
 
     def run(self, progress=lambda text: None) -> dict:
         """One round: learn what is in the Drive, send what is new here, fetch what is new there."""
@@ -173,9 +193,16 @@ class Sync:
         sent = []
 
         def one(name):
+            size = (self.root / name).stat().st_size
+            if not size or size > MAX_BYTES:
+                self.refused[name] = "A file may be at most 95 MB. Split it into chapters." if size else "The file is empty."
+                return
             try:
                 got = self.client.upload(name, self.root / name)
             except PremiumError as exc:
+                if exc.code in ONE_FILE:
+                    self.refused[name] = str(exc)
+                    return
                 if name == CURRICULUM and exc.code == "not_allowed":       # only an uploader changes the syllabus
                     self.state["syllabus"] = _md5(self.root / name)
                     return

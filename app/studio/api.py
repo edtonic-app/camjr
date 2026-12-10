@@ -152,7 +152,8 @@ class StudioApi:
                     say("Getting the shared files")
                 got = self.sync.run(say)
                 self.lib.store.refresh()
-                self._tell("ok", "All saved to the shared Drive", first=first, got=got["got"])
+                problem = self.sync.problem()
+                self._tell("warn" if problem else "ok", problem or "All saved to the shared Drive", first=first, got=got["got"])
             except (PremiumError, library.LibraryError) as exc:
                 self._tell("error", str(exc))
                 raise
@@ -311,7 +312,8 @@ class StudioApi:
         cur = self.lib.curriculum() if self.lib else {"chapters": [], "objectives": []}
         return {"me": me, "folder": self.folder(), "folder_ok": self.lib is not None, "subjects": library.SUBJECTS,
                 "drive": self.uses_drive(), "drive_email": drive_email, "sync": self.sync_state,
-                "arriving": bool(self.sync and not self.sync.ever_finished),
+                # only a computer with nothing yet waits; one that holds work shows it even if sending has not finished
+                "arriving": bool(self.sync and not self.sync.ever_finished and not self.lib.store.all("resource")),
                 "chapters": cur["chapters"], "objectives": [{k: o[k] for k in ("lo_code", "lo_text", "subject", "chapter")}
                                                             for o in cur["objectives"]],
                 "sessions": library.SESSIONS, "modes": prompts.modes(self.lib) if self.lib else [],

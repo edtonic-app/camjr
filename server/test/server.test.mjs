@@ -1209,6 +1209,7 @@ test('studio: the owner connects Drive once and listed people share files throug
   const newer = await put('curriculum.json', Buffer.from('{"v":22}'), undefined, ADMIN);
   assert.deepEqual([newer.data.created, newer.data.size], [false, 8]);
 
+  assert.equal((await put('originals/r9/Unit 1..pdf', Buffer.from('x'), sme)).status, 200);
   assert.equal((await put('records/2026-12/a-b-c.json', Buffer.from('{}'), pe)).status, 200);
   assert.equal((await put('originals/r2/x.pdf', Buffer.from('x'), pe)).status, 403);    // no upload permission
   for (const bad of ['../x', 'originals/../x', 'records/2026-12/../../x.json', "originals/r/a'b.pdf", 'secrets.txt']) {
@@ -1223,7 +1224,7 @@ test('studio: the owner connects Drive once and listed people share files throug
     page = r.next;
   } while (page);
   drive.pageSize = 0;
-  assert.deepEqual(names.sort(), ['curriculum.json', 'originals/r1/qp-abc12345-Paper (1).pdf', 'records/2026-12/a-b-c.json']);
+  assert.deepEqual(names.sort(), ['curriculum.json', 'originals/r1/qp-abc12345-Paper (1).pdf', 'originals/r9/Unit 1..pdf', 'records/2026-12/a-b-c.json']);
   assert.equal((await studio(`files?since=${new Date(Date.now() + 60000).toISOString()}`, { token: sme })).data.files.length, 0);
 
   await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'sme@example.com', roles: [], active: false } });
