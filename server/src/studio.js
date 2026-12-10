@@ -1,6 +1,8 @@
 // CamJr Studio's side of the server: who may use it, its AI calls (with a monthly spending cap), and the money log.
 // The books, papers, extracted text, approvals and prompt drafts stay in the owner's Google Drive: nothing here keeps
-// them. Pages sent for reading pass through to the AI and are not stored. Only the numbers of each call are kept.
+// them (drive.js passes them between the Drive and invited people). Pages sent for reading pass through to the AI and are not stored. Only the numbers of each call are kept.
+
+import { driveRoutes, driveStatus } from './drive.js';
 
 export const PERMISSIONS = ['upload', 'process', 'review', 'approve', 'map', 'prompts_edit', 'prompts_approve',
   'persona_edit', 'persona_approve', 'publish', 'manage_users', 'accounting', 'settings'];
@@ -241,7 +243,11 @@ export async function studioRoutes(request, env, path, h) {
   const m = request.method;
   if (path === '/v1/studio/me' && m === 'GET') {
     return h.reply({ email: user.email, name: user.name, roles: user.roles, permissions: user.permissions, models: user.conf.models,
-      cap_inr: user.conf.cap_inr, spent_inr: await spentThisMonth(env, h), role_names: Object.keys(user.conf.roles) });
+      cap_inr: user.conf.cap_inr, spent_inr: await spentThisMonth(env, h), role_names: Object.keys(user.conf.roles),
+      drive: await driveStatus(env) });
+  }
+  if (path.startsWith('/v1/studio/drive/') || path === '/v1/studio/files' || path.startsWith('/v1/studio/files/')) {
+    return driveRoutes(request, env, path, h, user);
   }
   if (path === '/v1/studio/ai' && m === 'POST') return studioAi(request, env, h, user);
   if (path === '/v1/studio/usage' && m === 'GET') return usageList(request, env, h, user);

@@ -6,8 +6,10 @@ only does what their role allows. The owner's keys are never given to anyone.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import secrets
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -45,11 +47,7 @@ class StudioClient(AdminClient):
         """Opens Google in the browser and waits. Returns the email. Background thread."""
         key = secrets.token_hex(24)
         start = self._plain("POST", "/v1/auth/start", {"poll_key": key, "studio": True})
-        open_browser(start["url"])
-        end = time.monotonic() + wait_seconds
-        while time.monotonic() < end and not stop():
-            sleep(2)
-            got = self._plain("GET", f"/v1/auth/poll/{quote(start['id'])}", headers={"X-Poll-Key": key})
+        for got in self._wait(start, key, open_browser, wait_seconds, sleep, stop):
             if got.get("status") == "done":
                 blob = base64.b64encode(protect.protect(got["studio_token"].encode("utf-8"), "CamJr Studio")).decode("ascii")
                 self.session_file.parent.mkdir(parents=True, exist_ok=True)
@@ -63,16 +61,60 @@ class StudioClient(AdminClient):
                 break
         raise PremiumError("signin_timeout", "The sign-in was not finished. Try again.")
 
-    # ------------------------------------------------------------ requests
-    def _plain(self, method: str, path: str, body: dict | None = None, headers: dict | None = None, timeout: int = 60) -> dict:
-        if not self.server:
-            raise PremiumError("no_server", "The server address is not set.")
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        req = urllib.request.Request(self.server + path, data=data, method=method, headers={
-            "Content-Type": "application/json", "User-Agent": f"CamJrStudio/{self.app_version or 'dev'}", **(headers or {})})
+    def _wait(self, start: dict, key: str, open_browser, wait_seconds, sleep, stop):
+        """Opens Google, then hands over each answer until the caller has what it needs or time runs out."""
+        open_browser(start["url"])
+        end = time.monotonic() + wait_seconds
+        while time.monotonic() < end and not stop():
+            sleep(2)
+            yield self._plain("GET", f"/v1/auth/poll/{quote(start['id'])}", headers={"X-Poll-Key": key})
+
+    def connect_drive(self, open_browser, wait_seconds: int = 600, sleep=time.sleep, stop=lambda: False) -> str:
+        """The owner says yes at Google, once. Returns the Google account whose Drive is used. Background thread."""
+        key = secrets.token_hex(24)
+        start = self._admin("POST", "/v1/studio/drive/connect", {"poll_key": key})
+        for got in self._wait(start, key, open_browser, wait_seconds, sleep, stop):
+            if got.get("status") == "done":
+                return got["email"]
+            if got.get("status") == "failed":
+                why = {"no_drive": "Google did not get permission for Drive. Connect again and tick the box about Drive files.",
+                       "api_off": "Turn on the “Google Drive API” in your Google Cloud project, then connect again.",
+                       "no_folder": "Google would not make the folder. Try again.",
+                       "cancelled": "Connecting was cancelled."}
+                raise PremiumError("drive_failed", why.get(got.get("error"), "Google Drive could not be connected. Try again."))
+            if got.get("status") in ("expired", "used"):
+                break
+        raise PremiumError("signin_timeout", "Connecting was not finished. Try again.")
+
+    # ------------------------------------------------------------ the shared files
+    def files(self, since: str = "", page: str = "") -> dict:
+        return self._admin("GET", f"/v1/studio/files?since={quote(since)}&page={quote(page)}")
+
+    def upload(self, name: str, path: Path) -> dict:
+        data = Path(path).read_bytes()
+        with self._raw("PUT", f"/v1/studio/files?name={quote(name)}", data) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def download(self, file_id: str, dest: Path) -> None:
         try:
-            with self._open(req, timeout=timeout) as r:
-                return json.loads(r.read().decode("utf-8") or "{}")
+            with self._raw("GET", f"/v1/studio/files/{quote(file_id)}") as r, open(dest, "wb") as out:
+                shutil.copyfileobj(r, out, 1 << 20)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
+            raise PremiumError("offline", "The download stopped. Check the internet connection.") from exc
+
+    # ------------------------------------------------------------ requests
+    def _auth(self) -> dict:
+        key = self._key()
+        if key:
+            return {"X-Admin-Key": key}
+        token = self.session().get("token")
+        if not token:
+            raise PremiumError("studio_signed_out", "Sign in with Google first.")
+        return {"Authorization": f"Bearer {token}"}
+
+    def _send_request(self, req, timeout: int):
+        try:
+            return self._open(req, timeout=timeout)
         except urllib.error.HTTPError as exc:
             try:
                 payload = json.loads(exc.read().decode("utf-8") or "{}")
@@ -82,17 +124,28 @@ class StudioClient(AdminClient):
             if exc.code == 404 and payload.get("error") == "not_found":
                 message = "The server is not updated yet. Run “Deploy credits server” once."
             raise PremiumError(str(payload.get("error") or f"http_{exc.code}"), str(message), exc.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             raise PremiumError("offline", "Can't reach the server. Check the internet connection.") from exc
 
+    def _raw(self, method: str, path: str, data: bytes | None = None):
+        if not self.server:
+            raise PremiumError("no_server", "The server address is not set.")
+        headers = {"User-Agent": f"CamJrStudio/{self.app_version or 'dev'}", **self._auth()}
+        if data is not None:
+            headers["Content-Type"] = "application/octet-stream"
+        return self._send_request(urllib.request.Request(self.server + path, data=data, method=method, headers=headers), AI_TIMEOUT)
+
+    def _plain(self, method: str, path: str, body: dict | None = None, headers: dict | None = None, timeout: int = 60) -> dict:
+        if not self.server:
+            raise PremiumError("no_server", "The server address is not set.")
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(self.server + path, data=data, method=method, headers={
+            "Content-Type": "application/json", "User-Agent": f"CamJrStudio/{self.app_version or 'dev'}", **(headers or {})})
+        with self._send_request(req, timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+
     def _admin(self, method: str, path: str, body: dict | None = None, timeout: int = 60) -> dict:
-        key = self._key()
-        if key:
-            return self._plain(method, path, body, {"X-Admin-Key": key}, timeout)
-        token = self.session().get("token")
-        if not token:
-            raise PremiumError("studio_signed_out", "Sign in with Google first.")
-        return self._plain(method, path, body, {"Authorization": f"Bearer {token}"}, timeout)
+        return self._plain(method, path, body, self._auth(), timeout)
 
     # ------------------------------------------------------------ Studio
     def me(self) -> dict:

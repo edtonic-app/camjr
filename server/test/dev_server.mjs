@@ -6,25 +6,33 @@ import http from 'node:http';
 import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
+import { fakeDrive } from './fake_drive.mjs';
+
+const drive = fakeDrive();
 
 const ADMIN_KEY = process.env.S9_ADMIN_KEY || 'local-admin-key-0123456789abcdef';
 // Also a fake Razorpay (payment links; POST /control/pay/<id> marks one paid) and OpenRouter's /key and /credits.
 const links = {};
 let nLinks = 0;
 const ai = http.createServer((req, res) => {
-  let raw = '';
-  req.on('data', (c) => { raw += c; });
+  const chunks = [];
+  req.on('data', (c) => { chunks.push(c); });
   req.on('end', () => {
+    const buf = Buffer.concat(chunks);
+    if (drive.handle(req, res, buf, `http://127.0.0.1:${ai.address().port}`)) return undefined;
+    const raw = buf.toString('utf8');
     const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
     // A fake Google token endpoint: the code is 'ok:<email>:<nonce>' (the test plays the browser).
     if (req.method === 'POST' && req.url === '/google/token') {
       const form = new URLSearchParams(raw);
+      const refreshed = drive.tokens(form);
+      if (refreshed) return json(...refreshed);
       const [ok, email, nonce] = String(form.get('code') || '').split(':');
       if (ok !== 'ok' || !email || form.get('client_secret') !== 'local-google-secret') return json(400, { error: 'invalid_grant' });
       const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
       const claims = { iss: 'https://accounts.google.com', aud: 'local-google-client', sub: `sub-${email}`, email, email_verified: true,
         name: 'Local Parent', nonce, exp: Math.floor(Date.now() / 1000) + 3600 };
-      return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, access_token: 'x' });
+      return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, ...drive.grant() });
     }
     if (req.url === '/or/key') return json(200, { data: { usage: 0.5, usage_daily: 0.05, usage_weekly: 0.35, usage_monthly: 0.4, limit: null, limit_remaining: null } });
     if (req.url === '/or/credits') return json(200, { data: { total_credits: 5, total_usage: 0.5 } });
@@ -41,6 +49,7 @@ const ai = http.createServer((req, res) => {
       Object.assign(links[m[1]], { status: 'paid', amount_paid: links[m[1]].amount, payments: [{ payment_id: `pay_${m[1]}` }] });
       return json(200, links[m[1]]);
     }
+    if (req.url === '/control/drive') return json(200, [...drive.files.values()].map((f) => ({ name: f.name, size: f.data ? f.data.length : 0 })));
     if (req.url.startsWith('/rzp/') || req.url.startsWith('/or/') || req.url.startsWith('/control/')) return json(404, {});
     const body = JSON.parse(raw || '{}');
     const last = body.messages ? body.messages[body.messages.length - 1] : {};
@@ -67,7 +76,8 @@ const mf = new Miniflare({
     OPENROUTER_API: `http://127.0.0.1:${ai.address().port}/or`, OPENROUTER_MGMT_KEY: 'sk-or-local-mgmt',
     RAZORPAY_API: `http://127.0.0.1:${ai.address().port}/rzp`, RAZORPAY_KEY_ID: 'rzp_test_local', RAZORPAY_KEY_SECRET: 'local-rzp-secret',
     GOOGLE_CLIENT_ID: 'local-google-client', GOOGLE_CLIENT_SECRET: 'local-google-secret',
-    GOOGLE_TOKEN_URL: `http://127.0.0.1:${ai.address().port}/google/token`, PUBLIC_URL: `http://127.0.0.1:${port}` },
+    GOOGLE_TOKEN_URL: `http://127.0.0.1:${ai.address().port}/google/token`, PUBLIC_URL: `http://127.0.0.1:${port}`,
+    GOOGLE_DRIVE_API: `http://127.0.0.1:${ai.address().port}` },
 });
 const db = await mf.getD1Database('DB');
 const lessonsSchema = readFileSync(new URL('../lessons_schema.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '').split(';').map((s) => s.trim()).filter(Boolean);

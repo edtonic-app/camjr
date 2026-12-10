@@ -89,6 +89,14 @@ Add any of these repository secrets, then run **Deploy credits server** again. E
 
 Then in CamJr Studio > Settings > Premium tutor > Tutor models and multiplier, tick *Learners can top up*.
 
+## CamJr Studio's shared Drive (0.34.0)
+
+The shared Studio files live in the owner's Google Drive, in a folder named "CamJr Studio" that the server creates
+(permission `drive.file`: only files made this way). Invited people need nothing but their Google sign-in. Once, in the
+Google Cloud project used for sign-in: enable the **Google Drive API**, and set the app's publishing status to
+**In production** (in Testing, Google ends the permission after 7 days). Then run "Deploy credits server", and in
+CamJr Studio click **Connect my Google Drive**.
+
 ## Lessons (0.18.0): the tutor's brief is built on the server
 
 The learner's app does **not** hold the teaching rules or the question and mark-scheme content. It sends the server

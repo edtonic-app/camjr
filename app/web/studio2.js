@@ -5,7 +5,8 @@ const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1,
   lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate"]);
+const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
+  "page", "sync_wait"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -52,6 +53,7 @@ function onEvent(name, payload) {
   const data = payload ? JSON.parse(payload) : null;
   if (name === "studio2_done") { const f = S.tickets[data.ticket]; delete S.tickets[data.ticket]; if (f) f(data); }
   if (name === "studio2_job") showJob(data);
+  if (name === "studio2_sync") showSync(data);
   if (name === "legacy") S.legacy = data && data.page;        // a classic screen is covering the area below the tabs
   if (name === "go") S.legacy = null;
 }
@@ -66,8 +68,19 @@ function showJob(job) {
   if (!job.error) S.jobTimer = setTimeout(() => el.classList.add("hidden"), 8000);
   if (S.jobRunning) {
     S.jobRunning = false;
-    if (job.label === "Signing in") start(); else if (!S.dirty) render();
+    if (["Signing in", "Connecting Google Drive"].includes(job.label)) start(); else if (!S.dirty) render();
   }
+}
+function showSync(s) {
+  const el = $("#sync");
+  el.textContent = s.message;
+  el.classList.toggle("error", s.state === "error");
+  el.title = s.state === "error" ? "Click to try again" : "Click to look for new work now";
+  el.classList.toggle("hidden", !s.message);
+  if (s.state !== "ok" || !(s.first || s.got)) return;
+  // new work has arrived: show it, unless something is being typed
+  if (s.first) start();
+  else if (!S.dirty && $("#modal").classList.contains("hidden") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) start();
 }
 
 // ------------------------------------------------------------------ frame
@@ -76,9 +89,10 @@ async function start() {
   if (!boot) return;
   S.boot = boot;
   const me = boot.me;
-  $("#who").textContent = me.email ? `${me.owner ? "Owner" : me.email} · ${me.roles.join(", ").replaceAll("_", " ")}${boot.folder_ok ? " · " + boot.folder : ""}` : "Not signed in";
+  $("#who").textContent = me.email ? `${me.owner ? "Owner" : me.email} · ${me.roles.join(", ").replaceAll("_", " ")}${boot.folder_ok && !boot.drive ? " · " + boot.folder : ""}` : "Not signed in";
   $("#publish-btn").classList.toggle("hidden", !can("publish"));
   if (boot.job?.running) showJob(boot.job);
+  showSync(boot.drive && boot.me.email ? { state: boot.sync.state, message: boot.sync.message || "Shared Drive" } : { message: "" });
   S.mode = S.mode || boot.modes[0]?.id;
   await render();
   document.body.dataset.ready = "1";
@@ -94,15 +108,24 @@ async function render() {
   const main = $("#main");
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
   if (!S.boot.me.email) {
-    main.innerHTML = `<div class="card empty"><h1>Sign in to CamJr Studio</h1><p>Use the Google account the owner added to the list.</p>
+    main.innerHTML = `<div class="card empty"><h1>Sign in to CamJr Studio</h1><p>Use the Google account your invitation was sent to.</p>
       <button class="btn gold" data-act="sign-in">Sign in with Google</button>
       <p class="small">Owner, first time on this computer: <button class="btn small ghost" data-act="app-settings">App settings</button> then type the admin key.</p></div>`;
     return;
   }
   if (!S.boot.folder_ok && !["money", "settings"].includes(S.view)) {
-    main.innerHTML = `<div class="card empty"><h1>Choose the shared CamJr folder</h1>
-      <p>It is the CamJr folder in Google Drive (Google Drive for desktop must be running). Studio keeps its work in a “Studio” folder inside it.</p>
-      <button class="btn gold" data-act="choose-folder">Choose folder</button></div>`;
+    main.innerHTML = S.boot.me.owner ? `<div class="card empty"><h1>Connect your Google Drive</h1>
+      <p>Studio keeps the shared work in your Google Drive. You do this once; the people you invite only sign in.</p>
+      <button class="btn gold" data-act="connect-drive">Connect my Google Drive</button>
+      <p class="small"><button class="btn small ghost" data-act="choose-folder">Use a folder on this computer instead</button></p></div>`
+      : `<div class="card empty"><h1>Not ready yet</h1>
+      <p>The owner has not connected the shared Drive. Ask them to open CamJr Studio, Settings, and click “Connect my Google Drive”.</p>
+      <button class="btn gold" data-act="restart">Check again</button></div>`;
+    return;
+  }
+  if (S.boot.arriving && !["money", "settings"].includes(S.view)) {
+    main.innerHTML = `<div class="card empty"><h1>Getting the shared work…</h1><p>This happens once on this computer. The line at the top shows how far it is.</p>
+      <button class="btn" data-act="sync">Try again</button></div>`;
     return;
   }
   const y = main.scrollTop;
@@ -424,11 +447,13 @@ async function moneyView(main) {
 async function settingsView(main) {
   const me = S.boot.me, test = S.boot.maths_test;
   main.innerHTML = `<div class="bar"><h1>Settings</h1></div>
-    <div class="card"><h2>This computer</h2><div>Signed in as <b>${esc(me.owner ? "Owner (admin key)" : me.email)}</b></div><div class="small muted">Shared folder: ${esc(S.boot.folder || "not chosen")}</div>
-      <div class="bar" style="margin:8px 0 0"><button class="btn" data-act="choose-folder">Change folder</button>${me.owner ? "" : `<button class="btn" data-act="sign-out">Sign out</button>`}
-      ${can("upload") && S.boot.folder_ok ? `<button class="btn" data-act="bring-in">Bring in my old library</button>` : ""}<span class="grow"></span>
+    <div class="card"><h2>This computer</h2><div>Signed in as <b>${esc(me.owner ? "Owner (admin key)" : me.email)}</b></div>
+      <div class="small muted">${S.boot.drive ? `Shared work is kept in the Google Drive of ${esc(S.boot.drive_email || "the owner")}, in the folder “CamJr Studio”.` : `Shared folder: ${esc(S.boot.folder || "not chosen")}`}</div>
+      <div class="bar" style="margin:8px 0 0">${S.boot.drive ? `<button class="btn" data-act="sync">Sync now</button>` : `<button class="btn" data-act="choose-folder">Change folder</button>`}
+      ${me.owner ? `<button class="btn${S.boot.drive ? "" : " gold"}" data-act="connect-drive">${S.boot.drive ? "Connect again" : "Connect my Google Drive"}</button>` : ""}${me.owner ? "" : `<button class="btn" data-act="sign-out">Sign out</button>`}
+      ${can("upload") && S.boot.folder_ok && (me.owner || !S.boot.drive) ? `<button class="btn" data-act="bring-in">Bring in my old library</button>` : ""}<span class="grow"></span>
       <button class="btn ghost" data-act="app-settings">App settings (admin key, folder, updates)</button>
-      <button class="btn ghost" data-act="old-studio">Old command center</button></div></div>
+      ${me.owner ? `<button class="btn ghost" data-act="old-studio">Old command center</button>` : ""}</div></div>
     ${S.boot.folder_ok ? `<div class="card"><h2>Maths test</h2><p class="small">Before reading many maths files: upload one chapter with diagrams and one paper with its mark scheme, read them, and compare side by side.
         It passes only if every number, fraction, power and mark is correct or flagged.</p>
       <div>Result: ${test.model !== undefined ? badge(test.passed ? "approved" : "failed", `${test.passed ? "Passed" : "Not passed"} · ${test.model || "default model"} · ${test.by}`) : badge("draft", "Not done yet")}</div>
@@ -443,10 +468,11 @@ async function settingsView(main) {
   const models = conf ? Object.entries(conf.models) : [];
   $("#admin").innerHTML = `${users ? `<div class="card"><h2>People</h2><table><tr><th>Email</th><th>Name</th><th>Roles</th><th></th></tr>
       ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.name)}</td><td>${u.active ? esc(u.roles.map(roleName).join(", ")) : `<span class="flag">Removed</span>`}</td>
-        <td>${u.active ? `<button class="btn small bad" data-act="remove-user" data-id="${esc(u.email)}">Remove</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Only you so far.</td></tr>`}</table>
+        <td>${u.active ? `<button class="btn small" data-act="invite-again" data-id="${esc(u.email)}">Invite message</button> <button class="btn small bad" data-act="remove-user" data-id="${esc(u.email)}">Remove</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Only you so far.</td></tr>`}</table>
       <div class="bar" style="margin:10px 0 0"><input id="u-email" placeholder="Google email" size="28"><input id="u-name" placeholder="Name" size="16">
-        ${roles.map((r) => `<label class="small"><input type="checkbox" data-role="${r}"> ${esc(roleName(r))}</label>`).join("")}<button class="btn gold" data-act="add-user">Add or change</button></div>
-      <p class="small muted">Also share the Google Drive CamJr folder with them. Give edit access only to people who upload: roles here cannot stop someone deleting files in Drive itself.</p></div>` : ""}
+        ${roles.map((r) => `<label class="small"><input type="checkbox" data-role="${r}"> ${esc(roleName(r))}</label>`).join("")}<button class="btn gold" data-act="add-user">Invite</button></div>
+      <p class="small muted">${S.boot.drive ? "Type their Google email, tick a role and press Invite, then send them the message. There is nothing to share in Drive. To change someone's role, press Invite again with the new ticks."
+        : me.owner ? "Connect your Google Drive first (above), so that the people you invite only have to sign in." : "The owner has not connected the shared Drive yet."}</p></div>` : ""}
     ${conf ? `<div class="card"><h2>AI</h2><label class="f">Most Studio may spend on AI in a month (₹)</label><input id="cap" value="${esc(conf.cap_inr)}" size="8">
       <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, simulate; add /MATH, /SCI or /ENG for one subject.</label>
       <textarea id="models" rows="4">${esc(models.map(([k, v]) => `${k} = ${v}`).join("\n"))}</textarea>
@@ -454,6 +480,14 @@ async function settingsView(main) {
     <div class="card"><h2>What each role may do</h2><table><tr><th></th>${roles.map((r) => `<th>${esc(roleName(r))}</th>`).join("")}</tr>
       ${conf.permissions.map((p) => `<tr><td class="small">${esc(roleName(p))}</td>${roles.map((r) => `<td><input type="checkbox" data-perm="${r}|${p}"${conf.roles[r].includes(p) ? " checked" : ""}${r === "administrator" ? " disabled" : ""} aria-label="${r} ${p}"></td>`).join("")}</tr>`).join("")}</table>
       <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="save-roles">Save roles</button></div></div>` : ""}`;
+}
+
+async function showInvite(email, name) {
+  const msg = await api("invite", { email, name });
+  if (!msg) return;
+  S.invite = msg;
+  modal(`<h2>Send this to ${esc(msg.email)}</h2><textarea id="invite-text" rows="12" style="width:100%">${esc(msg.body)}</textarea>
+    <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="invite-copy">Copy message</button><button class="btn" data-act="invite-gmail">Open in Gmail</button><span class="grow"></span><button class="btn ghost" data-act="close">Close</button></div>`);
 }
 
 const VIEWS = { qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
@@ -619,8 +653,19 @@ const ACT = {
   "remove-picture": (el) => done(api("remove_picture", { pid: el.dataset.id })),
   month: (el) => { S.month = Math.min(0, S.month + Number(el.dataset.id)); render(); },
   excel: () => job("accounting_excel"),
-  "add-user": () => done(api("save_user", { email: val("u-email"), name: val("u-name"), roles: $$("[data-role]:checked").map((e) => e.dataset.role) }), "Saved."),
-  "remove-user": (el) => ask("Remove this person?", `${el.dataset.id} can no longer use AI or publish. Also stop sharing the Drive folder with them.`, "Remove", () => done(api("save_user", { email: el.dataset.id, roles: [], active: false }))),
+  "add-user": async () => {
+    const email = val("u-email"), name = val("u-name");
+    if (!(await api("save_user", { email, name, roles: $$("[data-role]:checked").map((e) => e.dataset.role) }))) return;
+    await render();
+    showInvite(email, name);
+  },
+  "invite-again": (el) => showInvite(el.dataset.id, (S.users.find((u) => u.email === el.dataset.id) || {}).name || ""),
+  "invite-copy": async () => { if (await api("copy", { text: $("#invite-text").value })) toast("Copied. Paste it into WhatsApp or email."); },
+  "invite-gmail": () => api("gmail", { email: S.invite.email, subject: S.invite.subject, body: $("#invite-text").value }),
+  "connect-drive": () => job("connect_drive"),
+  sync: () => api("sync"),
+  restart: () => start(),
+  "remove-user": (el) => ask("Remove this person?", `${el.dataset.id} can no longer use AI or publish. ${S.boot.drive ? "Files already on their computer stay there." : "Also stop sharing the Drive folder with them."}`, "Remove", () => done(api("save_user", { email: el.dataset.id, roles: [], active: false }))),
   "save-ai": () => {
     const models = Object.fromEntries($("#models").value.split("\n").map((l) => l.split("=").map((x) => x.trim())).filter((x) => x.length === 2 && x[0] && x[1]));
     done(api("save_conf", { changes: { cap_inr: Number(val("cap")), models } }), "Saved.");
@@ -637,6 +682,7 @@ const ACT = {
   "old-studio": () => { window.location.href = "studio.html"; },
   publish: async () => {
     toast("Checking what would be published…");
+    if (S.boot.drive && !(await api("sync_wait"))) return;
     const s = await api("publish_summary");
     if (!s) return;
     ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nChapter pictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));

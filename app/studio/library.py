@@ -86,11 +86,14 @@ class Library:
         self.store = store
         self.root = store.root
         self._page_count = page_count or _pdf_pages
+        self.fetch = None                  # set when files come through the server (sync.py)
 
     def path(self, relative: str) -> Path:
         p = (self.root / relative).resolve()
         if self.root.resolve() not in p.parents:
             raise LibraryError("That file is not inside the shared folder.")
+        if self.fetch and not p.exists():
+            self.fetch(relative)
         return p
 
     def _copy(self, rid: str, role: str, source: str) -> dict:

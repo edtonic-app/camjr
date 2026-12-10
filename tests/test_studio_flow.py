@@ -6,6 +6,7 @@ import pytest
 
 from app.studio import accounting, api, extract, mapping, persona, prompts, publish
 from app.core import chapter_pictures
+from app.premium.client import PremiumError
 from app.studio.client import StudioClient
 from tests.test_studio_content import FakeAI, MS, QP, lib, no_text, paper, render  # noqa: F401
 
@@ -319,3 +320,103 @@ def test_bringing_in_the_old_library_copies_pdfs_once_and_pairs_papers(tmp_path)
     assert sorted(p["type"] for p in plan) == ["book", "qp"]
     paper = next(r for r in studio.call("resources") if r["type"] == "qp")
     assert paper["has_qp"] and paper["has_ms"] and paper["year"] == 2024 and paper["status"] == "not_processed"
+
+
+def test_an_invited_person_needs_only_the_google_sign_in(tmp_path, server):
+    """The owner connects the Drive once; someone else starts from an empty computer with no folder at all."""
+    from app.config import Paths
+    from app.config import Settings as AppSettings
+    from app.core import charter, demo
+    from app.db.connection import Database
+
+    paths = Paths(tmp_path / "data")
+    paths.ensure()
+    db = Database(paths, demo=True)
+    db.open()
+    demo.load_demo(db, AppSettings(tmp_path / "s.json"))
+    old = tmp_path / "gdrive" / "CamJr"
+    old.mkdir(parents=True)
+    charter.create_file(old)
+
+    def studio(name, key=False, content=None):
+        client = StudioClient(server["url"], tmp_path / name / "key.json", tmp_path / name / "session.json", "test")
+        if key:
+            client.save_key(server["admin_key"])
+        host = Host()
+        host.copied = []
+        host.copy_text = host.copied.append
+        host.events = []
+        host.emit = lambda *a: host.events.append(a)
+        settings = Settings({"content": {"folder": str(content)} if content else {}, "premium": {}})
+        (tmp_path / name).mkdir(exist_ok=True)
+        return api.StudioApi(settings, db if key else None, client, host, mirror=tmp_path / name / "studio_shared"), host
+
+    owner, ohost = studio("owner", key=True, content=old)
+    boot = owner.call("boot")
+    assert boot["folder_ok"] and not boot["drive"]
+    before = paper(owner.lib, tmp_path)                              # work done before the Drive was connected
+
+    ohost.open_url = _browser_for("owner.drive@example.com")
+    owner.call("connect_drive")
+    assert owner.job["error"] == "" and "owner.drive@example.com" in owner.job["done"]
+    boot = owner.call("boot")
+    assert boot["drive"] and boot["drive_email"] == "owner.drive@example.com" and boot["folder"] == str(tmp_path / "owner" / "studio_shared")
+    assert [r["id"] for r in owner.call("resources")] == [before["id"]], "earlier work came across"
+    assert publish.for_local(owner.settings).root == tmp_path / "owner" / "studio_shared"
+
+    owner.call("save_user", {"email": "sme@example.com", "name": "Meera Rao", "roles": ["subject_expert"]})
+    invite = owner.call("invite", {"email": "SME@example.com", "name": "Meera Rao"})
+    assert invite["body"].startswith("Hi Meera,") and "CamJrStudio-Setup-" in invite["body"] and "sme@example.com" in invite["body"]
+    assert "Drive" not in invite["body"]
+
+    sme, shost = studio("sme")
+    sme.client.sign_in(_browser_for("sme@example.com"), sleep=lambda s: None)
+    boot = sme.call("boot")
+    assert boot["folder_ok"] and boot["drive"] and boot["arriving"], "nothing to choose or set up"
+    sme.sync_once()
+    assert shost.events[-1][1]["first"] and sme.sync_state["state"] == "ok"
+    boot = sme.call("boot")
+    assert any(o["lo_code"] == "DEMO-M1.1" for o in boot["objectives"])
+    assert [r["id"] for r in sme.call("resources")] == [before["id"]]
+
+    original = before["files"]["qp"]["path"]
+    mine = sme.mirror / original
+    assert not mine.exists(), "PDFs only come down when wanted"
+    assert sme.lib.path(original).read_bytes() == (owner.mirror / original).read_bytes() and mine.exists()
+
+    # her work reaches the owner, a PDF she adds as well, and nothing is sent twice
+    chapter = tmp_path / "Chapter 3.pdf"
+    chapter.write_bytes((owner.mirror / original).read_bytes() + b"%% another")
+    rid = sme.call("add_chapter", {"path": str(chapter), "kind": "textbook", "subject": "MATH", "book": "B", "chapter_no": "3",
+                                   "chapter_name": "Powers"})
+    assert len(sme.sync.waiting()) == 2
+    sme.sync_once()
+    assert sme.sync.waiting() == []
+    owner.sync_once()
+    assert owner.lib.require(rid)["added_by"] == "sme@example.com"
+    added = owner.lib.require(rid)["files"]["chapter"]["path"]
+    assert owner.lib.path(added).read_bytes() == chapter.read_bytes()
+    count = len(json.loads(_get(server["fake"] + "/control/drive")))
+    owner.sync_once()
+    sme.sync_once()
+    assert len(json.loads(_get(server["fake"] + "/control/drive"))) == count
+
+    # a Studio that is started again picks up where it was
+    again, _ = studio("sme2")
+    again.client.sign_in(_browser_for("sme@example.com"), sleep=lambda s: None)
+    again.call("boot")
+    again.sync_once()
+    assert {r["id"] for r in again.call("resources")} == {before["id"], rid}
+
+    owner.call("save_user", {"email": "sme@example.com", "roles": [], "active": False})
+    with pytest.raises(PremiumError):
+        sme.sync_once()
+
+
+def _browser_for(email):
+    return lambda url: _browser(url)(email)
+
+
+def _get(url):
+    import urllib.request
+    return urllib.request.urlopen(url, timeout=20).read()
