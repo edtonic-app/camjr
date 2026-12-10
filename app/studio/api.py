@@ -421,17 +421,18 @@ class StudioApi:
 
     @needs("upload")
     def do_add_papers(self, papers: list):
-        done, problems = [], []
+        done, problems, joined = [], [], 0
         for p in papers:
             try:
-                r = self.lib.add_paper(p.get("qp", ""), p.get("ms", ""), origin=p.get("origin", "official"),
+                r, was_joined = self.lib.add_or_join(p.get("qp", ""), p.get("ms", ""), origin=p.get("origin", "official"),
                                        subject=p.get("subject", ""), year=p.get("year"), session=p.get("session", ""),
                                        paper=p.get("paper", ""), variant=p.get("variant", ""), title=p.get("title", ""),
                                        chapter=p.get("chapter", ""), source_link=p.get("source_link", ""))
                 done.append(r["id"])
+                joined += was_joined
             except (library.LibraryError, OSError, ValueError) as exc:
                 problems.append(f"{Path(p.get('qp') or p.get('ms') or '?').name}: {exc}")
-        return {"added": done, "problems": problems}
+        return {"added": done, "problems": problems, "joined": joined}
 
     @needs("upload")
     def do_pick_pdf(self):
@@ -447,6 +448,22 @@ class StudioApi:
     def do_add_chapter(self, path: str, kind: str, subject: str, book: str, chapter_no: str, chapter_name: str, chapter: str = ""):
         return self.lib.add_chapter(path, kind=kind, subject=subject, book=book, chapter_no=chapter_no,
                                     chapter_name=chapter_name, chapter=chapter)["id"]
+
+    @needs("upload")
+    def do_join_candidates(self, rid: str):
+        return self.lib.join_candidates(rid)
+
+    @needs("upload")
+    def do_join_papers(self, rid: str, other: str):
+        self.lib.join_papers(rid, other)
+        return True
+
+    @needs("upload")
+    def do_add_qp(self, rid: str):
+        files = self.host.choose_files("Choose the question paper", "PDF files (*.pdf)", False)
+        if files:
+            self.lib.add_side(rid, "qp", files[0])
+        return bool(files)
 
     @needs("upload")
     def do_add_ms(self, rid: str):

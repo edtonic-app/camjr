@@ -163,10 +163,27 @@ async function libraryView(main) {
     : `<div class="empty">Nothing here yet.${can("upload") ? " Upload a PDF, or bring in your old library from Settings." : ""}</div>`}</div>`;
 }
 
+const baseName = (path) => String(path || "").split(/[\\/]/).pop();
+const slotOptions = (chosen) => opt("", "- none -", chosen) + (S.pool || []).map((f) => opt(f, baseName(f), chosen)).join("");
+function readPapers() {
+  $$("[data-paper]").forEach((card) => {
+    const x = S.papers[card.dataset.paper];
+    $$("[data-f]", card).forEach((e) => { x[e.dataset.f] = e.value.trim(); });
+    $$("[data-slot]", card).forEach((e) => { x[e.dataset.slot] = e.value; });
+  });
+}
+function slotChange(select) {
+  readPapers();
+  const card = select.closest("[data-paper]"), slot = select.dataset.slot, path = select.value;
+  if (path) S.papers.forEach((x, i) => { ["qp", "ms"].forEach((k) => { if (x[k] === path && !(String(i) === card.dataset.paper && k === slot)) x[k] = ""; }); });
+  papersDialog();
+}
 function papersDialog() {
   const p = S.papers;
   modal(`<h2>Check what you chose</h2>${p.map((x, i) => `<div class="card" data-paper="${i}">
-    <div class="small">Paper: <b>${esc(x.qp.split(/[\\/]/).pop() || "- missing -")}</b> · Mark scheme: <b>${esc(x.ms.split(/[\\/]/).pop() || "- missing -")}</b></div>
+    <div class="grid2"><div><label class="f">Question paper</label><select data-slot="qp">${slotOptions(x.qp)}</select></div>
+      <div><label class="f">Mark scheme</label><select data-slot="ms">${slotOptions(x.ms)}</select></div></div>
+    ${!x.qp || !x.ms ? `<div class="flag small">Only the ${x.qp ? "question paper" : "mark scheme"} is here. If the ${x.qp ? "mark scheme" : "question paper"} is among the files you chose, pick it above. If you upload it later, Studio joins it to this paper by its year, session and paper number.</div>` : ""}
     <div class="grid4"><div><label class="f">Kind</label><select data-f="origin">${opt("official", "Official", x.origin)}${opt("school", "School", x.origin)}</select></div>
     <div><label class="f">Subject</label><select data-f="subject">${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, x.subject)).join("")}</select></div>
     <div><label class="f">Year</label><input data-f="year" value="${esc(x.year)}" size="5"></div>
@@ -217,7 +234,9 @@ async function resourceView(main) {
   const mathsWarn = r.subject === "MATH" && !S.boot.maths_test.passed
     ? `<div class="flag">The maths test has not been passed yet (Settings). Compare every number, fraction, power and mark with the page.</div>` : "";
   main.innerHTML = `<div class="bar"><button class="btn ghost" data-act="back">← Back</button><h1>${esc(r.title)}</h1>${statusBadge(r.status)}<span class="grow"></span>
-      ${can("upload") && r.type === "qp" && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_qp && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_ms && !r.has_qp ? `<button class="btn" data-act="add-qp">Add question paper</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_qp !== r.has_ms ? `<button class="btn" data-act="join">Join with ${r.has_qp ? "its mark scheme" : "its question paper"}</button>` : ""}
       ${can("process") ? `<button class="btn" data-act="read">${read ? "Read again" : "Read with AI"}</button>` : ""}
       ${can("process") && read ? `<button class="btn" data-act="match">Match to syllabus</button>` : ""}
       ${can("process") && read && r.type !== "qp" ? `<button class="btn" data-act="generate">Draft new questions</button>` : ""}
@@ -531,17 +550,20 @@ const ACT = {
   "upload-papers": async () => {
     const pairs = await api("pick_papers");
     if (!pairs || !pairs.length) return;
+    S.pool = [...new Set(pairs.flatMap((p) => [p.qp, p.ms]).filter(Boolean))];
     S.papers = pairs.map((p) => ({ qp: p.qp, ms: p.ms, origin: p.guess.year ? "official" : "school", subject: p.guess.subject || S.subject || "MATH", year: p.guess.year || "",
       session: p.guess.session || "", paper: p.guess.paper || "", variant: p.guess.variant || "", chapter: "",
       title: p.guess.year ? "" : (p.qp || p.ms).split(/[\\/]/).pop().replace(/\.pdf$/i, "") }));
     papersDialog();
   },
   "add-papers": async () => {
-    $$("[data-paper]").forEach((card) => $$("[data-f]", card).forEach((e) => { S.papers[card.dataset.paper][e.dataset.f] = e.value.trim(); }));
+    readPapers();
+    S.papers = S.papers.filter((p) => p.qp || p.ms);
+    if (!S.papers.length) { closeModal(); return; }
     const r = await api("add_papers", { papers: S.papers });
     if (!r) return;
     if (r.problems.length) { S.papers = S.papers.filter((p) => r.problems.some((x) => x.startsWith((p.qp || p.ms).split(/[\\/]/).pop() + ":"))); papersDialog(); toast(r.problems.join(" ")); }
-    else { closeModal(); toast(`${r.added.length} uploaded.`); }
+    else { closeModal(); toast(`${r.added.length} uploaded${r.joined ? `, ${r.joined} joined to a paper already in the library` : ""}.`); }
     render();
   },
   "upload-chapter": async () => { const f = await api("pick_pdf"); if (f && f !== true) chapterDialog(f); },
@@ -558,6 +580,23 @@ const ACT = {
   match: () => job("match", { rid: S.rid }),
   generate: () => job("generate", { rid: S.rid, count: 8 }),
   "add-ms": () => done(api("add_ms", { rid: S.rid })),
+  "add-qp": () => done(api("add_qp", { rid: S.rid })),
+  join: async () => {
+    const list = await api("join_candidates", { rid: S.rid });
+    if (!list) return;
+    const need = S.res.has_qp ? "mark scheme" : "question paper";
+    modal(`<h2>Join with its ${need}</h2>${list.length ? `<p class="small muted">These files are in the library on their own, with only a ${need}. Choose the one that belongs to “${esc(S.res.title)}”. The best guess is first.</p>
+      ${list.map((c, i) => `<label class="card" style="display:block"><input type="radio" name="join-other" value="${esc(c.id)}"${i === 0 ? " checked" : ""}> <b>${esc(c.title)}</b><div class="small muted">${esc(c.name)}${c.pages ? ` · ${c.pages} pages` : ""}</div></label>`).join("")}
+      <p class="small muted">Both halves become one paper. The other record is hidden, nothing is deleted, and you read the paper again afterwards.</p>`
+      : `<p>No other file is waiting for its ${S.res.has_qp ? "question paper" : "mark scheme"} in this subject. Use “${S.res.has_qp ? "Add mark scheme" : "Add question paper"}” to choose a file.</p>`}
+      <div class="bar"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button>${list.length ? `<button class="btn gold" data-act="join-do">Join</button>` : ""}</div>`);
+  },
+  "join-do": async () => {
+    const pick = $("input[name=join-other]:checked");
+    if (!pick) return;
+    closeModal();
+    done(api("join_papers", { rid: S.rid, other: pick.value }), "Joined. Read the paper again so both halves are read together.");
+  },
   details: detailsDialog,
   "save-details": async () => {
     const changes = Object.fromEntries($$("#modal [data-d]").map((e) => [e.dataset.d, e.value]));
@@ -696,6 +735,7 @@ document.addEventListener("click", (e) => {
   if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, el.closest("[data-item]"));
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset.slot) { slotChange(e.target); return; }
   const id = e.target.id;
   if (id === "f-subject") { S.subject = e.target.value; render(); }
   else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }
@@ -704,7 +744,6 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.matches("[data-f], [data-own], [data-p], #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
-  if (e.target.dataset.trait) $("#v-" + e.target.dataset.trait).textContent = e.target.value;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });
 document.addEventListener("keydown", (e) => {
