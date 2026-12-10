@@ -14,7 +14,7 @@ import os
 import secrets
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 RECORDS = "records"
@@ -24,8 +24,25 @@ class StoreError(Exception):
     pass
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+_clock_lock = threading.Lock()
+_last = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def now(after: str = "") -> str:
+    """The time of a change, never the same twice and never before `after`.
+
+    Windows' clock moves in steps of about 15 ms, so two quick changes would otherwise get one time and be listed in
+    a random order."""
+    global _last
+    with _clock_lock:
+        t = datetime.now(timezone.utc)
+        floor = _last
+        if after:
+            floor = max(floor, datetime.fromisoformat(after))
+        if t <= floor:
+            t = floor + timedelta(microseconds=1)
+        _last = t
+        return t.isoformat(timespec="microseconds")
 
 
 def new_id(prefix: str = "") -> str:
@@ -151,7 +168,7 @@ class Store:
                 return self.get(kind, rid)
             e = {"id": secrets.token_hex(8), "kind": kind, "rid": rid, "data": changed,
                  "seen": {k: r.setter.get(k) for k in changed} if r else {},
-                 "by": self.user, "at": now(), "action": action, "note": note}
+                 "by": self.user, "at": now(r.updated if r else ""), "action": action, "note": note}
             if resolves:
                 e["resolves"] = list(resolves)
             self._one(e)
