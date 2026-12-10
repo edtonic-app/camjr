@@ -606,7 +606,7 @@ const ACT = {
     toast(r.subject_changed ? "Saved. Now press “Match to syllabus” (if it has been read)." : "Saved.");
     render();
   },
-  remove: () => ask("Remove this file?", "It disappears from Studio. The original PDF stays in the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
+  remove: () => ask("Remove this file?", "The file is deleted for good, from Studio and from the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
   assign: () => done(api("assign", { rid: S.rid, email: val("assign") }), "Saved."),
   "approve-doc": () => done(api("approve_document", { rid: S.rid }), "Approved."),
   "set-total": () => done(api("set_total", { rid: S.rid, total: val("total") })),

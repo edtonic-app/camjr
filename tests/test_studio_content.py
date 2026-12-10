@@ -339,3 +339,13 @@ def test_an_already_uploaded_file_points_to_join(lib, tmp_path):
     with pytest.raises(library.LibraryError, match="use Join"):
         lib.add_mark_scheme(r["id"], str(tmp_path / "m.pdf"))
     assert ms_only["files"]["ms"]
+
+
+def test_removing_a_paper_deletes_its_files(lib, tmp_path):
+    r = paper(lib, tmp_path)
+    files = [lib.path(f["path"]) for f in r["files"].values() if f]
+    assert files and all(f.exists() for f in files)
+    lib.remove(r["id"])
+    assert not any(f.exists() for f in files)
+    assert not files[0].parent.exists()
+    assert lib.store.all("resource") == []

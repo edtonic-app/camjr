@@ -1,6 +1,6 @@
 """What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, chapter pictures.
 
-Originals are copied into the shared folder once and never overwritten or edited. Everything about them is a record
+Originals are copied into the shared folder once and never overwritten or edited; removing a file deletes it. Everything about them is a record
 (store.py). Paths in records are relative to the shared folder, because Drive has a different letter on each computer.
 """
 from __future__ import annotations
@@ -264,7 +264,7 @@ class Library:
 
     def join_papers(self, rid: str, other: str) -> dict:
         """Make two records that are really one paper and its mark scheme into one. The hidden record keeps its history and
-        the original file stays where it was; whatever was read from the hidden half is hidden with it (read the paper again)."""
+        the file moves to the joined record; whatever was read from the hidden half is hidden with it (read the paper again)."""
         r = self.require(rid)
         if other not in {c["id"] for c in self.join_candidates(rid)}:
             raise LibraryError("Those two do not fit together: one needs a question paper and the other a mark scheme, in the same subject.")
@@ -345,9 +345,21 @@ class Library:
         return r
 
     def remove(self, rid: str, reason: str = "") -> None:
-        """Hidden, not destroyed: the original stays in the shared folder."""
-        self.require(rid)
+        """Removed means gone: the record is hidden and its PDF files are deleted from the shared folder."""
+        r = self.require(rid)
+        paths = [f["path"] for f in (r.get("files") or {}).values() if f and f.get("path")]
         self.store.write("resource", rid, {"deleted": True}, action="removed", note=reason)
+        for rel in paths:
+            self._delete_file(rel)
+
+    def _delete_file(self, rel: str) -> None:
+        f = self.path(rel)
+        try:
+            f.unlink(missing_ok=True)
+            if f.parent != self.root / ORIGINALS and not any(f.parent.iterdir()):
+                f.parent.rmdir()
+        except OSError:
+            pass            # a locked file is not worth failing the removal; it can be deleted by hand
 
     # ------------------------------------------------------------- chapter pictures
     def add_picture(self, chapter: str, jpeg: bytes, alt: str = "") -> dict:
@@ -367,7 +379,10 @@ class Library:
         return self.store.all("picture", **({"chapter": chapter} if chapter else {}))
 
     def remove_picture(self, pid: str) -> None:
+        p = self.store.get("picture", pid)
         self.store.write("picture", pid, {"deleted": True}, action="removed")
+        if p and p.get("file"):
+            self._delete_file(p["file"])
 
     # ------------------------------------------------------------- the syllabus, shared
     def curriculum(self) -> dict:
