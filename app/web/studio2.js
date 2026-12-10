@@ -74,10 +74,13 @@ function showJob(job) {
 function showSync(s) {
   const el = $("#sync");
   el.textContent = s.message;
-  el.classList.toggle("error", s.state === "error");
-  el.title = s.state === "error" ? "Click to try again" : "Click to look for new work now";
+  const bad = s.state === "error" || s.state === "warn";
+  el.classList.toggle("error", bad);
+  el.title = bad ? `${s.message}\nClick to try again` : "Click to look for new work now";
+  if (bad && s.message !== S.syncProblem) toast(s.message);       // the line at the top is too short for the whole of it
+  S.syncProblem = bad ? s.message : "";
   el.classList.toggle("hidden", !s.message);
-  if (s.state !== "ok" || !(s.first || s.got)) return;
+  if (!["ok", "warn"].includes(s.state) || !(s.first || s.got)) return;
   // new work has arrived: show it, unless something is being typed
   if (s.first) start();
   else if (!S.dirty && $("#modal").classList.contains("hidden") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) start();

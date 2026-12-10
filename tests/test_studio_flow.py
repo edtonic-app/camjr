@@ -420,3 +420,30 @@ def _browser_for(email):
 def _get(url):
     import urllib.request
     return urllib.request.urlopen(url, timeout=20).read()
+
+
+def test_one_file_that_cannot_go_does_not_hold_up_the_rest(tmp_path, server, monkeypatch):
+    """What a real folder holds: double dots in names, Windows' own desktop.ini, empty and oversized files."""
+    from app.studio import sync
+
+    client = StudioClient(server["url"], tmp_path / "key.json", tmp_path / "session.json", "test")
+    client.save_key(server["admin_key"])
+    client.connect_drive(_browser_for("owner.drive@example.com"), sleep=lambda s: None)
+    root = tmp_path / "mirror"
+    files = {"originals/R1/qp-0123abcd-Unit 1..pdf": b"%PDF dots", "originals/R1/desktop.ini": b"[x]", "originals/desktop.ini": b"[x]",
+             "records/desktop.ini": b"[x]", "records/2026-12/desktop.ini": b"[x]", "pictures/Thumbs.db": b"x",
+             "originals/R2/empty.pdf": b"", "originals/R3/huge.pdf": b"%PDF" + b"0" * 5000,
+             "originals/R4/odd [name].pdf": b"%PDF odd", "records/2026-12/a-b-c.json": b'{"v":1,"events":[]}'}
+    for name, data in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    monkeypatch.setattr(sync, "MAX_BYTES", 1000)
+    s = sync.Sync(root, client)
+    got = s.run()
+    there = {f["name"] for f in json.loads(_get(server["fake"] + "/control/drive"))}
+    assert {"originals/R1/qp-0123abcd-Unit 1..pdf", "records/2026-12/a-b-c.json"} <= there
+    assert not any("desktop" in n or "Thumbs" in n for n in there)
+    assert got["sent"] == 2 and s.ever_finished and s.waiting() == []
+    assert sorted(s.refused) == ["originals/R2/empty.pdf", "originals/R3/huge.pdf", "originals/R4/odd [name].pdf"]
+    assert s.problem() == "Not shared: empty.pdf (and 2 more). The file is empty."
+    assert "95 MB" in s.refused["originals/R3/huge.pdf"]
