@@ -398,22 +398,17 @@ async function personaView(main) {
   S.persona = p;
   const edit = can("persona_edit");
   const d = p.draft, ro = edit ? "" : " readonly";
-  const section = ([key, title, fields]) => `<div class="card"><h2>${esc(title)}</h2>${fields.map(([f, label]) => `<label class="f">${esc(label)}</label><textarea data-p="${key}.${f}" rows="2"${ro}>${esc(d[key][f])}</textarea>`).join("")}</div>`;
-  const pers = d.personality;
-  const big5 = `<div class="card"><h2>Personality (Big Five)</h2><label class="f">Steps on the scale</label><input id="scale" type="number" min="3" max="10" value="${pers.scale}"${ro}>
-    ${p.traits.map(([t, name]) => `<label class="f">${esc(name)}: <b id="v-${t}">${pers.scores[t]}</b> of ${pers.scale}</label><input type="range" min="1" max="${pers.scale}" value="${pers.scores[t]}" data-trait="${t}" style="width:100%"${edit ? "" : " disabled"}>
-      <details class="small"><summary class="muted">What low, middle and high make the tutor do</summary>${pers.behaviour[t].map((x, i) => `<textarea data-b="${t}.${i}" rows="2"${ro}>${esc(x)}</textarea>`).join("")}</details>`).join("")}</div>`;
+  const rows = (s) => Math.min(14, Math.max(3, String(s || "").split("\n").length + 1));
+  const section = ([key, title, fields]) => `<div class="card"><h2>${esc(title)}</h2>${fields.map(([f, label]) => `<label class="f">${esc(label)}</label><textarea data-p="${key}.${f}" rows="${rows(d[key][f])}"${ro}>${esc(d[key][f])}</textarea>`).join("")}</div>`;
   main.innerHTML = `<div class="bar"><h1>Tutor Persona</h1>${badge(!p.approved ? "draft" : p.changed ? "changed" : "approved", !p.approved ? "Not approved yet" : p.changed ? `Approved v${p.approved}, changed` : `Approved v${p.approved}`)}<span class="grow"></span>
       ${edit ? `<button class="btn" data-act="save-persona">Save draft</button>` : ""}${can("persona_approve") ? `<button class="btn good" data-act="approve-persona">Approve</button>` : ""}</div>
-    <div class="split"><div>${section(p.sections[0])}${big5}${p.sections.slice(1).map(section).join("")}</div>
+    <div class="split"><div><div class="small muted" style="margin:0 0 8px">Only what changes how the tutor teaches and talks goes here. Empty boxes add nothing to the prompt.</div>${p.sections.map(section).join("")}</div>
       <div>${can("persona_edit", "prompts_edit") ? chatBox("sim", S.sim, "sim-send", "Try a conversation") : ""}
         <div class="card"><h2>What the AI is told</h2><pre>${esc(p.text || "Fill in the persona and save.")}</pre></div><div id="extra"></div>${versions("persona", "tutor", p.versions)}</div></div>`;
 }
 function personaValues() {
-  const data = { personality: { scale: Number(val("scale")), scores: {}, behaviour: {} } };
+  const data = {};
   $$("[data-p]").forEach((e) => { const [k, f] = e.dataset.p.split("."); (data[k] ||= {})[f] = e.value; });
-  $$("[data-trait]").forEach((e) => { data.personality.scores[e.dataset.trait] = Number(e.value); });
-  $$("[data-b]").forEach((e) => { const [t, i] = e.dataset.b.split("."); (data.personality.behaviour[t] ||= [])[i] = e.value; });
   return data;
 }
 
@@ -708,7 +703,7 @@ document.addEventListener("change", (e) => {
   else if (["s-type", "s-subject", "s-mode"].includes(id)) { S.shared = `${val("s-type")}|${val("s-subject")}|${val("s-mode")}`; S.dirty = false; sharedPanel(); }
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("[data-f], [data-own], [data-p], [data-b], [data-trait], #full, #s-text, #scale") && !e.target.closest("#modal")) S.dirty = true;
+  if (e.target.matches("[data-f], [data-own], [data-p], #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
   if (e.target.dataset.trait) $("#v-" + e.target.dataset.trait).textContent = e.target.value;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });

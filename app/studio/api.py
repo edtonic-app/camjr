@@ -709,7 +709,7 @@ class StudioApi:
     @needs()
     def do_persona(self):
         self.lib.store.refresh()
-        return {**persona.info(self.lib), "sections": persona.SECTIONS, "traits": persona.TRAITS}
+        return {**persona.info(self.lib), "sections": persona.SECTIONS}
 
     @needs("persona_edit")
     def do_save_persona(self, data: dict):
