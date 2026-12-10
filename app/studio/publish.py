@@ -79,4 +79,10 @@ def pictures_for(lib: Library, codes: set[str]) -> dict:
             groups.setdefault(p["lo"], []).append({"id": p["id"], "alt": p.get("alt", "")})
             files[p["id"]] = str(path)
     about = {c: t for c, t in lib.abouts().items() if c in codes}
-    return {"index": {"chapters": groups, "topics": {c: c for c in groups}, "about": about}, "files": files}
+    infographs = {}
+    for lo, r in lib.infographs().items():
+        path = lib.path(r["file"])
+        if lo in codes and path.exists():
+            infographs[lo] = r["image"]
+            files[r["image"]] = str(path)
+    return {"index": {"chapters": groups, "topics": {c: c for c in groups}, "about": about, "infographs": infographs}, "files": files}

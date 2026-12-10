@@ -380,6 +380,38 @@ class Library:
         """Pictures of one objective, or all of them. Chapter pictures from before objectives were used are not shown."""
         return [p for p in self.store.all("picture", **({"lo": lo} if lo else {})) if p.get("lo")]
 
+    def add_infograph(self, lo: str, jpeg: bytes) -> dict:
+        """One infographic for each objective: a new one replaces the old, and the old file is deleted."""
+        objective = next((o for o in self.curriculum()["objectives"] if o["lo_code"] == lo), None)
+        if not objective:
+            raise LibraryError("Choose the learning objective first.")
+        if not jpeg or len(jpeg) > 440_000:
+            raise LibraryError("The infographic is too large after shrinking. Try a smaller image.")
+        old = self.infograph(lo)
+        digest = hashlib.sha256(b"infograph" + lo.encode() + jpeg).hexdigest()[:24]
+        dest = self.root / PICTURES / f"{digest}.jpg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            dest.write_bytes(jpeg)
+        rec = self.store.write("infograph", lo, {"lo": lo, "chapter": objective["chapter"], "image": digest,
+                                                 "file": f"{PICTURES}/{digest}.jpg", "deleted": False}, action="added")
+        if old and old.get("file") and old["file"] != rec["file"]:
+            self._delete_file(old["file"])
+        return rec
+
+    def infograph(self, lo: str) -> dict | None:
+        r = self.store.get("infograph", lo)
+        return None if not r or r.get("deleted") else r
+
+    def infographs(self) -> dict:
+        return {r["id"]: r for r in self.store.all("infograph") if r.get("file")}
+
+    def remove_infograph(self, lo: str) -> None:
+        r = self.infograph(lo)
+        self.store.write("infograph", lo, {"deleted": True}, action="removed")
+        if r and r.get("file"):
+            self._delete_file(r["file"])
+
     def about(self, lo: str) -> str:
         r = self.store.get("about", lo)
         return "" if not r or r.get("deleted") else str(r.get("text") or "")

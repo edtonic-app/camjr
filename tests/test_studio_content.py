@@ -166,6 +166,9 @@ def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
     assert "NEIGHBOURING OBJECTIVES" in near and "9Rg.02 Sentence structure" in near and "9Rg.04 Tone" in near
     eng = picprompt.build({**o, "subject": "ENG"}, "Reading", "English", 0)
     assert "same speaker, the same listener" in eng
+    assert "THE WORDS" not in first
+    words = picprompt.build_words({**o, "before": ["9Ni.00 Earlier"]}, "Number", "Mathematics")
+    assert "9Ni.01" in words and "EVERYTHING THE OBJECTIVE COVERS" in words and "9Ni.00 Earlier" in words and "Do not mention any picture" in words
     assert picprompt.build(o, "Number", "Mathematics", 1) != first
     assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 
@@ -383,3 +386,57 @@ def test_plain_words_for_an_objective_are_kept_and_published(lib):
     assert publish.pictures_for(lib, set())["index"]["about"] == {}
     lib.set_about(lo, "")
     assert lib.abouts() == {}
+
+
+# ------------------------------------------------------------------ one-page infographic for an objective
+def _book(lib, tmp_path, chapter="MATH:Number", read=True):
+    r = lib.add_chapter(pdf(tmp_path / "bk.pdf"), kind="textbook", subject="MATH", book="Book 9", chapter_no="1", chapter_name="Powers", chapter=chapter)
+    if read:
+        book = {"items": [{"type": "explanation", "text": "A power says how many times to multiply.", "page": 4},
+                          {"type": "example", "text": "Work out 2^3.", "answer": "2 x 2 x 2 = 8", "diagram": "a row of three 2s", "page": 5},
+                          {"type": "question", "number": "1", "text": "What is 5^2?", "page": 6}]}
+        extract.process(lib, r["id"], FakeAI(book), render, no_text)
+    return r
+
+
+def test_the_infographic_brief_is_missing_with_a_clear_reason_until_the_textbook_is_ready(lib, tmp_path):
+    from app.studio import infograph
+    ask = lambda: infograph.sources(lib, "9Ni.01", "MATH", "MATH:Number", "Number")
+    assert "No textbook or workbook chapter has been uploaded" in ask()["reason"]
+    unlinked = _book(lib, tmp_path, chapter="", read=False)
+    assert "No textbook chapter is linked to “Number”" in ask()["reason"]
+    lib.edit_details(unlinked["id"], {"chapter": "MATH:Number"})
+    assert "not read yet" in ask()["reason"] and "Powers" in ask()["reason"]
+    extract.process(lib, unlinked["id"], FakeAI({"items": [{"type": "explanation", "text": "A power says how many times to multiply.", "page": 4},
+                                                          {"type": "example", "text": "Work out 2^3.", "answer": "2 x 2 x 2 = 8", "page": 5},
+                                                          {"type": "question", "number": "1", "text": "What is 5^2?", "page": 6}]}), render, no_text)
+    assert "nothing in them is matched" in ask()["reason"]
+    ids = [i["id"] for i in extract.items_of(lib, unlinked["id"])]
+    mapping.suggest(lib, unlinked["id"], FakeAI({"items": [{"id": "i1", "outcomes": ["9Ni.01"], "confidence": "low"}]}))
+    assert "waiting for approval" in ask()["reason"]
+    mapping.decide(lib, ids[2], "set", ["9Ni.01"], "checked")                       # only a question is matched
+    assert "Only textbook questions" in ask()["reason"]
+    mapping.decide(lib, ids[0], "set", ["9Ni.01"], "checked")
+    mapping.decide(lib, ids[1], "set", ["9Ni.01"], "checked")
+    found = ask()
+    assert found["reason"] == "" and [i["type"] for _, i in found["items"]] == ["explanation", "example"]     # the question is not a source
+    text = infograph.build({"lo_code": "9Ni.01", "lo_text": "Use powers", "plain": "", "before": ["9Ni.00 Earlier"], "after": [], "subject": "MATH"},
+                           "Number", "Mathematics", infograph.source_text(found["items"]))
+    assert "9Ni.01: Use powers" in text and "A power says how many times" in text and "2 x 2 x 2 = 8" in text and "page 5" in text
+    assert "What is 5^2?" not in text and "ONLY facts you may use" in text and "9Ni.00 Earlier" in text and "ask me ONE short question" in text
+
+
+def test_an_objective_has_one_infographic_a_new_one_replaces_the_old_and_it_is_published(lib, tmp_path):
+    from app.studio import publish
+    assert lib.infograph("9Ni.01") is None
+    first = lib.add_infograph("9Ni.01", b"sheet-one")
+    old = lib.path(first["file"])
+    second = lib.add_infograph("9Ni.01", b"sheet-two")
+    assert not old.exists() and lib.path(second["file"]).exists() and list(lib.infographs()) == ["9Ni.01"]
+    with pytest.raises(library.LibraryError):
+        lib.add_infograph("NOPE", b"x")
+    out = publish.pictures_for(lib, {"9Ni.01"})
+    assert out["index"]["infographs"] == {"9Ni.01": second["image"]} and second["image"] in out["files"]
+    assert publish.pictures_for(lib, set())["index"]["infographs"] == {}
+    lib.remove_infograph("9Ni.01")
+    assert lib.infograph("9Ni.01") is None and not lib.path(second["file"]).exists()

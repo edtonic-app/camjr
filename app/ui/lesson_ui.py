@@ -14,7 +14,7 @@ import time
 from PySide6.QtCore import QEventLoop, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from app.core import lesson_tools, sessions
+from app.core import chapter_pictures, lesson_tools, sessions
 from app.logging_setup import get_logger
 from app.premium import rupees
 from app.ui.lesson_view import ChatView
@@ -123,6 +123,7 @@ class LessonPanel(QWidget):
         self.view.tier = self.chat.level.capitalize()
         self.view.tools = lesson_tools.chosen(self.ctx.settings, s["subject_code"])
         self.view.pictures, self.view.picture, self._picture = True, "", ""
+        self.view.set_quick(chapter_pictures.infograph(db.paths, s["objectives"][0]["lo_code"]) if "quick" in self.view.tools else "")
         self.view.set_marks(self.chat.marks)
         self._note("")
         self._render()

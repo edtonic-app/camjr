@@ -72,6 +72,20 @@ def picture_jpeg(image: QImage) -> bytes:
     return data
 
 
+def infograph_jpeg(image: QImage) -> bytes:
+    """A tall one-page sheet: kept large enough to read, and always under what the server accepts."""
+    if image.isNull():
+        raise LibraryError("That picture could not be opened.")
+    image = image.convertToFormat(QImage.Format_RGB32)
+    for side in (1700, 1500, 1300, 1100, 900):
+        shown = image if max(image.width(), image.height()) <= side else image.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        for quality in (84, 74, 64, 54):
+            data = _jpeg(shown, quality)
+            if len(data) <= 440_000:
+                return data
+    return data
+
+
 class _Relay(QObject):
     """Carries messages from background threads to the window's thread.
 
@@ -138,6 +152,13 @@ class QtHost:
 
     def jpeg(self, path: str) -> bytes:
         return picture_jpeg(QImage(path))
+
+    def infograph_jpeg(self, path: str) -> bytes:
+        return infograph_jpeg(QImage(path))
+
+    def clipboard_infograph(self) -> bytes:
+        image = QApplication.clipboard().image()
+        return b"" if image.isNull() else infograph_jpeg(image)
 
     def clipboard_jpeg(self) -> bytes:
         image = QApplication.clipboard().image()

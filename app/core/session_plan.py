@@ -27,14 +27,23 @@ def get_plan(settings, subject: str, session_type: str) -> list[dict]:
     for i, a in enumerate(base):
         if a["id"] in by_id:
             out.insert(min(i, len(out)), a)
-    return out
+    return _closing_last(out, base)
+
+
+def _closing_last(rows: list[dict], base: list[dict]) -> list[dict]:
+    """The software's own step ("Close and report") is not the learner's to move, shorten or leave out: it always
+    runs last, with its usual time."""
+    usual = {a["id"]: a for a in base}
+    mine = [a for a in rows if not a.get("fixed")]
+    closing = [dict(usual[a["id"]]) for a in rows if a.get("fixed") and a["id"] in usual]
+    return mine + closing
 
 
 def save_plan(settings, subject: str, session_type: str, rows: list[dict]) -> list[dict]:
     """Keep the order, minutes and ticks. At least one activity must stay ticked."""
     known = {a["id"]: a for a in default_plan(subject, session_type)}
     keep = [{"id": r["id"], "minutes": _minutes(r.get("minutes"), known[r["id"]]["minutes"]),
-             "skip": bool(r.get("skip"))} for r in rows if r.get("id") in known]
+             "skip": bool(r.get("skip"))} for r in rows if r.get("id") in known and not known[r["id"]].get("fixed")]
     if not any(not r["skip"] for r in keep):
         raise ValueError("Keep at least one activity ticked.")
     plans = dict(settings.get(KEY) or {})

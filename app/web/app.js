@@ -423,17 +423,32 @@ function renderCredits() {
 // ------------------------------------------------------------------ settings
 const toggle = (id, title, note, on) => `<label class="toggle-card"><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""}></label>`;
 const action = (name, text, cls = "secondary") => `<button class="btn ${cls} sm" data-setting="${name}">${text}</button>`;
-function planTotal() { return S.plan.rows.filter((r) => !r.skip).reduce((a, r) => a + (Number(r.minutes) || 0), 0); }
+// the software's own step (Close and report) is not counted: the learner sets only their own parts
+function planTotal() { return S.plan.rows.filter((r) => !r.skip && !r.fixed).reduce((a, r) => a + (Number(r.minutes) || 0), 0); }
+// give a new total: every ticked part is scaled to fit it, whole minutes, at least 1 each. Only this button does that.
+function planFit(total) {
+  const mine = S.plan.rows.filter((r) => !r.skip && !r.fixed), sum = planTotal();
+  if (!mine.length || !sum) return;
+  total = Math.max(mine.length, Math.min(90 * mine.length, Math.round(total)));
+  mine.forEach((r) => { r.minutes = Math.max(1, Math.min(90, Math.round((Number(r.minutes) || 1) * total / sum))); });
+  for (let guard = 0; planTotal() !== total && guard < 500; guard++) {
+    const diff = total - planTotal(), r = mine.slice().sort((a, b) => (diff > 0 ? a.minutes - b.minutes : b.minutes - a.minutes)).find((x) => (diff > 0 ? x.minutes < 90 : x.minutes > 1));
+    if (!r) break; r.minutes += diff > 0 ? 1 : -1;
+  }
+}
 function planCard() {
   const p = S.plan, d = S.settings;
   if (!p) return "";
   const pick = (key, items, cur) => `<select class="input-control" data-change="${key}" aria-label="${key === "plan-subject" ? "Subject" : "Lesson type"}">${items.map(([v, n]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
-  const rows = p.rows.map((r, i) => `<div class="sp-row ${r.skip ? "disabled" : ""}"><input type="checkbox" data-plan-do="${i}" ${r.skip ? "" : "checked"} aria-label="Include ${esc(r.title)}">` +
+  const mine = p.rows.filter((r) => !r.fixed);
+  const rows = p.rows.map((r, i) => r.fixed
+    ? `<div class="sp-row fixed"><span></span><strong>${esc(r.title)}</strong><span class="subtle">by the software</span><span class="sp-desc">${esc(r.purpose)} The software closes the lesson when the work is done, so you do not set this.</span><span></span></div>`
+    : `<div class="sp-row ${r.skip ? "disabled" : ""}"><input type="checkbox" data-plan-do="${i}" ${r.skip ? "" : "checked"} aria-label="Include ${esc(r.title)}">` +
     `<strong>${esc(r.title)}</strong><input class="input-control" type="number" min="1" max="90" value="${r.minutes}" data-plan-min="${i}" aria-label="Minutes for ${esc(r.title)}">` +
     `<span class="sp-desc">${esc(r.purpose)}</span><span class="sp-order"><button class="btn secondary sm" data-plan-move="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(r.title)} up">↑</button>` +
-    `<button class="btn secondary sm" data-plan-move="${i}" data-dir="1" ${i === p.rows.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></span></div>`).join("");
+    `<button class="btn secondary sm" data-plan-move="${i}" data-dir="1" ${i === mine.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></span></div>`).join("");
   return `<article class="card span-full" id="planCard"><div class="card-header"><div><div class="eyebrow">Tutoring format</div><h2>Session plan</h2><div class="subtle">The activities in each lesson, for each subject and lesson type.</div></div>` +
-    `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}<span class="status-chip provisional" id="planTotal">${planTotal()} minutes</span></div></div>` +
+    `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}<label class="row" style="gap:6px">Total <input class="input-control" type="number" min="1" max="600" id="planTotal" value="${planTotal()}" style="width:80px" aria-label="Total minutes"> minutes</label><button class="btn secondary sm" data-act="plan-fit" title="Scale every part so they add up to this total (also done when you change the total)">Fit parts to total</button></div></div>` +
     Explore.stripSlot() + `<div class="session-plan-table"><div class="sp-head"><span>Do</span><span>Activity</span><span>Minutes</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
     `<div class="modal-actions"><button class="btn" data-act="plan-save">Save session plan</button></div></article>`;
 }
@@ -483,7 +498,6 @@ function renderSettings() {
     `<article class="card">${cardHead("Profile and display")}<div class="form-grid"><div class="field"><label for="pName">Display name</label><input class="input-control" id="pName" value="${esc(d.name)}" placeholder="No full legal name needed"></div>` +
     `<div class="field"><label for="pFont">Text size (pt)</label><input class="input-control" id="pFont" type="number" min="9" max="22" value="${d.font_size}"></div>` +
     `<div class="field"><label for="pDate">Date format</label><select class="input-control" id="pDate">${d.date_formats.map((f) => `<option value="${esc(f.value)}" ${f.value === d.date_format ? "selected" : ""}>${f.label}</option>`).join("")}</select></div></div>` +
-    `<div class="task-list gap-top">${toggle("pHc", "High-contrast display", "", d.high_contrast)}${toggle("pClassic", "Classic layout", "The pre-0.8 screens; takes effect after a restart", d.classic)}</div>` +
     `<div class="modal-actions"><button class="btn" data-act="profile-save">Apply</button></div></article>` +
     `<article class="card">${cardHead("Data", d.demo ? "Using DEMO data (separate files; invented content)." : "Using real student data.")}<div class="folder-box">${esc(d.data_folder)}</div>` +
     `<div class="row wrap">${action("data_folder", "Open data folder")}${action("change_folder", "Change data folder…")}${action("integrity", "Check data integrity")}${action("switch_data", "Switch real / demo data")}${action("reset_demo", "Reset demo data")}</div></article>` +
@@ -555,14 +569,14 @@ document.addEventListener("click", async (e) => {
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
     case "ledger": S.ledgerAll = !S.ledgerAll; keepScroll(renderCredits); break;
     case "range": S.range = rangeOf(ds.v); S.ledgerAll = false; keepScroll(renderCredits); break;
+    case "plan-fit": { planFit(Number($("#planTotal").value) || planTotal()); keepScroll(renderSettings); break; }
     case "plan-save": {
       const p = await api("plan_save", { subject: S.plan.subject, session_type: S.plan.session_type, rows: S.plan.rows });
       if (p) { S.plan = p; keepScroll(renderSettings); toast("Session plan saved. New lessons use it."); }
       break;
     }
     case "profile-save": {
-      const ok = await api("save_profile", { name: $("#pName").value.trim(), font_size: Number($("#pFont").value) || 11,
-        high_contrast: $("#pHc").checked, classic: $("#pClassic").checked, date_format: $("#pDate").value });
+      const ok = await api("save_profile", { name: $("#pName").value.trim(), font_size: Number($("#pFont").value) || 11, date_format: $("#pDate").value });
       if (ok) toast("Display settings saved.");
       break;
     }
@@ -592,12 +606,13 @@ document.addEventListener("input", (e) => {
   else if (ds.search === "hist") { S.hist.query = e.target.value; drawHistory(); }
   else if (ds.search === "topics") { S.practiceQuery = e.target.value; $("#topicList").innerHTML = topicList(S.practice); }
   else if (ds.planMin !== undefined) {
-    S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").textContent = planTotal() + " minutes";
-    const b = $(`[data-block="${ds.planMin}"]`); if (b) { b.style.flexGrow = Math.max(1, Number(e.target.value) || 1); b.querySelector("small").textContent = (e.target.value || 0) + " min"; }
+    S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").value = planTotal();
+    const b = $(`[data-block="${ds.planMin}"]`); if (b) { b.style.width = Math.max(1, Number(e.target.value) || 1) / Math.max(90, planTotal()) * 100 + "%"; b.querySelector("small").textContent = (e.target.value || 0) + " min"; }
   }
 });
 document.addEventListener("change", async (e) => {
   const ds = e.target.dataset, v = e.target.value;
+  if (e.target.id === "planTotal") { planFit(Number(v) || planTotal()); keepScroll(renderSettings); return; }     // a new total scales the parts; editing a part never touches another
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
   else if (ds.change === "level") await api("set_level", { level: v });
   else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }

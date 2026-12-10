@@ -431,40 +431,55 @@ function personaValues() {
   return data;
 }
 
-// ------------------------------------------------------------------ pictures, one set for each learning objective
+// ------------------------------------------------------------------ lesson visuals: pictures, one-page infographic and plain words for each objective
+const FILTERS = [["pic", "Pictures"], ["info", "Infographic"], ["words", "What it is about"]];
 async function picturesView(main) {
   const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
   if (!subjects.includes(S.picsubject)) S.picsubject = subjects[0] || "MATH";
   const d = await api("pictures", { lo: S.piclo });
   if (!d) return;
-  const los = S.boot.objectives.filter((o) => o.subject === S.picsubject);
+  S.pf = S.pf || {};
+  const has = { pic: (o) => !!d.counts[o.lo_code], info: (o) => d.with_infograph.includes(o.lo_code), words: (o) => d.written.includes(o.lo_code) };
+  const all = S.boot.objectives.filter((o) => o.subject === S.picsubject);
+  const los = all.filter((o) => FILTERS.every(([k]) => !S.pf[k] || (S.pf[k] === "has") === has[k](o)));
   const chapters = {};
   los.forEach((o) => (chapters[o.chapter] ||= []).push(o));
   const total = (list) => list.reduce((n, o) => n + (d.counts[o.lo_code] || 0), 0);
+  const mark = (on, text) => `<span class="small ${on ? "" : "muted"}" title="${esc(text)}">${text === "Infographic" ? "Info" : "Words"} ${on ? "●" : "○"}</span>`;
   const list = Object.entries(chapters).map(([key, items]) => `<h3>${esc(key.split(":").slice(1).join(":"))} <span class="badge">${total(items)}</span></h3>
     ${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
-      <span class="badge">${d.counts[o.lo_code] || 0}</span>${d.written.includes(o.lo_code) ? ` <span class="small muted" title="Plain words written">words</span>` : ""}<div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
-  main.innerHTML = `<div class="bar"><h1>Pictures</h1><span class="muted small">Each learning objective can have as many pictures as you like. The learner sees one of them, chosen at random. They go out when you publish.</span></div>
+      <span class="badge" title="Pictures">${d.counts[o.lo_code] || 0}</span> ${mark(has.info(o), "Infographic")}${mark(has.words(o), "What it is about")}
+      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+  const filters = FILTERS.map(([k, name]) => `<label class="small">${name} <select data-pf="${k}">${opt("", "All", S.pf[k])}${opt("has", "Has", S.pf[k])}${opt("none", "Missing", S.pf[k])}</select></label>`).join(" ");
+  main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. They go out when you publish.</span></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
-    <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet.</div>`}</div><div id="pic-panel"></div></div>`;
-  const lo = los.find((o) => o.lo_code === S.piclo);
-  if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get a brief to paste into an image AI.</div>`; return; }
-  const b = await api("picture_prompt", { lo: lo.lo_code, angle: S.angle });
-  if (!b || !$("#pic-panel")) return;
+    <div class="bar">${filters} <span class="small muted">● done, ○ missing: infographic, words. Number: pictures. Showing ${los.length} of ${all.length}.</span></div>
+    <div class="side"><div class="card sticky">${list || `<div class="muted">${all.length ? "Nothing matches these filters." : "No syllabus yet."}</div>`}</div><div id="pic-panel"></div></div>`;
+  const lo = all.find((o) => o.lo_code === S.piclo);
+  if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get briefs to paste into an image AI.</div>`; return; }
+  const [b, inf] = await Promise.all([api("picture_prompt", { lo: lo.lo_code, angle: S.angle }), api("infograph_prompt", { lo: lo.lo_code })]);
+  if (!b || !inf || !$("#pic-panel")) return;
   S.angle = b.angle;
+  const up = can("upload");
   $("#pic-panel").innerHTML = `<div class="card"><h2>${esc(lo.lo_code)}</h2><div class="small">${esc(lo.lo_text)}</div></div>
-    ${can("upload") ? `<div class="card"><h2>1. Brief for the image AI</h2>
-      <div class="bar"><span class="small muted">Way in ${b.angle + 1} of ${b.angles}: <b>${esc(b.way)}</b>. Each way gives a different picture of the same objective.</span><span class="grow"></span>
+    <div class="card"><h2>Pictures (${d.pictures.length})</h2>
+    ${up ? `<div class="bar"><span class="small muted">Way in ${b.angle + 1} of ${b.angles}: <b>${esc(b.way)}</b>. Each way gives a different picture of the same objective.</span><span class="grow"></span>
         <button class="btn" data-act="pic-angle">Another way in</button><button class="btn gold" data-act="pic-copy">Copy brief</button></div>
-      <pre class="small" style="max-height:220px;overflow:auto">${esc(b.text)}</pre></div>
-    <div class="card"><h2>2. Bring the picture back</h2>
+      <pre class="small" style="max-height:200px;overflow:auto">${esc(b.text)}</pre>
       <div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
-        <button class="btn gold" data-act="paste-picture">Paste picture</button><button class="btn" data-act="add-pictures">Choose files</button></div></div>` : ""}
-    <div class="card"><h2>What it is about, in plain words</h2>
-      <div class="small muted">Shown beside the picture on the learner's topic card: 2 or 3 short sentences a 13-year-old understands. The brief above asks the image AI to write them too.</div>
-      <textarea id="about" rows="3" style="width:100%;margin-top:6px" ${can("upload") ? "" : "readonly"} maxlength="600" placeholder="Say in plain words what this objective is about.">${esc(d.about)}</textarea>
-      ${can("upload") ? `<div class="bar" style="margin-top:6px"><button class="btn gold" data-act="save-about">Save words</button></div>` : ""}</div>
-    <div class="card"><h2>Pictures for this objective (${d.pictures.length})</h2><div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`;
+        <button class="btn gold" data-act="paste-picture">Paste picture</button><button class="btn" data-act="add-pictures">Choose files</button></div>` : ""}
+    <div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${up ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>
+    <div class="card"><h2>One-page infographic ${d.infograph ? "(done)" : "(missing)"}</h2>
+      <div class="small muted">A quick-reference sheet built only from the textbook content matched to this objective. Learners open it from the lesson's help tools, and can switch it off in Settings.</div>
+      ${inf.text ? `<div class="small" style="margin-top:6px">Built from ${inf.count} textbook item${inf.count === 1 ? "" : "s"}: ${esc(inf.sources.slice(0, 4).join("; "))}${inf.sources.length > 4 ? "…" : ""}</div>` :
+        `<div class="notice" style="margin-top:6px;padding:10px;border:1px solid #c33;border-radius:8px"><b>No infographic brief yet.</b> ${esc(inf.reason)}</div>`}
+      ${up && inf.text ? `<pre class="small" style="max-height:200px;overflow:auto">${esc(inf.text)}</pre><div class="bar"><button class="btn gold" data-act="info-copy">Copy brief</button>
+        <button class="btn gold" data-act="info-paste">Paste infographic</button><button class="btn" data-act="info-add">Choose file</button></div>` : ""}
+      ${d.infograph ? `<div class="bar" style="margin-top:8px"><img src="${d.infograph.image}" alt="Infographic" style="max-width:260px;border-radius:8px">${up ? `<button class="btn small bad" data-act="info-remove">Remove</button>` : ""}</div>` : ""}</div>
+    <div class="card"><h2>What it is about, in plain words ${d.about ? "(done)" : "(missing)"}</h2>
+      <div class="small muted">Shown beside the picture on the learner's topic card: 2 or 3 short sentences a 13-year-old understands. They are about the whole objective, shared by all its pictures, so they come from their own brief.</div>
+      <textarea id="about" rows="3" style="width:100%;margin-top:6px" ${up ? "" : "readonly"} maxlength="600" placeholder="Say in plain words what this objective is about.">${esc(d.about)}</textarea>
+      ${up ? `<div class="bar" style="margin-top:6px"><button class="btn" data-act="words-copy">Copy brief for the words</button><button class="btn gold" data-act="save-about">Save words</button></div>` : ""}</div>`;
 }
 
 // ------------------------------------------------------------------ AI cost and accounts
@@ -711,6 +726,10 @@ const ACT = {
   },
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
+  "info-copy": async () => { if (await api("copy_infograph_prompt", { lo: S.piclo })) toast("Copied. Paste it into your image AI, then come back and press Paste infographic."); },
+  "info-paste": () => done(api("paste_infograph", { lo: S.piclo })),
+  "info-add": () => done(api("add_infograph", { lo: S.piclo })),
+  "info-remove": () => done(api("remove_infograph", { lo: S.piclo })),
   "pic-angle": () => { S.angle = (S.angle || 0) + 1; render(); },
   "save-about": () => done(api("save_about", { lo: S.piclo, text: val("about") })),
   "pic-copy": async () => { if (await api("copy_picture_prompt", { lo: S.piclo, angle: S.angle })) toast("Copied. Paste it into your image AI, then come back and press Paste picture."); },
@@ -765,6 +784,7 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.dataset.slot) { slotChange(e.target); return; }
+  if (e.target.dataset.pf) { (S.pf ||= {})[e.target.dataset.pf] = e.target.value; render(); return; }
   const id = e.target.id;
   if (id === "f-subject") { S.subject = e.target.value; render(); }
   else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }

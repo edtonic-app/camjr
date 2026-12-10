@@ -86,6 +86,8 @@ class ChatView(QWidget):
         self.levels: dict | None = None
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
+        self.quick = ""                 # the objective's one-page reference (a data URL), "" when it has none
+        self._quick_sent = False
         self.picture = ""               # the notebook picture that came with the message being sent
         self.marks: dict = {}
         self.end_screen: dict | None = None
@@ -140,7 +142,7 @@ class ChatView(QWidget):
             bar.setValue(bar.maximum())
             return
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
-                      "subject": self.subject, "levels": self.levels, "tools": self.tools, "pictures": self.pictures,
+                      "subject": self.subject, "levels": self.levels, "tools": self.tools, "pictures": self.pictures, "quick": bool(self.quick),
                       "waiting": waiting, "speak": animate}
         self._push()
 
@@ -255,6 +257,9 @@ class ChatView(QWidget):
         self._controls = {"canType": bool(can_type), "canEnd": bool(can_end)}
         self._call("controls", self._controls)
 
+    def set_quick(self, url: str) -> None:
+        self.quick, self._quick_sent = url or "", False
+
     def set_pictures(self, on: bool) -> None:
         self.pictures = bool(on)
         if self._data is not None:
@@ -322,6 +327,9 @@ class ChatView(QWidget):
                 extra.update(marks=self.marks, fresh_lesson=True)
                 self.draft = False
             self._call("set", {**self._data, **self._controls, **self._voice_state(), **extra})
+        if self.quick and not self._quick_sent and self._ready:       # the big picture is sent once, not with every message
+            self._quick_sent = True
+            self._call("quickImage", self.quick)
         self._call("ending", self.end_screen or False)
         self._call("loading", self.load_screen or False)
 

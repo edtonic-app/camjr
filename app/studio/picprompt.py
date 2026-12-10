@@ -84,9 +84,42 @@ def build(objective: dict, chapter: str, subject: str, angle: int = 0) -> str:
         "d. Is everything countable or checkable correct, and does it follow every instruction in this brief?",
         "e. Is it right for Stage 9, and could it be mistaken for teaching something else?",
         "",
-        "STEP 4 - THE WORDS THAT GO BESIDE THE PICTURE",
-        "Write 2 or 3 short sentences, in simple everyday words a 13-year-old understands, saying what this objective is about and why it is worth knowing. No jargon, do not repeat the objective's wording, no bullet points, under 60 words.",
+        "Reply with: the lines from Step 1, then the picture, then one line saying what the student should notice. If you could not meet any point above, say which one.",
+    ]
+    return "\n".join(lines)
+
+
+def build_words(objective: dict, chapter: str, subject: str) -> str:
+    """The brief for the few plain sentences beside the picture. It is about the WHOLE objective, never about one picture,
+    because every picture of the objective shares these words."""
+    near = [str(x) for x in (objective.get("before") or [])] + [str(x) for x in (objective.get("after") or [])]
+    plain = (objective.get("plain") or "").strip()
+    lines = [
+        "Write a few plain sentences that tell a student what ONE learning objective is about. They are shown beside a picture at the top of the lesson, before the lesson starts.",
         "",
-        "Reply with: the lines from Step 1, then the picture, then one line saying what the student should notice, then the words from Step 4. If you could not meet any point above, say which one.",
+        "WHO IT IS FOR",
+        f"Students aged 13 to 14 (Cambridge Lower Secondary, Stage 9), subject: {subject}.",
+        "",
+        "THE LEARNING OBJECTIVE",
+        f"Chapter: {chapter}",
+        f"{objective['lo_code']}: {objective['lo_text']}",
+    ]
+    if plain:
+        lines.append(f"In plain words: {plain}")
+    if near:
+        lines += ["", "NEIGHBOURING OBJECTIVES (do not describe these)"] + [f"- {x}" for x in near]
+    lines += [
+        "",
+        "STEP 1 - LIST EVERYTHING THE OBJECTIVE COVERS (write this list first)",
+        "Every separate skill, idea, kind of example or case that this objective includes. Read the wording closely: words like \"and\", \"including\", \"such as\" and lists of examples usually mean several things.",
+        "",
+        "STEP 2 - THE WORDS",
+        "- 2 or 3 short sentences, under 60 words, in simple everyday words a 13-year-old understands.",
+        "- Cover the WHOLE objective, not just the easiest or most famous part. Do not use one example as if it were the whole objective.",
+        "- Say what the student will be able to do, and why it is worth knowing.",
+        "- No jargon, do not repeat the objective's wording, no bullet points.",
+        "- Do not mention any picture, drawing or scene. The words must still make sense with any picture.",
+        "",
+        "Reply with the list from Step 1, then the words from Step 2.",
     ]
     return "\n".join(lines)
