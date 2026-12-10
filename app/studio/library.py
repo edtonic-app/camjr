@@ -1,0 +1,264 @@
+"""What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, chapter pictures.
+
+Originals are copied into the shared folder once and never overwritten or edited. Everything about them is a record
+(store.py). Paths in records are relative to the shared folder, because Drive has a different letter on each computer.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+
+from app.studio.store import Store, new_id
+
+ORIGINALS = "originals"
+PICTURES = "pictures"
+CURRICULUM = "curriculum.json"
+SUBJECTS = {"MATH": "Mathematics", "ENG": "English", "SCI": "Science"}
+TYPES = {"qp": "Question paper", "textbook": "Textbook", "workbook": "Workbook"}
+SESSIONS = ("April", "May/June", "October", "Oct/Nov", "Feb/March", "Specimen")
+
+
+class LibraryError(Exception):
+    """A plain-words reason, shown to the person."""
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _safe(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9 ._()-]", "_", name).strip()[:120] or "file.pdf"
+
+
+# ------------------------------------------------------------------ reading what an official file name says
+_CAIE = re.compile(r"(?P<code>\d{4})[_ -](?P<s>[msw])(?P<yy>\d{2})[_ -](?P<kind>qp|ms)[_ -](?P<paper>\d)(?P<variant>\d)?", re.I)
+_CODE_SUBJECT = {"0862": "MATH", "0861": "ENG", "0893": "SCI", "1112": "MATH", "1111": "ENG", "1113": "SCI"}
+
+
+def guess_paper(filename: str) -> dict:
+    """What a Cambridge-style name such as 0862_s24_qp_11.pdf says. Empty when the name says nothing."""
+    out: dict = {}
+    low = filename.lower()
+    m = _CAIE.search(low)
+    if m:
+        out.update(year=2000 + int(m["yy"]), session={"m": "Feb/March", "s": "May/June", "w": "Oct/Nov"}[m["s"].lower()],
+                   paper=m["paper"], variant=m["variant"] or "", role=m["kind"].lower())
+        if m["code"] in _CODE_SUBJECT:
+            out["subject"] = _CODE_SUBJECT[m["code"]]
+        return out
+    if re.search(r"mark[ _-]*scheme|(^|[ _-])ms([ _.-]|$)", low):
+        out["role"] = "ms"
+    elif re.search(r"question|paper|(^|[ _-])qp([ _.-]|$)", low):
+        out["role"] = "qp"
+    y = re.search(r"(20[12]\d)", low)
+    if y:
+        out["year"] = int(y.group(1))
+    return out
+
+
+def pair_files(paths: list[str]) -> list[dict]:
+    """Chosen files, sorted into question paper + mark scheme pairs by their names. Unmatched ones stay single."""
+    groups: dict[str, dict] = {}
+    for p in paths:
+        name = Path(p).name
+        g = guess_paper(name)
+        key = re.sub(r"mark[ _-]*scheme|question[ _-]*paper|(?<![a-z])(qp|ms)(?![a-z])", "", Path(name).stem.lower())
+        key = re.sub(r"[ _.-]+", " ", key).strip()
+        slot = groups.setdefault(key, {"qp": "", "ms": "", "guess": {}})
+        role = g.get("role") or "qp"
+        if slot[role]:
+            slot = groups.setdefault(key + "\x00" + name, {"qp": "", "ms": "", "guess": {}})
+        slot[role] = p
+        slot["guess"].update({k: v for k, v in g.items() if k != "role"})
+    return list(groups.values())
+
+
+class Library:
+    def __init__(self, store: Store, page_count=None):
+        self.store = store
+        self.root = store.root
+        self._page_count = page_count or _pdf_pages
+
+    def path(self, relative: str) -> Path:
+        p = (self.root / relative).resolve()
+        if self.root.resolve() not in p.parents:
+            raise LibraryError("That file is not inside the shared folder.")
+        return p
+
+    def _copy(self, rid: str, role: str, source: str) -> dict:
+        src = Path(source)
+        if not src.is_file():
+            raise LibraryError(f"{src.name} cannot be opened.")
+        if src.suffix.lower() != ".pdf":
+            raise LibraryError(f"{src.name} is not a PDF.")
+        digest = sha256(src)
+        folder = self.root / ORIGINALS / rid
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / f"{role}-{digest[:8]}-{_safe(src.name)}"
+        if not dest.exists():
+            tmp = dest.with_name(dest.name + ".partial")
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dest)
+        return {"name": src.name, "path": dest.relative_to(self.root).as_posix(), "sha": digest,
+                "pages": self._page_count(dest), "source_folder": str(src.parent)}
+
+    def same_file(self, digest: str) -> dict | None:
+        for r in self.store.all("resource"):
+            if any(f and f.get("sha") == digest for f in (r.get("files") or {}).values()):
+                return r
+        return None
+
+    def add_paper(self, qp: str = "", ms: str = "", *, origin: str = "official", subject: str, year=None, session="",
+                  paper="", variant="", title="", chapter="", source_link="") -> dict:
+        if subject not in SUBJECTS:
+            raise LibraryError("Choose the subject.")
+        if not qp and not ms:
+            raise LibraryError("Choose the question paper file.")
+        if origin == "official":
+            if not (year and session and paper):
+                raise LibraryError("An official paper needs the year, session and paper number.")
+            title = title or f"{SUBJECTS[subject]} {year} {session} paper {paper}{variant}"
+        elif origin == "school":
+            if not title.strip():
+                raise LibraryError("Give the school paper a title.")
+            year = session = paper = variant = None
+        else:
+            raise LibraryError("Say whether it is an official or a school paper.")
+        for f in (qp, ms):
+            if f:
+                found = self.same_file(sha256(Path(f)))
+                if found:
+                    raise LibraryError(f"{Path(f).name} is already uploaded, as “{found['title']}”.")
+        rid = new_id("R")
+        files = {"qp": self._copy(rid, "qp", qp) if qp else None, "ms": self._copy(rid, "ms", ms) if ms else None}
+        return self.store.write("resource", rid, {
+            "type": "qp", "origin": origin, "subject": subject, "year": int(year) if year else None, "session": session or "",
+            "paper": str(paper or ""), "variant": str(variant or ""), "title": title.strip(), "chapter": chapter,
+            "source_link": source_link or (files["qp"] or files["ms"])["source_folder"], "files": files,
+            "state": "new", "assigned": "", "added_by": self.store.user}, action="uploaded")
+
+    def add_mark_scheme(self, rid: str, ms: str) -> dict:
+        r = self.require(rid)
+        if r["type"] != "qp":
+            raise LibraryError("Only a question paper has a mark scheme.")
+        files = dict(r.get("files") or {})
+        files["ms"] = self._copy(rid, "ms", ms)
+        return self.store.write("resource", rid, {"files": files, "state": "new" if r["state"] == "new" else "changed",
+                                                  "verdict": ""}, action="mark scheme added")
+
+    def add_chapter(self, pdf: str, *, kind: str, subject: str, book: str, chapter_no: str, chapter_name: str,
+                    chapter: str = "") -> dict:
+        if kind not in ("textbook", "workbook"):
+            raise LibraryError("Say whether it is a textbook or a workbook.")
+        if subject not in SUBJECTS:
+            raise LibraryError("Choose the subject.")
+        if not (book.strip() and str(chapter_no).strip() and chapter_name.strip()):
+            raise LibraryError("A chapter needs the book name, chapter number and chapter name.")
+        found = self.same_file(sha256(Path(pdf)))
+        if found:
+            raise LibraryError(f"{Path(pdf).name} is already uploaded, as “{found['title']}”.")
+        rid = new_id("R")
+        return self.store.write("resource", rid, {
+            "type": kind, "origin": "book", "subject": subject, "book": book.strip(), "chapter_no": str(chapter_no).strip(),
+            "chapter_name": chapter_name.strip(), "chapter": chapter,
+            "title": f"{book.strip()} - {str(chapter_no).strip()} {chapter_name.strip()}",
+            "files": {"chapter": self._copy(rid, "chapter", pdf)}, "state": "new", "assigned": "",
+            "added_by": self.store.user}, action="uploaded")
+
+    def require(self, rid: str) -> dict:
+        r = self.store.get("resource", rid)
+        if not r or r.get("deleted"):
+            raise LibraryError("That file is no longer in the library.")
+        return r
+
+    def remove(self, rid: str, reason: str = "") -> None:
+        """Hidden, not destroyed: the original stays in the shared folder."""
+        self.require(rid)
+        self.store.write("resource", rid, {"deleted": True}, action="removed", note=reason)
+
+    # ------------------------------------------------------------- chapter pictures
+    def add_picture(self, chapter: str, jpeg: bytes, alt: str = "") -> dict:
+        if not chapter:
+            raise LibraryError("Choose the chapter first.")
+        if not jpeg or len(jpeg) > 400_000:
+            raise LibraryError("The picture is too large after shrinking. Try another.")
+        digest = hashlib.sha256(chapter.encode() + jpeg).hexdigest()[:24]
+        dest = self.root / PICTURES / f"{digest}.jpg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            dest.write_bytes(jpeg)
+        return self.store.write("picture", digest, {"chapter": chapter, "file": f"{PICTURES}/{digest}.jpg",
+                                                    "alt": " ".join(alt.split())[:300], "deleted": False}, action="added")
+
+    def pictures(self, chapter: str = "") -> list[dict]:
+        return self.store.all("picture", **({"chapter": chapter} if chapter else {}))
+
+    def remove_picture(self, pid: str) -> None:
+        self.store.write("picture", pid, {"deleted": True}, action="removed")
+
+    # ------------------------------------------------------------- the syllabus, shared
+    def curriculum(self) -> dict:
+        """{"chapters": [...], "objectives": [...]} as the computer with the library last wrote it."""
+        try:
+            path = self.root / CURRICULUM
+            stat = path.stat()
+            key = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+            cached = getattr(self, "_curriculum", None)
+            if cached and cached[0] == key:                     # read once, not once per objective
+                return cached[1]
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                self._curriculum = (key, data)
+                return data
+        except (OSError, ValueError):
+            pass
+        return {"chapters": [], "objectives": []}
+
+    def write_curriculum(self, snapshot: dict) -> None:
+        if not snapshot.get("objectives"):
+            return                                     # never replace a good list with an empty one
+        if snapshot == self.curriculum():
+            return
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = self.root / (CURRICULUM + ".partial")
+        tmp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, self.root / CURRICULUM)
+
+
+def _pdf_pages(path: Path) -> int:
+    try:
+        from pypdf import PdfReader
+        return len(PdfReader(str(path)).pages)
+    except Exception:                       # a damaged PDF still uploads; processing will say what is wrong
+        return 0
+
+
+def chapter_key(subject: str, topic_name: str) -> str:
+    return f"{subject}:{topic_name}"
+
+
+def curriculum_snapshot(db) -> dict:
+    """The syllabus as this computer's library holds it (CamJr's own curriculum tables)."""
+    from app.core import curriculum, repository
+    from app.core.sessions import _strand_position
+    chapters, objectives, seen = [], [], set()
+    for o in curriculum.objectives(db):
+        key = chapter_key(o["subject_code"], o.get("topic_name") or "Other")
+        if key not in seen:
+            seen.add(key)
+            chapters.append({"key": key, "subject": o["subject_code"], "name": o.get("topic_name") or "Other"})
+        pos = _strand_position(db, o)
+        before, after = pos.get("before") or [], pos.get("after") or []
+        objectives.append({
+            "lo_code": o["lo_code"], "subject": o["subject_code"], "chapter": key, "lo_text": o.get("lo_text") or "",
+            "plain": (o.get("plain_language") or "").strip(), "before": list(before), "after": list(after),
+            "prerequisites": [p["prerequisite_lo_code"] for p in repository.prerequisites_for(db, o["lo_code"], verified_only=True)]})
+    return {"chapters": chapters, "objectives": objectives}

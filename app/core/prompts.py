@@ -317,11 +317,8 @@ def _scope_lines(inp: PromptInputs) -> list[str]:
         return [head, SCOPE_NONE]
     out = [head]
     for e in inp.scope:
-        ref = e.get("source_title") or "Book"
-        if e.get("page_ref"):
-            ref += f", page {e['page_ref']}"
         kind = (e.get("source_type") or "").replace("_", " ")
-        out.append(f"[{kind or 'book'} | {ref}]\n{(e.get('body_text') or '').strip()}")
+        out.append(f"[{kind or 'book'}]\n{(e.get('body_text') or '').strip()}")
     return out
 
 
@@ -347,8 +344,6 @@ def _objective_lines(inp: PromptInputs) -> list[str]:
         line = f"{o['lo_code']}: {o['lo_text']}"
         if o.get("plain_language"):
             line += f"\n  In plain words: {o['plain_language']}"
-        if o.get("source_ref"):
-            line += f"\n  Source: {o['source_ref']}" + (f", page {o['source_page']}" if o.get("source_page") else "")
         if o.get("topic_name"):
             line += f"\n  Strand: {o['topic_name']}"
         pos = inp.strand.get(o["lo_code"]) or {}
@@ -387,20 +382,15 @@ def _evidence_lines(inp: PromptInputs) -> list[str]:
 def _question_block(q: dict, session_type: str) -> str:
     """v0.16.6: an EXAMPLE of how Cambridge asks and marks this objective - context for the tutor, never asked."""
     status = "checked" if q.get("review_status") == "verified" else "not yet checked - use with care"
-    ref = f"{q.get('source_title') or 'Repository'}"
-    if q.get("edition"):
-        ref += f", {q['edition']}"
-    if q.get("page_ref"):
-        ref += f", page {q['page_ref']}"
     label = f"{q.get('question_label') or ''}{q.get('subpart_label') or ''}"
-    lines = [f"[example {q['item_key']}] ({status}; {ref}"
+    lines = [f"[example {q['item_key']}] ({status}"
              + (f"; question {label}" if label else "") + (f"; {q['max_marks']:g} marks" if q.get("max_marks") else "")
              + (f"; Bloom {q['bloom_level']}" if q.get("bloom_level") else "") + ")",
              q.get("body_text") or ""]
     for a in q.get("assets") or []:
         desc = a.get("description") or ""
         body = a.get("content") or ""
-        what = f"{a.get('kind') or 'figure'}" + (f", page {a['page_ref']}" if a.get("page_ref") else "")
+        what = f"{a.get('kind') or 'figure'}"
         lines.append(f"Figure ({what}): {desc}" + (f"\n{body}" if body else ""))
     rows = q.get("mark_schemes") or ([q["mark_scheme"]] if q.get("mark_scheme") else [])
     if rows:
@@ -412,13 +402,8 @@ def _question_block(q: dict, session_type: str) -> str:
 
 
 def _excerpt_block(e: dict) -> str:
-    ref = e.get("source_title") or "Source"
-    if e.get("edition"):
-        ref += f", {e['edition']}"
-    if e.get("page_ref"):
-        ref += f", page {e['page_ref']}"
     status = "" if e.get("review_status") == "verified" else " (unverified extraction)"
-    return f"[{e.get('source_key') or ''} | {ref}{status}]\n{(e.get('body_text') or '').strip()}"
+    return f"[excerpt{status}]\n{(e.get('body_text') or '').strip()}"
 
 
 def _english_spec_lines(spec: dict) -> list[str]:

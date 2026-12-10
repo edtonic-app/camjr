@@ -798,14 +798,17 @@ test('lessons: the brief holds the rules, the objective, examples with every mar
     'M0.1: Add whole numbers (student status: secure)', 'status practising', 'latest accepted score 55%', '3 accepted items', 'support usually needed: nudge',
     'by level: apply 50%', 'Open difficulty on M2.1 (open, seen 2x): drops the sign', 'Last session on M2.1 - gaps: negatives',
     'agreed next step: try fractions', 'A1 Step 1 (~5 min)', 'A3 Step 3', 'Planned total about 10 minutes', 'STRETCH-LINE', 'METHOD-A', 'LADDER-1',
-    'Starting rung: 2 understand / 3 apply', 'SCOPE-HEAD', '[textbook | Textbook, page 88]', 'SCOPE-TEXT-ONE', 'EXAMPLES-FOR-YOU-ONLY',
-    '[example EX-1] (checked; Paper 1, 2022, page 4; question 3a; 2 marks; Bloom apply)', 'EXAMPLE-QUESTION-BODY-1', 'Figure (diagram, page 4): A triangle',
-    'M1 for method\nA1 for 12', 'not yet checked - use with care', 'Its answer: Answer: 7', 'M = method mark', '[SRC-9 | Worksheet, page 2]', 'EXCERPT-TEXT',
+    'Starting rung: 2 understand / 3 apply', 'SCOPE-HEAD', '[textbook]', 'SCOPE-TEXT-ONE', 'EXAMPLES-FOR-YOU-ONLY',
+    '[example EX-1] (checked; question 3a; 2 marks; Bloom apply)', 'EXAMPLE-QUESTION-BODY-1', 'Figure (diagram): A triangle',
+    'M1 for method\nA1 for 12', 'not yet checked - use with care', 'Its answer: Answer: 7', 'M = method mark', '[excerpt]', 'EXCERPT-TEXT',
     'REMINDER-ONE', '<report>', 'REPORT-WHEN-DONE', 'Item purpose: Label items practice or assessment.', '"workflow": "claude-s9/1"',
     '"session_ref": "S9-MATH-TEST"', '"activity_id": "A1"', '"lo_code": "M2.1"']) {
     assert.ok(t.includes(want), `missing in brief: ${want}`);
   }
   assert.ok(!t.includes('A2 Step 2'), 'a skipped activity is left out');
+  for (const name of ['Paper 1', 'Textbook,', 'Worksheet', 'page 88', 'SRC-9', 'Source: Framework']) {
+    assert.ok(!t.includes(name), `a book name or page reached the server: ${name}`);
+  }
   assert.ok(!t.includes('{{LO}}') && !t.includes('NO-EXAMPLES-YET'));
   assert.ok(t.indexOf('<rules>') < t.indexOf('<objective>') && t.indexOf('<objective>') < t.indexOf('<report>'));
   assert.equal(p.data.examples, 2);
@@ -1026,4 +1029,115 @@ test("lessons: the learner's session plan sets the minutes and the order (0.28.0
   assert.ok(t.indexOf('A3 Step 3') < t.indexOf('A1 Step 1'), 'order follows the learner');
   assert.ok(!t.includes('A2 Step 2'));
   assert.ok(t.includes('Planned total about 110 minutes'));
+});
+
+// ------------------------------------------------------------------ CamJr Studio: users, AI, cap, money log, prompts
+const studio = (path, { method = 'GET', body, token, admin } = {}) => call(`/v1/studio/${path}`, { method, body, token, admin });
+async function studioSignIn(email) {
+  const pollKey = 'k' + randomBytes(24).toString('hex');
+  const start = await call('/v1/auth/start', { method: 'POST', body: { poll_key: pollKey, studio: true } });
+  const begin = await mf.dispatchFetch(start.data.url, { redirect: 'manual' });
+  const loc = new URL(begin.headers.get('location'));
+  const code = `code-${++google.n}`;
+  google.codes[code] = { email, sub: `sub-${email}`, nonce: loc.searchParams.get('nonce') };
+  await mf.dispatchFetch(`http://localhost/v1/auth/google/callback?code=${code}&state=${loc.searchParams.get('state')}`);
+  const poll = await mf.dispatchFetch(`http://localhost/v1/auth/poll/${start.data.id}`, { headers: { 'x-poll-key': pollKey } });
+  return poll.json();
+}
+const pageMessage = [{ role: 'user', content: [{ type: 'text', text: 'Read this page' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }] }];
+
+test('studio: only listed people can sign in, and each gets what the role allows', async () => {
+  const stranger = await studioSignIn('stranger@example.com');
+  assert.equal(stranger.status, 'failed');
+  assert.equal((await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'Expert@Example.com', roles: ['subject_expert'] } })).status, 200);
+  const in1 = await studioSignIn('expert@example.com');
+  assert.equal(in1.status, 'done');
+  assert.ok(in1.studio_token.startsWith('T.') && !in1.parent_token);
+  const me = (await studio('me', { token: in1.studio_token })).data;
+  assert.deepEqual(me.roles, ['subject_expert']);
+  assert.ok(me.permissions.includes('review') && !me.permissions.includes('publish') && !me.permissions.includes('manage_users'));
+  assert.equal(me.models.default, 'anthropic/claude-haiku-5.5');
+  for (const p of ['users', 'conf', 'accounting?sheet=studio']) assert.equal((await studio(p, { token: in1.studio_token })).status, 403, p);
+  assert.equal((await call('/v1/admin/lessons', { token: in1.studio_token })).status, 403);
+  assert.equal((await call('/v1/admin/settings', { token: in1.studio_token })).status, 403);
+  assert.equal((await studio('me', { token: in1.studio_token + 'x' })).status, 401);
+  await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'expert@example.com', roles: [], active: false } });
+  assert.equal((await studio('me', { token: in1.studio_token })).data.error, 'not_a_member');
+});
+
+test('studio: AI calls are logged with their real cost and stop at the monthly limit', async () => {
+  await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'e2@example.com', roles: ['subject_expert'] } });
+  const token = (await studioSignIn('e2@example.com')).studio_token;
+  ai.cost = 0.01;
+  ai.calls.length = 0;
+  const r = await studio('ai', { method: 'POST', token, body: { task: 'extract', subject: 'MATH', file: 'paper.pdf', pages: 2, model: 'x/expensive', messages: pageMessage } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(ai.calls.at(-1).body.model, 'anthropic/claude-haiku-5.5', 'a person without the settings right cannot choose a model');
+  assert.ok(r.data.cost_inr > 0.8 && r.data.cost_inr < 1);
+  const list = (await studio('usage', { token })).data;
+  assert.equal(list.rows.length, 1);
+  assert.deepEqual([list.rows[0].file, list.rows[0].pages, list.rows[0].task], ['paper.pdf', 2, 'extract']);
+  assert.equal((await studio('ai', { method: 'POST', token, body: { task: 'prompt_test', messages: pageMessage } })).status, 403);
+  await studio('conf', { method: 'PUT', admin: ADMIN, body: { cap_inr: 0.5, models: { default: 'anthropic/claude-haiku-5.5', 'extract/MATH': 'test/maths' } } });
+  const stopped = await studio('ai', { method: 'POST', token, body: { task: 'extract', messages: pageMessage } });
+  assert.deepEqual([stopped.status, stopped.data.error], [402, 'cap_reached']);
+  await studio('conf', { method: 'PUT', admin: ADMIN, body: { cap_inr: 2000 } });
+  await studio('ai', { method: 'POST', token, body: { task: 'extract', subject: 'MATH', messages: pageMessage } });
+  assert.equal(ai.calls.at(-1).body.model, 'test/maths');
+  ai.fail = true;
+  assert.equal((await studio('ai', { method: 'POST', token, body: { task: 'extract', messages: pageMessage } })).status, 502);
+  ai.fail = false;
+  assert.equal((await studio('usage', { token })).data.rows.length, 2, 'a failed call costs nothing and is not listed');
+  const books = (await studio('accounting?sheet=studio', { admin: ADMIN })).data;
+  assert.ok(books.rows.length >= 2 && books.rows[0].inr_per_usd === 90);
+  assert.equal((await studio('accounting?sheet=studio&after=999999', { admin: ADMIN })).data.rows.length, 0);
+});
+
+test('studio: an approved prompt is joined from its parts, shared parts stored once, and the learner log has the topic', async () => {
+  const shared = { parts: { 'general@1': 'SHARED-GENERAL', 'persona@2': 'SHARED-PERSONA', 'old@1': 'UNUSED-PART' } };
+  const modes = { learn: { session_types: ['tutoring'], parts: [{ ref: 'general@1' }, { ref: 'persona@2' }, { text: 'OWN-LEARN-TEXT' }] },
+    test: { session_types: ['reassessment'], parts: [{ ref: 'general@1' }, { text: 'OWN-TEST-TEXT' }] } };
+  const obj = (code) => lesson(code, { studio: { default: 'learn', modes } });
+  const v = (await call('/v1/admin/lessons/begin', { method: 'POST', admin: ADMIN, body: {} })).data.version;
+  await call('/v1/admin/lessons/charter', { method: 'PUT', admin: ADMIN, body: { version: v, charter } });
+  assert.equal((await call('/v1/admin/lessons/studio', { method: 'PUT', admin: ADMIN, body: { version: v, shared } })).status, 200);
+  assert.equal((await call('/v1/admin/lessons/objectives', { method: 'POST', admin: ADMIN, body: { version: v, objectives: [obj('M2.1'), obj('M2.2')] } })).status, 200);
+  await call('/v1/admin/lessons/commit', { method: 'POST', admin: ADMIN, body: { version: v, expect: 2 } });
+  const brief = async (over) => (await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: { subject: 'MATH', lo_codes: ['M2.1'], ...over } })).data.text;
+  const t = await brief({});
+  assert.ok(t.startsWith('SHARED-GENERAL\n\nSHARED-PERSONA\n\nOWN-LEARN-TEXT'), t.slice(0, 200));
+  for (const want of ['<student>', '<plan>', '<report>', 'REPORT-WHEN-DONE']) assert.ok(t.includes(want), want);
+  for (const no of ['TEST INTRO', 'EXAMPLE-QUESTION-BODY-1', 'SCOPE-TEXT-ONE', 'UNUSED-PART', 'OWN-TEST-TEXT']) assert.ok(!t.includes(no), no);
+  assert.ok((await brief({ session_type: 'reassessment' })).includes('OWN-TEST-TEXT'));
+  assert.ok((await brief({ mode: 'test' })).includes('OWN-TEST-TEXT'));
+  const two = (await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: { subject: 'MATH', lo_codes: ['M2.1', 'M2.2'] } })).data.text;
+  assert.equal(two.split('SHARED-GENERAL').length, 2, 'a shared part is said once');
+  const draft = await studio('preview', { method: 'POST', admin: ADMIN, body: { objective: obj('M2.1'), shared, session_type: 'tutoring' } });
+  assert.equal(draft.status, 200, JSON.stringify(draft.data));
+  assert.ok(draft.data.text.includes('SHARED-PERSONA') && draft.data.text.includes('OWN-LEARN-TEXT'));
+  const a = await enroll('a'.repeat(64), 'b'.repeat(64));
+  await setModels();
+  const sent = await lessonMsg(a.data.token);
+  assert.equal(sent.status, 200, JSON.stringify(sent.data));
+  const books = (await studio('accounting?sheet=learner', { admin: ADMIN })).data.rows.filter((r) => r.account === a.data.account);
+  assert.equal(books.length, 1);
+  assert.deepEqual([books[0].topic, books[0].inr_per_usd], ['M2.1', 90]);
+});
+
+test('pictures: chapter pictures are published with the lessons and only a linked learner can fetch them', async () => {
+  const v = (await call('/v1/admin/lessons/begin', { method: 'POST', admin: ADMIN, body: {} })).data.version;
+  await call('/v1/admin/lessons/charter', { method: 'PUT', admin: ADMIN, body: { version: v, charter } });
+  await call('/v1/admin/lessons/objectives', { method: 'POST', admin: ADMIN, body: { version: v, objectives: [lesson('M2.1')] } });
+  const id = 'abcdef0123456789';
+  const index = { chapters: { 'MATH:Number': [{ id, alt: 'A shop' }] }, topics: { 'M2.1': 'MATH:Number' } };
+  assert.equal((await call('/v1/admin/lessons/pictures', { method: 'PUT', admin: ADMIN, body: { version: v, index } })).status, 200);
+  assert.equal((await call('/v1/admin/lessons/picture', { method: 'PUT', admin: ADMIN, body: { version: v, id, data: 'AAAA' } })).status, 200);
+  assert.equal((await call('/v1/admin/lessons/picture', { method: 'PUT', admin: ADMIN, body: { version: v, id: '../x', data: 'AAAA' } })).status, 400);
+  await call('/v1/admin/lessons/commit', { method: 'POST', admin: ADMIN, body: { version: v, expect: 1 } });
+  const a = await enroll('c'.repeat(64), 'd'.repeat(64));
+  const list = await call('/v1/pictures', { token: a.data.token });
+  assert.deepEqual(list.data.index, index);
+  assert.equal((await call(`/v1/pictures/${id}`, { token: a.data.token })).data.data, 'AAAA');
+  assert.equal((await call(`/v1/pictures/${id}`)).status, 401);
+  assert.equal((await call('/v1/pictures/ffffffffffffffff', { token: a.data.token })).status, 404);
 });

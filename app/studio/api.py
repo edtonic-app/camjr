@@ -1,0 +1,708 @@
+"""Everything the Studio screens can ask for, in one place and without Qt, so it can be tested.
+
+`host` supplies what needs the real window: file pickers, page pictures, the clipboard, background jobs. Each action
+names the permission it needs; the server enforces its own part (AI, publishing, users, money) again.
+"""
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+
+from app.premium.client import PremiumError
+from app.studio import accounting, extract, library, mapping, persona, prompts, publish
+from app.studio.store import Store, StoreError
+
+ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
+       "persona_approve", "publish", "manage_users", "accounting", "settings")
+ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError, prompts.PromptError, persona.PersonaError,
+          StoreError, PremiumError)
+
+
+class ApiError(Exception):
+    """A plain-words message for the person."""
+
+
+def needs(*permissions):
+    def wrap(fn):
+        fn.needs = permissions
+        return fn
+    return wrap
+
+
+class StudioApi:
+    def __init__(self, settings, db, client, host):
+        self.settings = settings
+        self.db = db                 # this computer's own library (may be empty on another user's computer)
+        self.client = client
+        self.host = host
+        self.lib: library.Library | None = None
+        self._me: dict | None = None
+        self._job_lock = threading.Lock()
+        self.job: dict | None = None
+        self._connect()
+
+    # ------------------------------------------------------------- setting up
+    def _saved(self) -> dict:
+        return dict(self.settings.get("studio") or {})
+
+    def _remember(self, **changes) -> None:
+        data = self._saved()
+        data.update(changes)
+        self.settings.set("studio", data)
+
+    def folder(self) -> str:
+        chosen = self._saved().get("folder")
+        if chosen:
+            return chosen
+        master = (self.settings.get("content") or {}).get("folder")
+        return str(Path(master) / "Studio") if master else ""
+
+    def _identity(self) -> str:
+        if self.client.has_key():
+            return self._saved().get("owner_name") or "owner"
+        return self.client.session().get("email") or "not signed in"
+
+    def _connect(self) -> None:
+        self.lib = None
+        folder = self.folder()
+        if not folder or not Path(folder).parent.is_dir():
+            return
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            self.lib = library.Library(Store(Path(folder), user=self._identity()))
+        except OSError:
+            return
+        self._share_curriculum()
+
+    def _share_curriculum(self) -> None:
+        """The computer that has the syllabus puts a copy in the shared folder for everyone else."""
+        if self.lib is None or self.db is None:
+            return
+        try:
+            self.lib.write_curriculum(library.curriculum_snapshot(self.db))
+        except Exception:  # noqa: BLE001 - an empty or odd local library must not stop Studio opening
+            pass
+
+    def me(self, refresh: bool = False) -> dict:
+        if self.client.has_key():
+            return {"email": "owner", "name": "Owner", "roles": ["administrator"], "permissions": list(ALL), "owner": True}
+        if not self.client.session():
+            return {}
+        if refresh or self._me is None:
+            try:
+                self._me = self.client.me()
+                self._remember(me=self._me)
+            except PremiumError as exc:
+                if exc.code in ("not_a_member", "studio_signed_out"):
+                    self.client.sign_out()
+                    self._remember(me=None)
+                    return {}
+                self._me = self._saved().get("me") or {}       # offline: carry on with what was allowed last time
+        return {**self._me, "owner": False}
+
+    def call(self, action: str, args: dict | None = None):
+        fn = getattr(self, f"do_{action}", None)
+        if fn is None:
+            raise ApiError("Unknown request.")
+        wanted = getattr(fn, "needs", None)
+        if wanted is not None:
+            mine = set(self.me().get("permissions") or [])
+            if not mine:
+                raise ApiError("Sign in first.")
+            if wanted and not mine & set(wanted):
+                raise ApiError("Your role does not allow this.")
+            if self.lib is None and action not in ("usage", "accounting_excel", "users", "save_user", "conf", "save_conf"):
+                raise ApiError("Choose the shared CamJr folder first.")
+        try:
+            return fn(**(args or {}))
+        except ERRORS as exc:
+            raise ApiError(str(exc)) from exc
+
+    # ------------------------------------------------------------- long jobs, one at a time
+    def _start(self, label: str, work) -> dict:
+        with self._job_lock:
+            if self.job and self.job["running"]:
+                raise ApiError(f"Wait for this to finish first: {self.job['label']}.")
+            job = self.job = {"label": label, "running": True, "progress": "Starting", "error": "", "done": ""}
+
+        def run():
+            try:
+                def progress(text):
+                    job["progress"] = text
+                    self.host.emit("job", dict(job))
+                job["done"] = work(progress) or "Done"
+            except ERRORS + (ApiError,) as exc:
+                job["error"] = str(exc)
+            except Exception as exc:  # noqa: BLE001 - say what happened instead of vanishing
+                job["error"] = f"Unexpected problem: {exc}"
+            finally:
+                job["running"] = False
+                self.host.emit("job", dict(job))
+
+        self.host.run(run)
+        return dict(job)
+
+    def do_job(self):
+        return dict(self.job) if self.job else None
+
+    # ------------------------------------------------------------- start screen
+    def do_boot(self):
+        me = self.me(refresh=True)
+        if self.lib is None or str(self.lib.store.root) != str(Path(self.folder())):
+            self._connect()          # the folder may have been set on the app's settings page since we started
+        if self.lib:
+            self.lib.store.user = self._identity()
+            self.lib.store.refresh()
+        cur = self.lib.curriculum() if self.lib else {"chapters": [], "objectives": []}
+        return {"me": me, "folder": self.folder(), "folder_ok": self.lib is not None, "subjects": library.SUBJECTS,
+                "chapters": cur["chapters"], "objectives": [{k: o[k] for k in ("lo_code", "lo_text", "subject", "chapter")}
+                                                            for o in cur["objectives"]],
+                "sessions": library.SESSIONS, "modes": prompts.modes(self.lib) if self.lib else [],
+                "types": [{"id": t, "name": n, "shared": t in prompts.SHARED and t != "persona"} for t, n in prompts.TYPES],
+                "session_types": prompts.SESSION_TYPES, "words": {"status": extract.STATUS_WORDS, "mapping": mapping.STATUS_WORDS},
+                "job": self.do_job(),
+                "maths_test": (self.lib.store.get("config", "maths_test") or {}) if self.lib else {}}
+
+    def do_sign_in(self):
+        def work(progress):
+            progress("Waiting for you to sign in in the browser")
+            email = self.client.sign_in(self.host.open_url)
+            self._me = None
+            if self.lib:
+                self.lib.store.user = email
+            return f"Signed in as {email}"
+        return self._start("Signing in", work)
+
+    def do_sign_out(self):
+        self.client.sign_out()
+        self._me = None
+        self._remember(me=None)
+        return True
+
+    def do_choose_folder(self):
+        picked = self.host.choose_folder("Choose the shared CamJr folder (in Google Drive)")
+        if not picked:
+            return False
+        p = Path(picked)
+        if p.name != "Studio" and not (p / "records").is_dir():
+            p = p / "Studio"
+        self._remember(folder=str(p))
+        self._connect()
+        return True
+
+    # ------------------------------------------------------------- the library
+    def _summary(self, r: dict, items: list[dict]) -> dict:
+        own = [i for i in items if i.get("origin") != "generated"]
+        files = r.get("files") or {}
+        checks = extract.open_checks(r)
+        return {k: r.get(k) for k in ("id", "type", "origin", "subject", "title", "year", "session", "paper", "variant", "book",
+                                      "chapter", "chapter_no", "chapter_name", "assigned", "added_by", "created_at",
+                                      "updated_at", "cost_inr", "error", "model")} | {
+            "status": extract.document_status(r, items), "items": len(own), "generated": len(items) - len(own),
+            "waiting": sum(i.get("status") == "review" for i in own), "doubts": sum(i.get("status") == "doubt" for i in own),
+            "checks": [c["text"] for c in checks], "has_qp": bool(files.get("qp")), "has_ms": bool(files.get("ms"))}
+
+    def _items_by_resource(self) -> dict:
+        out: dict = {}
+        for i in self.lib.store.all("item"):
+            out.setdefault(i["resource"], []).append(i)
+        return out
+
+    def _all_summaries(self) -> list[dict]:
+        self.lib.store.refresh()
+        items = self._items_by_resource()
+        return [self._summary(r, items.get(r["id"], [])) for r in self.lib.store.all("resource")]
+
+    @needs()
+    def do_resources(self, type: str = "", subject: str = ""):
+        out = [r for r in self._all_summaries() if (not type or r["type"] == type) and (not subject or r["subject"] == subject)]
+        return sorted(out, key=lambda r: r["created_at"], reverse=True)
+
+    @needs()
+    def do_dashboard(self, subject: str = "", type: str = "", status: str = "", assigned: str = "", since: str = ""):
+        rows = self.do_resources(type, subject)
+        if assigned:
+            rows = [r for r in rows if (r["assigned"] or "") == assigned]
+        if since:
+            rows = [r for r in rows if r["updated_at"][:10] >= since]
+        counts = {k: sum(r["status"] == k for r in rows) for k in extract.STATUS_WORDS}
+        ids = {r["id"] for r in rows}
+        matches = [m for m in self.lib.store.all("mapping") if m.get("resource") in ids and m.get("status") in ("verify", "suggested")]
+        lists = {"missing_ms": [r for r in rows if r["type"] == "qp" and not r["has_ms"]],
+                 "matches_to_check": [r for r in rows if any(m["resource"] == r["id"] for m in matches)]}
+        prompt_changes = [{"lo_code": p["lo_code"], "mode": p["mode"], **prompts.state(self.lib, p["lo_code"], p["mode"])}
+                          for p in self.lib.store.all("prompt") if p.get("lo_code")]
+        return {"counts": counts, "rows": [r for r in rows if not status or r["status"] == status],
+                "missing_ms": lists["missing_ms"], "matches_to_check": lists["matches_to_check"], "matches": len(matches),
+                "prompts_waiting": [p for p in prompt_changes if p["state"] != "approved"][:200],
+                "clashes": self.do_clashes(), "people": sorted({r["assigned"] for r in rows if r["assigned"]})}
+
+    @needs()
+    def do_clashes(self):
+        out = []
+        for c in self.lib.store.clashes():
+            rec = self.lib.store.get(c["kind"], c["rid"]) or {}
+            name = rec.get("title") or rec.get("text", "")[:80] or c["rid"]
+            out.append({**c, "name": name})
+        return out
+
+    @needs("review", "approve", "prompts_edit", "persona_edit")
+    def do_settle(self, kind: str, rid: str, field: str, change: str):
+        rec = self.lib.store.get(kind, rid) or {}
+        pick = next((c for c in (rec.get("clashes") or {}).get(field, []) if c["id"] == change), None)
+        if pick is None:
+            raise ApiError("That clash has already been settled.")
+        self.lib.store.resolve(kind, rid, field, pick["value"])
+        return True
+
+    @needs("upload")
+    def do_pick_papers(self):
+        files = self.host.choose_files("Choose question papers and their mark schemes", "PDF files (*.pdf)", True)
+        return library.pair_files(files)
+
+    @needs("upload")
+    def do_add_papers(self, papers: list):
+        done, problems = [], []
+        for p in papers:
+            try:
+                r = self.lib.add_paper(p.get("qp", ""), p.get("ms", ""), origin=p.get("origin", "official"),
+                                       subject=p.get("subject", ""), year=p.get("year"), session=p.get("session", ""),
+                                       paper=p.get("paper", ""), variant=p.get("variant", ""), title=p.get("title", ""),
+                                       chapter=p.get("chapter", ""), source_link=p.get("source_link", ""))
+                done.append(r["id"])
+            except (library.LibraryError, OSError, ValueError) as exc:
+                problems.append(f"{Path(p.get('qp') or p.get('ms') or '?').name}: {exc}")
+        return {"added": done, "problems": problems}
+
+    @needs("upload")
+    def do_pick_pdf(self):
+        files = self.host.choose_files("Choose the PDF", "PDF files (*.pdf)", False)
+        if not files:
+            return None
+        name = Path(files[0]).stem
+        m = re.match(r"\D*?(\d{1,2})[ _.-]+(.*)", name)
+        return {"path": files[0], "name": Path(files[0]).name, "chapter_no": str(int(m[1])) if m else "",
+                "chapter_name": re.sub(r"[_]+", " ", m[2]).strip() if m else name}
+
+    @needs("upload")
+    def do_add_chapter(self, path: str, kind: str, subject: str, book: str, chapter_no: str, chapter_name: str, chapter: str = ""):
+        return self.lib.add_chapter(path, kind=kind, subject=subject, book=book, chapter_no=chapter_no,
+                                    chapter_name=chapter_name, chapter=chapter)["id"]
+
+    @needs("upload")
+    def do_add_ms(self, rid: str):
+        files = self.host.choose_files("Choose the mark scheme", "PDF files (*.pdf)", False)
+        if files:
+            self.lib.add_mark_scheme(rid, files[0])
+        return bool(files)
+
+    @needs("upload")
+    def do_remove(self, rid: str, reason: str = ""):
+        self.lib.remove(rid, reason)
+        return True
+
+    @needs("upload", "review", "approve")
+    def do_assign(self, rid: str, email: str = ""):
+        self.lib.require(rid)
+        self.lib.store.write("resource", rid, {"assigned": email.strip().lower()}, action="assigned")
+        return True
+
+    @needs()
+    def do_resource(self, rid: str):
+        self.lib.store.refresh()
+        r = self.lib.require(rid)
+        items = extract.items_of(self.lib, rid)
+        for i in items:
+            i["mapping"] = mapping.of(self.lib, i["id"])
+        files = {k: {"name": f["name"], "pages": f["pages"]} for k, f in (r.get("files") or {}).items() if f}
+        return {**self._summary(r, items), "files": files, "items": items, "total_marks": r.get("total_marks") or r.get("read_total"),
+                "checks": extract.open_checks(r), "source_link": r.get("source_link", ""),
+                "history": self.lib.store.history("resource", rid)[-40:]}
+
+    @needs()
+    def do_page(self, rid: str, role: str, page: int):
+        f = (self.lib.require(rid).get("files") or {}).get(role)
+        if not f:
+            raise ApiError("There is no such file.")
+        return self.host.page_image(self.lib.path(f["path"]), int(page))
+
+    @needs()
+    def do_item_history(self, iid: str):
+        return self.lib.store.history("item", iid)
+
+    @needs("process")
+    def do_process(self, rids: list, model: str = ""):
+        titles = {rid: self.lib.require(rid)["title"] for rid in rids}
+
+        def work(progress):
+            failed = []
+            for n, rid in enumerate(rids, start=1):
+                head = f"{n} of {len(rids)}: " if len(rids) > 1 else ""
+                try:
+                    extract.process(self.lib, rid, self.client.ai, self.host.render, self.host.page_texts, model=model or None,
+                                    progress=lambda t: progress(head + t))
+                    mapping.suggest(self.lib, rid, self.client.ai, progress=lambda t: progress(head + t))
+                except PremiumError as exc:
+                    if exc.code in ("cap_reached", "offline", "studio_signed_out", "not_a_member"):
+                        raise
+                    failed.append(f"{titles[rid]}: {exc}")
+                except ERRORS as exc:
+                    failed.append(f"{titles[rid]}: {exc}")
+            if failed:
+                raise ApiError("; ".join(failed[:5]))
+            return "Read. Check anything flagged."
+        return self._start("Reading " + (next(iter(titles.values())) if len(rids) == 1 else f"{len(rids)} files"), work)
+
+    @needs("process")
+    def do_match(self, rid: str):
+        r = self.lib.require(rid)
+
+        def work(progress):
+            got = mapping.suggest(self.lib, rid, self.client.ai, progress=progress)
+            return f"{got['mapped']} matched, {got['check']} to check"
+        return self._start(f"Matching {r['title']}", work)
+
+    @needs("process")
+    def do_generate(self, rid: str, count: int = 8):
+        r = self.lib.require(rid)
+        return self._start(f"Drafting questions for {r['title']}",
+                           lambda progress: f"{extract.generate(self.lib, rid, self.client.ai, max(1, min(20, int(count))))} drafts to check")
+
+    # ------------------------------------------------------------- review
+    @needs("review", "approve")
+    def do_save_item(self, iid: str, changes: dict, approve: bool = False, note: str = ""):
+        if approve and "approve" not in self.me()["permissions"]:
+            raise ApiError("Your role can correct but not approve.")
+        return extract.edit_item(self.lib, iid, changes, approve=approve, note=note)
+
+    @needs("approve", "review")
+    def do_item_status(self, iid: str, status: str, note: str = ""):
+        if status == "approved" and "approve" not in self.me()["permissions"]:
+            raise ApiError("Your role can review but not approve.")
+        return extract.set_item_status(self.lib, iid, status, note)
+
+    @needs("approve")
+    def do_approve_document(self, rid: str, note: str = ""):
+        return extract.approve_document(self.lib, rid, note)["verdict"]
+
+    @needs("review", "approve")
+    def do_set_total(self, rid: str, total):
+        extract.set_total(self.lib, rid, total)
+        return True
+
+    @needs("approve")
+    def do_dismiss_check(self, rid: str, code: str, note: str = ""):
+        extract.dismiss_check(self.lib, rid, code, note)
+        return True
+
+    @needs("map")
+    def do_map(self, iid: str, action: str, outcomes: list | None = None, reason: str = ""):
+        return mapping.decide(self.lib, iid, action, outcomes, reason)
+
+    # ------------------------------------------------------------- chapter pictures
+    @needs()
+    def do_pictures(self, chapter: str = ""):
+        counts: dict = {}
+        for p in self.lib.pictures():
+            counts[p["chapter"]] = counts.get(p["chapter"], 0) + 1
+        shown = []
+        for p in self.lib.pictures(chapter) if chapter else []:
+            path = self.lib.path(p["file"])
+            shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
+        return {"counts": counts, "pictures": shown}
+
+    @needs("upload")
+    def do_add_pictures(self, chapter: str, alt: str = ""):
+        files = self.host.choose_files("Choose pictures for this chapter", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", True)
+        for f in files:
+            self.lib.add_picture(chapter, self.host.jpeg(f), alt)
+        return len(files)
+
+    @needs("upload")
+    def do_paste_picture(self, chapter: str, alt: str = ""):
+        data = self.host.clipboard_jpeg()
+        if not data:
+            raise ApiError("There is no picture on the clipboard. Copy one first.")
+        self.lib.add_picture(chapter, data, alt)
+        return True
+
+    @needs("upload")
+    def do_remove_picture(self, pid: str):
+        self.lib.remove_picture(pid)
+        return True
+
+    # ------------------------------------------------------------- prompts
+    @needs()
+    def do_prompts(self, subject: str):
+        self.lib.store.refresh()
+        return {"objectives": prompts.overview(self.lib, subject), "modes": prompts.modes(self.lib),
+                "shared": prompts.shared_list(self.lib)}
+
+    @needs()
+    def do_prompt(self, lo_code: str, mode: str):
+        rec = self.lib.store.get("prompt", prompts.prompt_id(lo_code, mode)) or {}
+        draft = rec.get("draft") or {}
+        parts = prompts.assemble(self.lib, lo_code, mode, content=draft)
+        auto = prompts.assemble(self.lib, lo_code, mode, content={"own": draft.get("own") or {}})
+        mat = prompts.material(self.lib, lo_code, next(m for m in prompts.modes(self.lib) if m["id"] == mode))
+        return {"parts": parts, "text": prompts.joined(parts), "assembled": prompts.joined(auto), "own": draft.get("own") or {},
+                "full": draft.get("full") or "", **prompts.state(self.lib, lo_code, mode),
+                "versions": [{"n": v["n"], "by": v["by"], "at": v["at"]} for v in rec.get("versions") or []],
+                "used": mat["used"], "unused": mat["unused"]}
+
+    @needs("prompts_edit")
+    def do_save_prompt(self, lo_code: str, mode: str, own: dict | None = None, full: str | None = None):
+        prompts.save_draft(self.lib, lo_code, mode, own, full)
+        return True
+
+    @needs("prompts_approve")
+    def do_approve_prompts(self, targets: list):
+        """[[lo_code, mode], ...] - one or a whole chapter."""
+        done, problems = 0, []
+        with self.lib.store.batch():
+            for lo_code, mode in targets:
+                try:
+                    prompts.approve(self.lib, lo_code, mode)
+                    done += 1
+                except prompts.PromptError as exc:
+                    problems.append(f"{lo_code}: {exc}")
+        return {"approved": done, "problems": problems[:10]}
+
+    @needs("prompts_edit")
+    def do_save_shared(self, type: str, subject: str, mode: str, text: str):
+        return prompts.save_shared(self.lib, type, subject, mode, text)["id"]
+
+    @needs("prompts_approve")
+    def do_approve_shared(self, id: str):
+        prompts.approve_shared(self.lib, id)
+        return True
+
+    @needs("prompts_edit")
+    def do_seed_shared(self):
+        """Start the shared parts from the lesson wording in use today (charter.json). Drafts only."""
+        from app.core import charter
+        try:
+            ch = charter.load((self.settings.get("content") or {}).get("folder") or "")
+        except charter.CharterError as exc:
+            raise ApiError(str(exc)) from exc
+        wanted = [("general", "", [ch.get("intro", "")] + [f"- {r}" for r in ch["rules"]["common"]])]
+        wanted += [("subject", s, [f"- {r}" for r in ch["rules"].get(s, [])]) for s in library.SUBJECTS]
+        wanted += [("assessment", "", [ch.get("methods_head", "")] + [f"- {m}" for m in ch.get("teaching_methods", [])]
+                    + [ch.get("bloom_head", "")] + [f"- {m}" for m in ch.get("bloom_ladder", [])])]
+        made = 0
+        for type_, subject, lines in wanted:
+            text = "\n".join(x for x in lines if x).strip()
+            if text and not self.lib.store.get("shared", prompts.shared_id(type_, subject)):
+                prompts.save_shared(self.lib, type_, subject, "", text[:12000])
+                made += 1
+        return made
+
+    @needs("prompts_edit")
+    def do_save_modes(self, modes: list):
+        return prompts.save_modes(self.lib, modes)
+
+    @needs("prompts_edit", "persona_edit")
+    def do_compare(self, kind: str, rid: str, a: int, b: int):
+        return prompts.compare(self.lib, kind, rid, int(a), int(b))
+
+    @needs("prompts_edit", "persona_edit")
+    def do_restore(self, kind: str, rid: str, n: int):
+        want = "persona_edit" if kind == "persona" else "prompts_edit"
+        if want not in self.me()["permissions"]:
+            raise ApiError("Your role does not allow this.")
+        prompts.restore(self.lib, kind, rid, int(n))
+        return True
+
+    def _preview_body(self, lo_code: str, mode: str, session_type: str = "") -> dict:
+        o = prompts.objective_of(self.lib, lo_code)
+        draft = (self.lib.store.get("prompt", prompts.prompt_id(lo_code, mode)) or {}).get("draft") or {}
+        parts = prompts.assemble(self.lib, lo_code, mode, content=draft)
+        m = next(m for m in prompts.modes(self.lib) if m["id"] == mode)
+        session_type = session_type or (m["session_types"] or ["tutoring"])[0]
+        return {"objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"],
+                              "studio": {"default": mode, "modes": {mode: {"session_types": m["session_types"],
+                                                                          "parts": [{"text": p["text"]} for p in parts]}}}},
+                "shared": {"parts": {}}, "mode": mode, "session_type": session_type}
+
+    @needs("prompts_edit")
+    def do_exact_prompt(self, lo_code: str, mode: str):
+        return self.client.preview(self._preview_body(lo_code, mode))["text"]
+
+    @needs("prompts_edit")
+    def do_test_prompt(self, lo_code: str, mode: str, history: list):
+        """Talk to the draft as a learner would. Nothing live changes."""
+        system = self.client.preview(self._preview_body(lo_code, mode))["text"]
+        messages = [{"role": m["role"], "content": str(m["content"])[:4000]} for m in history[-20:]
+                    if m.get("role") in ("user", "assistant") and str(m.get("content", "")).strip()]
+        if not messages:
+            raise ApiError("Type what the learner says.")
+        reply = self.client.ai("prompt_test", [{"role": "system", "content": system}] + messages,
+                               subject=prompts.objective_of(self.lib, lo_code)["subject"], file=lo_code, max_tokens=2000)
+        return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
+
+    # ------------------------------------------------------------- persona
+    @needs()
+    def do_persona(self):
+        self.lib.store.refresh()
+        return {**persona.info(self.lib), "sections": persona.SECTIONS, "traits": persona.TRAITS}
+
+    @needs("persona_edit")
+    def do_save_persona(self, data: dict):
+        persona.save(self.lib, data)
+        return True
+
+    @needs("persona_approve")
+    def do_approve_persona(self):
+        persona.approve(self.lib)
+        return True
+
+    @needs("persona_edit", "prompts_edit")
+    def do_simulate(self, history: list):
+        reply = persona.simulate(self.lib, self.client.ai, history)
+        return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
+
+    # ------------------------------------------------------------- money, people, settings
+    @needs()
+    def do_usage(self, month: int = 0):
+        return self.client.studio_usage(month)
+
+    @needs("accounting")
+    def do_accounting_excel(self):
+        path = self.host.save_file("CamJr accounts.xlsx", "Excel workbook (*.xlsx)")
+        if not path:
+            return ""
+        names = {o["lo_code"]: o["lo_text"][:60] for o in self.lib.curriculum()["objectives"]} if self.lib else {}
+
+        def work(progress):
+            progress("Fetching the accounts")
+            learner, rate = self.client.accounting("learner")
+            topups, _ = self.client.accounting("topups")
+            studio, rate2 = self.client.accounting("studio")
+            try:
+                accounting.workbook(learner, topups, studio, rate or rate2 or 90, names).save(path)
+            except PermissionError as exc:
+                raise ApiError("Close the file in Excel first, then download again.") from exc
+            return f"Saved to {path}"
+        return self._start("Making the Excel file", work)
+
+    @needs("manage_users")
+    def do_users(self):
+        return self.client.users()
+
+    @needs("manage_users")
+    def do_save_user(self, email: str, name: str = "", roles: list | None = None, active: bool = True):
+        return self.client.save_user(email, name, roles or [], active)
+
+    @needs("settings")
+    def do_conf(self):
+        return self.client.conf()
+
+    @needs("settings")
+    def do_save_conf(self, changes: dict):
+        return self.client.conf(changes)
+
+    # ------------------------------------------------------------- publishing
+    def _build_publish(self):
+        from app.core import charter, content, lesson_export, lessonprompt
+        if self.db is None:
+            raise ApiError("Publish from the computer that holds your library.")
+        try:
+            ch = charter.load((self.settings.get("content") or {}).get("folder") or "")
+        except charter.CharterError as exc:
+            raise ApiError(str(exc)) from exc
+        ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)
+        exp = lesson_export.build_export(self.db, self.settings)
+        if not exp["objectives"]:
+            raise ApiError("This computer's library has no syllabus. Publish from the computer that holds your library.")
+        self._share_curriculum()
+        self.lib.store.refresh()
+        objectives, extra, mine = publish.merge(self.lib, exp["objectives"])
+        counts = lesson_export.short_counts(exp["counts"]) | mine
+        counts["examples"] = sum(len(o.get("examples") or []) for o in objectives)
+        counts["scope_items"] = sum(len(o.get("scope") or []) for o in objectives)
+        return ch, objectives, counts, content.menu_export(self.db), extra
+
+    @needs("publish")
+    def do_publish_summary(self):
+        _, objectives, counts, _, _ = self._build_publish()
+        return {"objectives": len(objectives), **counts}
+
+    @needs("publish")
+    def do_publish(self):
+        # the local library is read here, on the window's thread; only the sending runs in the background
+        ch, objectives, counts, menu, extra = self._build_publish()
+
+        def work(progress):
+            done = self.client.publish_lessons(ch, objectives, counts, progress, menu=menu, studio=extra)
+            return f"Published version {done['version']}: {done['objectives']} objectives"
+        return self._start("Publishing to learners", work)
+
+    @needs("settings", "approve")
+    def do_maths_test(self, passed: bool, model: str = "", note: str = ""):
+        """A person's verdict after comparing a maths chapter and paper side by side with what the AI read."""
+        self.lib.store.write("config", "maths_test", {"passed": bool(passed), "model": model.strip()[:100], "note": note[:300],
+                                                      "by": self.lib.store.user}, action="maths test", note=note)
+        return True
+
+    # ------------------------------------------------------------- the old library
+    @needs("upload")
+    def do_bring_in(self):
+        """Copy the PDFs already in this computer's old library into the new one. They are read again by AI."""
+        plan = old_library(self.db, self.settings) if self.db is not None else []
+        if not plan:
+            raise ApiError("No original PDFs were found in this computer's old library.")
+
+        def work(progress):
+            added = skipped = 0
+            for n, p in enumerate(plan, start=1):
+                progress(f"Copying {n} of {len(plan)}")
+                try:
+                    if p["type"] == "qp":
+                        self.lib.add_paper(**p["args"])
+                    else:
+                        self.lib.add_chapter(p["pdf"], **p["args"])
+                    added += 1
+                except (library.LibraryError, OSError):
+                    skipped += 1
+            return f"{added} brought in, {skipped} already there or unreadable"
+        return self._start("Bringing in the old library", work)
+
+
+def old_library(db, settings) -> list[dict]:
+    """What the old library can give: books and papers whose original PDF is still on disk."""
+    from app.core import repository
+    from app.core.attachments import locate_original
+    books, papers = [], {}
+    for s in repository.list_sources(db):
+        subject = s.get("subject_code")
+        if subject not in library.SUBJECTS:
+            continue
+        path = locate_original(db.paths, s.get("stored_path"), None, db, settings)
+        if path is None or path.suffix.lower() != ".pdf":
+            continue
+        if s.get("source_type") in ("textbook", "workbook"):
+            m = re.search(r"(?:unit|chapter|ch)?[ _.-]*(\d{1,2})\b", s["title"], re.I)
+            books.append({"type": "book", "pdf": str(path), "args": {
+                "kind": s["source_type"], "subject": subject, "book": s.get("edition") or f"{library.SUBJECTS[subject]} {s['source_type']}",
+                "chapter_no": str(int(m[1])) if m else "-", "chapter_name": s["title"]}})
+        elif s.get("resource_role") in ("question", "mark_scheme"):
+            papers[str(path)] = {**s, "subject": subject}
+    out = list(books)
+    renamed = {}
+    for path, s in papers.items():
+        stem = Path(s.get("original_filename") or path).stem
+        if s.get("resource_role") == "mark_scheme" and library.guess_paper(stem + ".pdf").get("role") != "ms":
+            stem += " ms"
+        renamed[str(Path(path).with_name(stem + ".pdf"))] = path
+    for pair in library.pair_files(list(renamed)):
+        qp, ms = renamed.get(pair["qp"], ""), renamed.get(pair["ms"], "")
+        s, g = papers[qp or ms], pair["guess"]
+        year = g.get("year") or s.get("year")
+        number = g.get("paper") or str(s.get("paper") or "")
+        official = bool(year and number)
+        out.append({"type": "qp", "args": {
+            "qp": qp, "ms": ms, "subject": s["subject"], "origin": "official" if official else "school",
+            "year": year if official else None, "session": g.get("session") or ("Not recorded" if official else ""),
+            "paper": number if official else "", "variant": g.get("variant", ""), "title": "" if official else s["title"]}})
+    return out

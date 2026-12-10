@@ -86,16 +86,17 @@ def test_the_export_has_what_the_brief_needs_and_nothing_else(env):
     assert len(by) == len(curriculum.objectives(db)) and exp["counts"]["objectives"] == len(by)
     o = by["DEMO-M1.1"]
     assert o["subject"] == "MATH" and o["lo_text"] and o["topic_name"]
-    assert set(o) == {"lo_code", "subject", "lo_text", "plain_language", "source_ref", "source_page", "topic_name", "before",
+    assert set(o) == {"lo_code", "subject", "lo_text", "plain_language", "topic_name", "before",
                       "after", "prerequisites", "examples", "scope", "excerpts"}
-    assert o["examples"] and set(o["examples"][0]) == {"item_key", "checked", "source_title", "edition", "page_ref",
+    assert o["examples"] and set(o["examples"][0]) == {"item_key", "checked",
                                                        "question_label", "subpart_label", "max_marks", "bloom_level",
                                                        "body_text", "answer_text", "mark_schemes", "assets"}
     assert len(o["examples"]) <= 8 and o["examples"][0]["body_text"]
-    assert any("add the indices" in s["body_text"] and s["page_ref"] == "21" for s in o["scope"])
+    assert any("add the indices" in s["body_text"] and "page_ref" not in s for s in o["scope"])
     assert by["DEMO-M1.2"]["before"] and by["DEMO-M1.1"]["after"]                          # strand neighbours
     blob = json.dumps(exp)
-    for private in ("stored_path", "file_hash", "original_filename", "page_texts", "student_id", str(db.repo)):
+    for private in ("stored_path", "file_hash", "original_filename", "page_texts", "student_id", "source_title",
+                    "page_ref", "edition", "source_ref", str(db.repo)):
         assert private not in blob, private
     assert lesson_export.short_counts(exp["counts"])["objectives"] == len(by)
 

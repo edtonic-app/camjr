@@ -40,7 +40,7 @@ def versions() -> dict[str, str]:
 
 # files only the Studio uses: if a release changes one of these, the Studio installer must be published too
 STUDIO_ONLY = re.compile(
-    r"^app/(ui/(studio\w*|google_ui|batch_dialogs|classify_ui|premium_ui)\.py|web/studio\.(js|css|html)|cloud/google\w*\.py|premium/admin\.py)$")
+    r"^app/(ui/(studio\w*|google_ui|batch_dialogs|classify_ui|premium_ui)\.py|web/studio2?\.(js|css|html)|studio/\w+\.py|cloud/google\w*\.py|premium/admin\.py)$")
 
 
 def studio_changes() -> list[str] | None:

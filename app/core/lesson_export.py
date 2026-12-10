@@ -9,7 +9,7 @@ copy-paste prompt of earlier releases (sessions.gather_prompt_inputs), so nothin
                  textbook/workbook scope (<= 6: which book pages cover the objective, with a short
                  AI-written note each (app.core.pagemap), then text extracted from books), other excerpts.
 
-Never exported: original files, page texts, chunks, fingerprints, rules, decisions, notes, student records, file paths.
+Never exported: book and paper titles, editions and page numbers (owner, 10 Dec 2026), original files, page texts, chunks, fingerprints, rules, decisions, notes, student records, file paths.
 Item keys ARE exported (the tutor's report names the examples it modelled a question on).
 """
 from __future__ import annotations
@@ -45,12 +45,11 @@ def export_objective(db: Database, settings: Settings, o: dict) -> dict:
         rows = repository.bundle_mark_schemes(db, q)
         examples.append({
             "item_key": q["item_key"], "checked": q.get("review_status") == "verified",
-            "source_title": q.get("source_title") or "", "edition": q.get("edition") or "", "page_ref": q.get("page_ref") or "",
             "question_label": q.get("question_label") or "", "subpart_label": q.get("subpart_label") or "",
             "max_marks": q.get("max_marks"), "bloom_level": q.get("bloom_level") or "",
             "body_text": q.get("body_text") or "", "answer_text": q.get("answer_text") or "",
             "mark_schemes": [m.get("body_text") or "" for m in rows if m],
-            "assets": [{"kind": a.get("kind") or "", "page_ref": a.get("page_ref") or "",
+            "assets": [{"kind": a.get("kind") or "",
                         "description": a.get("description") or "", "content": a.get("content") or ""}
                        for a in repository.item_assets_for(db, q["item_key"])],
         })
@@ -62,19 +61,16 @@ def export_objective(db: Database, settings: Settings, o: dict) -> dict:
                               "source_type": e.get("source_type") or "", "page_ref": e.get("page_ref") or "",
                               "body_text": e.get("body_text") or ""})
         elif subject != "ENG" or e.get("item_type") == "passage":
-            excerpts.append({"item_key": e["item_key"], "source_key": e.get("source_key") or "",
-                             "source_title": e.get("source_title") or "", "edition": e.get("edition") or "",
-                             "page_ref": e.get("page_ref") or "", "checked": e.get("review_status") == "verified",
+            excerpts.append({"item_key": e["item_key"], "checked": e.get("review_status") == "verified",
                              "item_type": e.get("item_type") or "", "body_text": e.get("body_text") or ""})
     scope = pagemap.merge_scope(pagemap.scope_entries(db, code), scope, MAX_SCOPE)
-    scope = [{k: e.get(k) or "" for k in ("item_key", "source_title", "source_type", "page_ref", "body_text")}
+    scope = [{k: e.get(k) or "" for k in ("item_key", "source_type", "body_text")}
              for e in scope]
     if subject == "ENG":
         excerpts = [e for e in excerpts if e["item_type"] == "passage"][:MAX_ENG_PASSAGES]
     else:
         excerpts = excerpts[:MAX_EXCERPTS]
     return {"lo_code": code, "subject": subject, "lo_text": o["lo_text"], "plain_language": o.get("plain_language") or "",
-            "source_ref": o.get("source_ref") or "", "source_page": o.get("source_page") or "",
             "topic_name": o.get("topic_name") or "", "before": pos.get("before") or [], "after": pos.get("after") or [],
             "prerequisites": prereqs, "examples": examples, "scope": scope, "excerpts": excerpts}
 

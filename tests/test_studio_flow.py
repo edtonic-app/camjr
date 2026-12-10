@@ -1,0 +1,321 @@
+"""Prompts, persona, publishing, accounts and the screens' API, against the real server code (local copy)."""
+import json
+import shutil
+
+import pytest
+
+from app.studio import accounting, api, extract, mapping, persona, prompts, publish
+from app.core import chapter_pictures
+from app.studio.client import StudioClient
+from tests.test_studio_content import FakeAI, MS, QP, lib, no_text, paper, render  # noqa: F401
+
+
+def ready(lib, tmp_path):
+    r = paper(lib, tmp_path)
+    extract.process(lib, r["id"], FakeAI(QP, MS), render, no_text)
+    mapping.suggest(lib, r["id"], FakeAI({"items": [{"id": f"i{n}", "outcomes": ["9Ni.01"], "confidence": "high"} for n in (1, 2, 3)]}))
+    return r
+
+
+def tutor(lib):
+    persona.save(lib, {"identity": {"name": "Ada", "role": "maths tutor"}, "personality": {"scores": {"extraversion": 5}}})
+    persona.approve(lib)
+
+
+def test_the_persona_becomes_behaviour_not_scores(lib):
+    assert persona.render(persona.draft(lib)) == ""
+    persona.save(lib, {"identity": {"name": "Ada"}, "personality": {"scale": 10, "scores": {"extraversion": 9, "openness": 2}}})
+    text = persona.info(lib)["text"]
+    assert "Ada" in text and "energetic and chatty" in text and "standard methods" in text and " 9" not in text
+    with pytest.raises(persona.PersonaError):
+        persona.save(lib, {"personality": {"scale": 99}})
+
+
+def test_a_prompt_is_assembled_in_order_and_only_approved_text_is_published(lib, tmp_path):
+    ready(lib, tmp_path)
+    tutor(lib)
+    prompts.save_shared(lib, "general", "", "", "GENERAL RULES")
+    prompts.save_shared(lib, "subject", "MATH", "", "MATHS RULES")
+    prompts.save_draft(lib, "9Ni.01", "learn", own={"objective": "START WITH SQUARES"})
+    with pytest.raises(prompts.PromptError, match="General tutor instructions"):
+        prompts.approve(lib, "9Ni.01", "learn")
+    for s in prompts.shared_list(lib):
+        prompts.approve_shared(lib, s["id"])
+    parts = prompts.assemble(lib, "9Ni.01", "learn")
+    assert [p["type"] for p in parts] == ["general", "persona", "curriculum", "subject", "objective"]
+    text = prompts.joined(parts)
+    assert "Work out 3^2 + 14" in text and "Never ask these as they are" in text and "0862" not in text
+    prompts.approve(lib, "9Ni.01", "learn")
+    assert prompts.state(lib, "9Ni.01", "learn")["state"] == "approved"
+    out, shared = prompts.published(lib)
+    assert shared["general||@1"] == "GENERAL RULES" and {"ref": "persona@1"} in out["9Ni.01"]["modes"]["learn"]["parts"]
+    prompts.save_draft(lib, "9Ni.01", "learn", own={"objective": "CHANGED"})
+    assert prompts.state(lib, "9Ni.01", "learn")["state"] == "changed"
+    assert "START WITH SQUARES" in json.dumps(prompts.published(lib))            # the old one stays live
+    prompts.save_shared(lib, "general", "", "", "NEWER RULES")
+    assert "GENERAL RULES" in prompts.published(lib)[1].values()
+    prompts.approve_shared(lib, "general||")                                      # approved once, applies everywhere
+    assert "NEWER RULES" in prompts.published(lib)[1].values()
+    assert "-GENERAL RULES" in prompts.compare(lib, "shared", "general||", 1, 2)
+    prompts.restore(lib, "shared", "general||", 1)
+    assert prompts.shared_list(lib)[0]["text"] in ("GENERAL RULES", "MATHS RULES")
+
+
+def test_a_hand_edited_prompt_is_kept_as_written_and_flagged_when_a_shared_part_changes(lib):
+    prompts.save_shared(lib, "general", "", "", "ONE")
+    prompts.approve_shared(lib, "general||")
+    prompts.save_draft(lib, "9Ni.01", "learn", full="MY OWN WHOLE PROMPT")
+    prompts.approve(lib, "9Ni.01", "learn")
+    assert prompts.published(lib)[0]["9Ni.01"]["modes"]["learn"]["parts"] == [{"text": "MY OWN WHOLE PROMPT"}]
+    prompts.save_shared(lib, "general", "", "", "TWO")
+    prompts.approve_shared(lib, "general||")
+    got = prompts.state(lib, "9Ni.01", "learn")
+    assert got["state"] == "changed" and "shared part changed" in got["why"][0]
+
+
+def test_what_was_left_out_of_a_prompt_has_a_reason(lib, tmp_path):
+    r = ready(lib, tmp_path)
+    ids = [i["id"] for i in extract.items_of(lib, r["id"])]
+    extract.set_item_status(lib, ids[0], "review")
+    mapping.decide(lib, ids[1], "reject")
+    mode = prompts.modes(lib)[0]
+    got = prompts.material(lib, "9Ni.01", mode)
+    assert [u["item"] for u in got["used"]] == [ids[2]]
+    assert {u["reason"].split(" (")[0] for u in got["unused"]} == {"Not approved", "Not relevant"}
+    off = prompts.material(lib, "9Ni.01", {**mode, "material": False})
+    assert "Not appropriate for this mode" in {u["reason"] for u in off["unused"]}
+
+
+def test_publishing_keeps_old_content_where_there_is_nothing_new_and_sends_no_book_names(lib, tmp_path):
+    ready(lib, tmp_path)
+    lib.add_picture("MATH:Number", b"jpegbytes", "A market")
+    old = [{"lo_code": c, "subject": "MATH", "lo_text": "t", "examples": [{"item_key": "OLD", "body_text": "old"}], "scope": []}
+           for c in ("9Ni.01", "9Nf.02")]
+    out, extra, counts = publish.merge(lib, old)
+    assert [e["body_text"] for e in out[0]["examples"]][0] == "Work out 3^2 + 14"
+    assert out[1]["examples"][0]["item_key"] == "OLD" and old[0]["examples"][0]["item_key"] == "OLD"
+    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 1}
+    assert extra["pictures"]["index"]["topics"] == {"9Ni.01": "MATH:Number", "9Nf.02": "MATH:Number"}
+    assert "0862" not in json.dumps(out) and "May/June" not in json.dumps(out)
+
+
+def test_the_old_publish_button_finds_the_studio_folder(tmp_path):
+    assert publish.for_local(Settings({})) is None
+    assert publish.for_local(Settings({"content": {"folder": str(tmp_path)}})) is None
+    api.Store(tmp_path / "Studio", user="a").write("config", "x", {"a": 1})
+    assert publish.for_local(Settings({"content": {"folder": str(tmp_path)}})) is not None
+    with pytest.raises(publish.PublishError, match="Google Drive"):
+        publish.for_local(Settings({"studio": {"folder": str(tmp_path / "gone")}}))
+
+
+def test_the_excel_has_four_sheets_and_the_summary_adds_them_up(tmp_path):
+    wb = accounting.workbook(
+        [{"at": 1796000000, "account": "S9-AAAA", "level": "lite/MATH", "model": "m", "tokens_in": 10, "tokens_out": 5,
+          "cost_usd": 0.01, "inr_per_usd": 90, "topic": "9Ni.01", "charged_paise": 225, "kind": "chat"}],
+        [{"at": 1796000000, "account": "S9-AAAA", "amount_paise": 10000, "payment_id": "pay_1"}],
+        [{"at": 1796000000, "email": "e@x.com", "file": "=cmd()", "task": "extract", "model": "m", "pages": 2,
+          "tokens_in": 1, "tokens_out": 1, "cost_usd": 0.02, "inr_per_usd": None, "subject": "MATH"}], 85, {"9Ni.01": "Powers"})
+    assert wb.sheetnames == ["Monthly summary", "Learner usage", "Top-ups", "Studio usage"]
+    path = tmp_path / "a.xlsx"
+    wb.save(path)
+    from openpyxl import load_workbook
+    again = load_workbook(path)
+    assert again["Studio usage"]["D2"].data_type == "s" and again["Studio usage"]["K2"].value == 85
+    assert again["Learner usage"]["E2"].value == "9Ni.01 Powers" and again["Learner usage"]["K2"].value == "=I2*J2"
+    assert again["Monthly summary"]["F2"].value == "=C2-D2-E2" and again["Monthly summary"]["A3"].value == "Total"
+    soffice = shutil.which("soffice")
+    if soffice:                                      # let a real spreadsheet program do the sums
+        import subprocess
+        subprocess.run([soffice, "--headless", "--convert-to", "csv", "--outdir", str(tmp_path), str(path)], check=True,
+                       capture_output=True, timeout=120)
+        row = (tmp_path / "a.csv").read_text().splitlines()[1].split(",")
+        assert [float(x) for x in row[1:5]] == [100.0, 2.25, 0.9, 1.7]
+
+
+# ------------------------------------------------------------------ against the real server code
+class Host:
+    def __init__(self):
+        self.files, self.opened = [], []
+
+    def emit(self, *a):
+        pass
+
+    def run(self, fn):
+        fn()
+
+    def choose_files(self, *a):
+        return self.files
+
+    def open_url(self, url):
+        self.opened.append(url)
+
+    render = staticmethod(render)
+    page_texts = staticmethod(no_text)
+
+    def save_file(self, name, kind):
+        return self.save_to
+
+
+@pytest.fixture
+def server():
+    from tests.test_lessons import server as real
+    gen = real.__wrapped__()
+    yield next(gen)
+    next(gen, None)
+
+
+class Settings:
+    def __init__(self, data):
+        self.data = data
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def set(self, key, value):
+        self.data[key] = value
+
+
+def _browser(url):
+    """Plays the person in the browser at the fake Google."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    def go(email):
+        try:
+            urllib.request.build_opener(Stay).open(url, timeout=20)
+        except urllib.error.HTTPError as exc:
+            where = urllib.parse.urlparse(exc.headers["location"])
+        q = urllib.parse.parse_qs(where.query)
+        back = urllib.parse.urlparse(q["redirect_uri"][0])
+        target = f"{back.geturl()}?" + urllib.parse.urlencode({"code": f"ok:{email}:{q['nonce'][0]}", "state": q["state"][0]})
+        try:
+            urllib.request.urlopen(target, timeout=20).read()
+        except urllib.error.HTTPError:
+            pass
+    return go
+
+
+def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(tmp_path, server):
+    from openpyxl import load_workbook
+    from app.config import Paths
+    from app.config import Settings as AppSettings
+    from app.core import charter, demo
+    from app.db.connection import Database
+
+    paths = Paths(tmp_path / "data")
+    paths.ensure()
+    db = Database(paths, demo=True)
+    db.open()
+    demo.load_demo(db, AppSettings(tmp_path / "s.json"))
+    drive = tmp_path / "drive"
+    (drive / "CamJr").mkdir(parents=True)
+    charter.create_file(drive / "CamJr")
+
+    def studio(name, key=False):
+        client = StudioClient(server["url"], tmp_path / name / "key.json", tmp_path / name / "session.json", "test")
+        if key:
+            client.save_key(server["admin_key"])
+        host = Host()
+        settings = Settings({"content": {"folder": str(drive / "CamJr")}, "premium": {}})
+        return api.StudioApi(settings, db if key else None, client, host), host
+
+    owner, ohost = studio("owner", key=True)
+    boot = owner.call("boot")
+    assert boot["folder_ok"] and boot["me"]["owner"] and any(o["lo_code"] == "DEMO-M1.1" for o in boot["objectives"])
+    owner.call("save_user", {"email": "expert@example.com", "name": "E", "roles": ["subject_expert"]})
+
+    expert, ehost = studio("expert")
+    with pytest.raises(api.ApiError, match="Sign in"):
+        expert.call("resources")
+    ehost.open_url = lambda url: _browser(url)("expert@example.com")
+    expert.client.sign_in(ehost.open_url, sleep=lambda s: None)
+    boot = expert.call("boot")
+    assert boot["me"]["roles"] == ["subject_expert"] and boot["objectives"], "the syllabus comes from the shared folder"
+    for action in ("users", "publish", "save_persona", "accounting_excel"):
+        with pytest.raises(api.ApiError, match="role"):
+            expert.call(action, {"data": {}} if action == "save_persona" else {})
+
+    r = ready(expert.lib, tmp_path)
+    expert.call("approve_document", {"rid": r["id"]})
+    first = extract.items_of(expert.lib, r["id"])[0]
+    expert.call("map", {"iid": first["id"], "action": "set", "outcomes": ["DEMO-M1.1"], "reason": "demo"})
+    seen = owner.call("dashboard")
+    assert seen["counts"]["approved"] == 1 and owner.call("resource", {"rid": r["id"]})["items"][0]["mapping"]["status"] == "manual"
+
+    owner.call("seed_shared")
+    owner.call("save_persona", {"data": {"identity": {"name": "Ada"}}})
+    owner.call("approve_persona")
+    for s in owner.call("prompts", {"subject": "MATH"})["shared"]:
+        owner.call("approve_shared", {"id": s["id"]})
+    owner.call("save_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn", "own": {"objective": "BEGIN-WITH-SQUARES"}})
+    assert owner.call("approve_prompts", {"targets": [["DEMO-M1.1", "learn"]]}) == {"approved": 1, "problems": []}
+    png = tmp_path / "x.jpg"
+    png.write_bytes(b"jpeg")
+    owner.lib.add_picture("MATH:" + owner.lib.curriculum()["objectives"][0]["chapter"].split(":", 1)[1], b"jpegbytes")
+    assert owner.call("publish_summary")["studio_prompts"] == 1
+    job = owner.call("publish")
+    job = owner.call("job")
+    assert job["error"] == "" and job["done"].startswith("Published version")
+    live = owner.client.lessons_preview({"subject": "MATH", "lo_codes": ["DEMO-M1.1"]})["text"]
+    assert "BEGIN-WITH-SQUARES" in live and "Ada" in live and "Work out 3^2 + 14" in live and "<report>" in live
+    from tests.test_premium import _family
+    learner = _family(server, tmp_path, "learner")[0]
+    from types import SimpleNamespace
+    mine = SimpleNamespace(root=tmp_path / "learner")
+    assert chapter_pictures.sync(learner, mine)
+    assert chapter_pictures.pick(mine, "DEMO-M1.1")["image"].startswith("data:image/jpeg;base64,")
+    exact = owner.call("exact_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn"})
+    assert "BEGIN-WITH-SQUARES" in exact and "<student>" in exact
+    assert owner.call("test_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn", "history": [{"role": "user", "content": "hi"}]})["text"]
+    assert owner.call("simulate", {"history": [{"role": "user", "content": "hello"}]})["cost_inr"] > 0
+
+    usage = owner.call("usage")
+    assert usage["month"]["calls"] == 2 and usage["total"]["cost_inr"] > 0 and usage["cap_inr"] == 2000
+    ohost.save_to = str(tmp_path / "books.xlsx")
+    owner.call("accounting_excel")
+    wb = load_workbook(ohost.save_to)
+    assert wb["Studio usage"].max_row == 3
+    db.close()
+
+
+def test_bringing_in_the_old_library_copies_pdfs_once_and_pairs_papers(tmp_path):
+    from app.config import Paths
+    from app.config import Settings as AppSettings
+    from app.core import repository
+    from app.db.connection import Database
+    from tests.test_studio_content import pdf
+
+    paths = Paths(tmp_path / "data")
+    paths.ensure()
+    db = Database(paths)
+    db.open()
+    stored = []
+    for name, kind, role in (("0862_s24_qp_11", "past_paper", "question"), ("0862_s24_ms_11", "past_paper", "mark_scheme"),
+                             ("Unit 3 Powers", "textbook", None)):
+        stored.append({"stored_path": pdf(tmp_path / f"{name}.pdf", name), "subject_code": "MATH", "title": name,
+                       "source_type": kind, "resource_role": role, "original_filename": f"{name}.pdf",
+                       "edition": "Book" if kind == "textbook" else None, "year": None, "paper": None})
+    real = repository.list_sources
+    repository.list_sources = lambda db: stored
+    try:
+        plan = api.old_library(db, AppSettings(tmp_path / "s.json"))
+        (tmp_path / "drive").mkdir()
+        settings = Settings({"studio": {"folder": str(tmp_path / "drive" / "Studio")}})
+        client = StudioClient("http://127.0.0.1:9", tmp_path / "k.json", tmp_path / "sess.json", "test")
+        client.has_key = lambda: True
+        studio = api.StudioApi(settings, db, client, Host())
+        studio.call("bring_in")
+        assert studio.call("job")["done"] == "2 brought in, 0 already there or unreadable"
+        studio.call("bring_in")
+        assert studio.call("job")["done"] == "0 brought in, 2 already there or unreadable"
+    finally:
+        repository.list_sources = real
+        db.close()
+    assert sorted(p["type"] for p in plan) == ["book", "qp"]
+    paper = next(r for r in studio.call("resources") if r["type"] == "qp")
+    assert paper["has_qp"] and paper["has_ms"] and paper["year"] == 2024 and paper["status"] == "not_processed"

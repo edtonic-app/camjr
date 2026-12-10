@@ -1,0 +1,85 @@
+"""Chapter pictures on the learner's computer (10 Dec 2026).
+
+CamJr Studio publishes several pictures per syllabus chapter. This keeps a local copy in
+`<data folder>/chapter_pictures/` and shows one of the topic's chapter pictures at random on the topic card.
+Where a chapter has none, the topic keeps its cartoon. No database, no screens: safe on a background thread."""
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import random
+import re
+from pathlib import Path
+
+INDEX = "index.json"
+_ID = re.compile(r"^[a-f0-9]{12,40}$")
+MAX_BYTES = 500_000
+
+
+def folder(paths) -> Path:
+    return Path(paths.root) / "chapter_pictures"
+
+
+def _read(paths) -> dict:
+    try:
+        data = json.loads((folder(paths) / INDEX).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def sync(client, paths) -> bool:
+    """Bring this computer up to the published pictures. True when something changed.
+
+    The list is saved only after every picture on it has arrived, so a lost connection leaves the old set."""
+    answer = client.pictures()
+    version = int(answer.get("version") or 0)
+    have = _read(paths)
+    index = answer.get("index") or {}
+    chapters = index.get("chapters") or {}
+    topics = index.get("topics") or {}
+    wanted = {p["id"] for pics in chapters.values() for p in pics if _ID.match(str(p.get("id") or ""))}
+    d = folder(paths)
+    if have.get("version") == version and all((d / f"{i}.jpg").exists() for i in wanted):
+        return False
+    if not wanted and not have:
+        return False
+    d.mkdir(parents=True, exist_ok=True)
+    for pid in sorted(wanted):
+        target = d / f"{pid}.jpg"
+        if target.exists():                      # a picture's id is made from its bytes, so it never changes
+            continue
+        try:
+            data = base64.b64decode(client.picture(pid)["data"], validate=True)
+        except (KeyError, binascii.Error):
+            continue
+        if not data or len(data) > MAX_BYTES:
+            continue
+        tmp = d / f"{pid}.partial"
+        tmp.write_bytes(data)
+        tmp.replace(target)
+    tmp = d / (INDEX + ".partial")
+    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics}), encoding="utf-8")
+    tmp.replace(d / INDEX)
+    for f in d.glob("*.jpg"):
+        if f.stem not in wanted:
+            f.unlink(missing_ok=True)
+    return True
+
+
+def pick(paths, code: str, choose=random.choice) -> dict | None:
+    """One picture of this topic's chapter, chosen at random: {"alt", "image" (data URL)}; None when there is none."""
+    index = _read(paths)
+    chapter = (index.get("topics") or {}).get(code)
+    d = folder(paths)
+    found = [p for p in (index.get("chapters") or {}).get(chapter, [])
+             if _ID.match(str(p.get("id") or "")) and (d / f"{p['id']}.jpg").exists()]
+    if not found:
+        return None
+    p = choose(found)
+    try:
+        data = (d / f"{p['id']}.jpg").read_bytes()
+    except OSError:
+        return None
+    return {"alt": str(p.get("alt") or "")[:300], "image": "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")}

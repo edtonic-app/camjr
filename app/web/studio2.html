@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CamJr Studio</title>
+<link rel="stylesheet" href="studio2.css">
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body>
+<header id="head">
+  <div class="brand"><span class="mark">C</span> CamJr Studio</div>
+  <div class="who" id="who"></div>
+  <div class="tools">
+    <button class="btn ghost" data-act="go" data-view="money">AI cost</button>
+    <button class="btn ghost" data-act="go" data-view="settings">Settings</button>
+    <button class="btn gold hidden" data-act="publish" id="publish-btn">Publish to learners</button>
+  </div>
+</header>
+<nav id="tabs" aria-label="Sections">
+  <button data-act="go" data-view="qp">Question Papers</button>
+  <button data-act="go" data-view="textbook">Textbooks</button>
+  <button data-act="go" data-view="workbook">Workbooks</button>
+  <button data-act="go" data-view="prompts">Prompt Engineering</button>
+  <button data-act="go" data-view="persona">Tutor Persona</button>
+  <button data-act="go" data-view="review">Review and Approval</button>
+  <button data-act="go" data-view="pictures">Chapter pictures</button>
+</nav>
+<main id="main"></main>
+<div id="job" class="hidden" role="status"></div>
+<div id="modal" class="hidden"></div>
+<div id="toast" class="hidden" role="alert"></div>
+<script src="studio2.js"></script>
+</body>
+</html>

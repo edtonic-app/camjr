@@ -407,6 +407,31 @@ class Bridge(QObject):
         from app.ui import studio_api
         return studio_api.page_image(self.ctx, key, page)
 
+    # ---------------------------------------------------------------- the new Studio (10 Dec 2026)
+    def _studio2(self):
+        from app.premium.client import server_url
+        api = getattr(self, "_studio2_api", None)
+        if api is None or api.client.server != server_url(self.ctx.settings).rstrip("/"):
+            from app.studio.qthost import QtHost, make_api
+            self._studio2_host = QtHost(self.window, self.send)
+            self._studio2_api = make_api(self.ctx, self._studio2_host)
+        return self._studio2_api
+
+    def api_studio2(self, action, args=None):
+        from app.studio.qthost import answer
+        got = answer(self._studio2(), action, args or {})
+        if not got["ok"]:
+            raise Notice(got["error"])
+        return got["data"]
+
+    def api_studio2_slow(self, ticket, action, args=None):
+        from app.studio.qthost import SLOW, answer
+        if action not in SLOW:
+            raise Notice("Unknown request.")
+        api, host = self._studio2(), self._studio2_host
+        host.run(lambda: host.emit("done", {"ticket": ticket, **answer(api, action, args or {})}))
+        return True
+
     def api_studio_home(self):
         self.window.studio_home()
         return True

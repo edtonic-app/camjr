@@ -46,7 +46,7 @@ if EDITION == "student":
     excludes += ["app.cloud", "app.ui.google_ui", "app.ui.batch_dialogs", "app.ui.classify_ui",
                  "app.premium.admin", "app.ui.premium_ui",
                  "app.core.charter", "app.core.lesson_export",
-                 "app.core.lessonprompt", "app.ui.lessonprompt_ui"]   # v0.16.0: the Premium admin key stays in the Studio
+                 "app.core.lessonprompt", "app.ui.lessonprompt_ui", "app.studio"]   # v0.16.0: the Premium admin key stays in the Studio
 
 a = Analysis(
     [os.path.join(ROOT, "run_app.py")],

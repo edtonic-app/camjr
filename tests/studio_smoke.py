@@ -1,5 +1,5 @@
-"""Headless check of CamJr Studio's command center (v0.16.3): starts the real Studio window with the web engine
-on demo data, exercises Cockpit, Triage, Vault and Curriculum through the bridge, and saves screenshots.
+"""Headless check of CamJr Studio's screens: starts the real Studio window with the web engine on demo data, opens
+the six-tab Studio, then the old command center (Cockpit, Triage, Vault, Curriculum), and saves screenshots.
 Run: python tests/studio_smoke.py OUTDIR   (exit code 0 = passed; skipped if the web engine is missing)"""
 import os
 import sys
@@ -45,6 +45,10 @@ paths.ensure()
 settings = Settings(paths.settings)
 settings.set("demo_mode", True)
 settings.set("display_name", "Owner")
+settings.set("premium", {"server": "http://127.0.0.1:9"})      # never the real server from a test
+settings.set("studio", {"folder": str(Path(tmp) / "Studio")})       # the new screens' shared folder
+from app.premium.admin import AdminClient  # noqa: E402
+AdminClient("", paths.root / "premium_admin.json", "test").save_key("smoke-test-key-0123456789abcdef")
 db = Database(paths, demo=True)
 db.open()
 demo.load_demo(db, settings)
@@ -97,6 +101,24 @@ check(win.web is not None and win.studio_web, "Studio uses the command center")
 if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
+check(until(lambda: js("document.body.dataset.ready") == "1"), "the new Studio started (a background request answered)")
+check(js("document.querySelectorAll('#tabs button').length") == 7, "six tabs and chapter pictures")
+check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
+shot("00-new-studio")
+for view, words in (("prompts", "Shared parts"), ("persona", "Core identity"), ("review", "Review required"), ("settings", "Maths test")):
+    js(f"document.querySelector('[data-view={view}]').click()")
+    check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
+js("document.querySelector('[data-act=app-settings]').click()")
+check(until(lambda: win._right.isVisible()), "the app settings page opens under the tabs")
+check(win._right.geometry().top() >= webshell.STUDIO_HEADER - 1, "and the tabs stay visible")
+shot("00b-app-settings")
+js("document.querySelector('#tabs [data-view=qp]').click()")
+check(until(lambda: not win._right.isVisible()), "a tab brings the new Studio back")
+js("document.querySelector('#head [data-view=settings]').click()")
+until(lambda: js("!!document.querySelector('[data-act=old-studio]')"))
+win.web_ready = False
+js("document.querySelector('[data-act=old-studio]').click()")
+check(until(lambda: win.web_ready, 45), "the old command center loads from Settings")
 check(until(lambda: js("document.querySelectorAll('.subj').length") == 3), "Cockpit shows three subject cards")
 check(js("document.querySelectorAll('.cell').length") == 11, "one waffle square per syllabus point (demo: 11)")
 check("Docs" in (js("document.querySelector('#pipe').innerText") or ""), "pipeline strip is filled")

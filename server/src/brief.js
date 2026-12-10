@@ -61,7 +61,7 @@ export function cleanRequest(body, charter) {
     const l = (snap.last_session && snap.last_session[c]) || {};
     if (l.gaps || l.next_step) lastSession[c] = { gaps: str(l.gaps, 500), next_step: str(l.next_step, 500) };
   }
-  return { subject, codes, sessionType, plan, spec, sessionRef: str(body.session_ref, 60) || 'session',
+  return { subject, codes, sessionType, mode: str(body.mode, 40), plan, spec, sessionRef: str(body.session_ref, 60) || 'session',
     evidence, prereqStatus, openErrors, lastSession, approachChange: !!snap.approach_change };
 }
 
@@ -104,7 +104,6 @@ function objectiveLines(objs, req) {
   return objs.map((o) => {
     let line = `${o.lo_code}: ${o.lo_text}`;
     if (o.plain_language) line += `\n  In plain words: ${o.plain_language}`;
-    if (o.source_ref) line += `\n  Source: ${o.source_ref}${o.source_page ? `, page ${o.source_page}` : ''}`;
     if (o.topic_name) line += `\n  Strand: ${o.topic_name}`;
     if ((o.before || []).length) line += `\n  Comes after: ${o.before.join('; ')}`;
     if ((o.after || []).length) line += `\n  Leads to: ${o.after.join('; ')}`;
@@ -135,14 +134,11 @@ function evidenceLines(req) {
 
 function exampleBlock(q) {
   const status = q.checked ? 'checked' : 'not yet checked - use with care';
-  let ref = q.source_title || 'Repository';
-  if (q.edition) ref += `, ${q.edition}`;
-  if (q.page_ref) ref += `, page ${q.page_ref}`;
   const label = `${q.question_label || ''}${q.subpart_label || ''}`;
-  const lines = [`[example ${q.item_key}] (${status}; ${ref}${label ? `; question ${label}` : ''}`
+  const lines = [`[example ${q.item_key}] (${status}${label ? `; question ${label}` : ''}`
     + `${q.max_marks ? `; ${q.max_marks} marks` : ''}${q.bloom_level ? `; Bloom ${q.bloom_level}` : ''})`, q.body_text || ''];
   for (const a of q.assets || []) {
-    const what = `${a.kind || 'figure'}${a.page_ref ? `, page ${a.page_ref}` : ''}`;
+    const what = a.kind || 'figure';
     lines.push(`Figure (${what}): ${a.description || ''}${a.content ? `\n${a.content}` : ''}`);
   }
   const rows = (q.mark_schemes || []).map((m) => String(m || '').trim()).filter(Boolean);
@@ -152,21 +148,16 @@ function exampleBlock(q) {
 }
 
 function excerptBlock(e) {
-  let ref = e.source_title || 'Source';
-  if (e.edition) ref += `, ${e.edition}`;
-  if (e.page_ref) ref += `, page ${e.page_ref}`;
   const status = e.checked ? '' : ' (unverified extraction)';
-  return `[${e.source_key || ''} | ${ref}${status}]\n${String(e.body_text || '').trim()}`;
+  return `[excerpt${status}]\n${String(e.body_text || '').trim()}`;
 }
 
 function scopeLines(charter, scope) {
   if (!scope.length) return [charter.scope_head, charter.scope_none];
   const out = [charter.scope_head];
   for (const e of scope) {
-    let ref = e.source_title || 'Book';
-    if (e.page_ref) ref += `, page ${e.page_ref}`;
     const kind = String(e.source_type || '').replace(/_/g, ' ');
-    out.push(`[${kind || 'book'} | ${ref}]\n${String(e.body_text || '').trim()}`);
+    out.push(`[${kind || 'book'}]\n${String(e.body_text || '').trim()}`);
   }
   return out;
 }
@@ -243,12 +234,50 @@ function promptBrief(charter, objs, req, { prereq, planLines, plan }) {
   return parts.join('\n\n');
 }
 
+// ------------------------------------------------------------------ prompts approved in Studio (10 Dec 2026)
+// An objective may carry o.studio = { default, modes: { id: { session_types, parts: [{ref} | {text}] } } }.
+// A "ref" is a shared part (persona, general rules ...) stored once for all objectives; a "text" is this objective's own.
+// The server only joins them in the order given: what Studio shows as the assembled prompt is what is sent.
+function modeFor(o, req) {
+  const modes = (o.studio && o.studio.modes) || {};
+  if (req.mode && modes[req.mode]) return modes[req.mode];
+  const bySession = Object.values(modes).find((m) => (m.session_types || []).includes(req.sessionType));
+  return bySession || modes[o.studio && o.studio.default] || null;
+}
+
+function studioBrief(charter, objs, chosen, shared, req, { prereq, planLines, plan }) {
+  const parts = [];
+  const seen = new Set();
+  chosen.forEach((mode) => {
+    for (const p of mode.parts) {
+      const text = p.ref ? shared && shared.parts && shared.parts[p.ref] : p.text;
+      if (typeof text !== 'string') throw new BriefError('lesson_missing', 'This lesson is only partly on the server. Ask the person who runs CamJr to publish again.');
+      if (p.ref && seen.has(p.ref)) continue;       // a shared part is said once, however many objectives
+      if (p.ref) seen.add(p.ref);
+      if (text.trim()) parts.push(text.trim());
+    }
+  });
+  const block = (tag, lines) => `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
+  if (req.approachChange && (charter.rules || {}).approach_change) parts.push(charter.rules.approach_change);
+  parts.push(block('student', [`Session reference: ${req.sessionRef}`,
+    `Subject: Cambridge Lower Secondary Stage 9 ${charter.subject_names[req.subject]}`,
+    `Session type: ${charter.session_types[req.sessionType]}`,
+    `Objectives: ${objs.map((o) => `${o.lo_code}: ${o.lo_text}`).join(' | ')}`,
+    ...(prereq.length ? ['Needed before this:', ...prereq] : []),
+    ...evidenceLines(req),
+    ...(req.subject === 'ENG' ? englishLines(req.spec) : [])]));
+  parts.push(block('plan', planLines));
+  parts.push(block('report', [...reportLines(charter, req, plan),
+    'There are no example questions in this lesson: leave modelled_on empty. Mark an item you are unsure of as uncertain.']));
+  return parts.join('\n\n');
+}
+
 // ------------------------------------------------------------------ the brief
 /**
  * charter: the published wording. lessons: { lo_code: exported objective }. req: cleanRequest(...).
  * Returns { text, included, omitted, template_version }.
  */
-export function buildBrief(charter, lessons, req) {
+export function buildBrief(charter, lessons, req, shared = null) {
   const objs = req.codes.map((c) => lessons[c]);
   if (objs.some((o) => !o)) throw new BriefError('lesson_missing', 'This lesson is not on the server yet. Ask the person who runs CamJr to publish it.');
   if (objs.some((o) => o.subject !== req.subject)) throw new BriefError('bad_lesson', 'The objectives are not all in this subject.');
@@ -267,6 +296,14 @@ export function buildBrief(charter, lessons, req) {
       seen.add(p.lo_code);
       prereq.push(`${p.lo_code}: ${p.lo_text} (student status: ${String(req.prereqStatus[p.lo_code] || 'unknown').replace(/_/g, ' ')})`);
     }
+  }
+
+  // A prompt written and approved in Studio comes first. All chosen objectives need one.
+  const chosen = objs.map((o) => (o.studio ? modeFor(o, req) : null));
+  if (chosen.every(Boolean)) {
+    const text = studioBrief(charter, objs, chosen, shared, req, { prereq, planLines, plan });
+    return { text, omitted: [], template_version: charter.template_version || '', chars: text.length,
+      examples: 0, scope: 0, studio_prompt: true };
   }
 
   const maxQ = (req.sessionType === 'reassessment' ? MAX_EXAMPLES_REASSESS : MAX_EXAMPLES) * objs.length;
@@ -348,10 +385,39 @@ export function lessonProblem(o) {
   if (o.lesson_prompt !== undefined && (typeof o.lesson_prompt !== 'string' || o.lesson_prompt.length > 8000)) {
     return `${o.lo_code}: the lesson prompt must be text of at most 8000 characters.`;
   }
+  if (o.studio !== undefined) {
+    const modes = o.studio && typeof o.studio.modes === 'object' ? Object.values(o.studio.modes) : [];
+    const ok = (p) => p && (typeof p.ref === 'string' || typeof p.text === 'string');
+    if (!modes.length || modes.some((m) => !m || !Array.isArray(m.parts) || !m.parts.length || !m.parts.every(ok))) {
+      return `${o.lo_code}: the Studio prompt is not complete.`;
+    }
+    if (JSON.stringify(o.studio).length > 120000) return `${o.lo_code}: the Studio prompt is too long.`;
+  }
   for (const k of ['examples', 'scope', 'excerpts', 'prerequisites', 'before', 'after']) {
     if (o[k] !== undefined && !Array.isArray(o[k])) return `${o.lo_code}: "${k}" must be a list.`;
   }
   return null;
+}
+
+/** Returns a plain-words problem with the shared parts of the Studio prompts, or null. */
+export function sharedProblem(s) {
+  if (!s || typeof s !== 'object' || !s.parts || typeof s.parts !== 'object') return 'The shared prompt parts are missing.';
+  if (Object.values(s.parts).some((v) => typeof v !== 'string')) return 'A shared prompt part is not text.';
+  if (JSON.stringify(s).length > 400000) return 'The shared prompt parts are too long.';
+  return null;
+}
+
+/** Book names, editions and page numbers have no use on the server (owner, 10 Dec 2026): never stored. */
+export function dropSourceNames(o) {
+  delete o.source_ref;
+  delete o.source_page;
+  for (const k of ['examples', 'scope', 'excerpts']) {
+    for (const e of o[k] || []) {
+      for (const f of ['source_title', 'edition', 'page_ref', 'source_key']) delete e[f];
+      for (const a of e.assets || []) delete a.page_ref;
+    }
+  }
+  return o;
 }
 
 export { clone };

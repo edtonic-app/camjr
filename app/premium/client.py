@@ -281,6 +281,15 @@ class PremiumClient:
         """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""
         return self._authed("GET", f"/v1/menu?have={int(have)}")
 
+    def pictures(self) -> dict:
+        """{version, index: {chapters: {key: [{id, alt}]}, topics: {code: key}}} - the published chapter pictures."""
+        return self._authed("GET", "/v1/pictures")
+
+    def picture(self, picture_id: str) -> dict:
+        """{id, data (base64 JPEG)}."""
+        from urllib.parse import quote
+        return self._authed("GET", f"/v1/pictures/{quote(picture_id)}")
+
     def start_topup(self, amount_paise: int) -> dict:
         """Ask the server for a payment link: {id, url, amount_paise, status, expires_at}."""
         return self._authed("POST", "/v1/topup", {"amount_paise": int(amount_paise)})
