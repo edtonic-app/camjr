@@ -845,13 +845,14 @@ class MainWindow(QMainWindow):
         self.pending_update = rel
         self.update_btn.setText(f"Update to {rel.version} available")
         self.update_btn.setVisible(True)
-        if self.web is not None:
+        if self.web is not None and not self.studio_web:
             # the new screens say so on the Settings card, with the button there; no dialog box
             try:
                 self.web.bridge.send("shell", self.web.bridge.api_shell())
             except Exception:  # noqa: BLE001
                 pass
-        elif first:
+        elif first or self.updates.manual:
+            # Studio has no update card and hides the status bar, so the window with "Install now" is the only way
             self._open_update()
 
     def _open_update(self):

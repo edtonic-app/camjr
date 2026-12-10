@@ -173,6 +173,45 @@ class Library:
             "files": {"chapter": self._copy(rid, "chapter", pdf)}, "state": "new", "assigned": "",
             "added_by": self.store.user}, action="uploaded")
 
+    def edit_details(self, rid: str, changes: dict) -> dict:
+        """Correct what was typed at upload. Nothing is read again.
+
+        A new subject makes the old syllabus matches meaningless (they point at the other subject's objectives), so
+        they go back to "not matched", including ones a person made."""
+        r = self.require(rid)
+        text = {k: str(v if v is not None else "").strip() for k, v in changes.items()}
+        subject = text.get("subject", r["subject"])
+        if subject not in SUBJECTS:
+            raise LibraryError("Choose the subject.")
+        new = {"subject": subject, "chapter": text.get("chapter", r.get("chapter") or "")}
+        if subject != r["subject"] and not new["chapter"].startswith(subject + ":"):
+            new["chapter"] = ""
+        if r["type"] == "qp":
+            origin = text.get("origin", r["origin"])
+            get = lambda k: text.get(k, str(r.get(k) or ""))                          # noqa: E731
+            if origin == "official":
+                year, session, paper, variant = get("year"), get("session"), get("paper"), get("variant")
+                if not (year.isdigit() and session and paper):
+                    raise LibraryError("An official paper needs the year, session and paper number.")
+                new |= {"origin": origin, "year": int(year), "session": session, "paper": paper, "variant": variant,
+                        "title": f"{SUBJECTS[subject]} {year} {session} paper {paper}{variant}"}
+            elif origin == "school":
+                title = text.get("title") or r["title"]
+                new |= {"origin": origin, "year": None, "session": "", "paper": "", "variant": "", "title": title}
+            else:
+                raise LibraryError("Say whether it is an official or a school paper.")
+        else:
+            book, number, name = (text.get(k, str(r.get(k) or "")) for k in ("book", "chapter_no", "chapter_name"))
+            if not (book and number and name):
+                raise LibraryError("A chapter needs the book name, chapter number and chapter name.")
+            new |= {"book": book, "chapter_no": number, "chapter_name": name, "title": f"{book} - {number} {name}"}
+        with self.store.batch():
+            if subject != r["subject"]:
+                for m in self.store.all("mapping", resource=rid):
+                    self.store.write("mapping", m["id"], {"outcomes": [], "ai_outcomes": [], "status": "pending"},
+                                     action="subject changed")
+            return self.store.write("resource", rid, new, action="details changed")
+
     def require(self, rid: str) -> dict:
         r = self.store.get("resource", rid)
         if not r or r.get("deleted"):

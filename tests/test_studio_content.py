@@ -258,3 +258,19 @@ def test_sure_matches_are_auto_accepted_doubtful_ones_wait_and_people_win(lib, t
     mapping.suggest(lib, r["id"], ai)
     assert [mapping.of(lib, i)["status"] for i in ids] == ["verify", "rejected", "manual"]
     assert sorted(mapping.of(lib, ids[2])["outcomes"]) == ["9Nf.02", "9Ni.01"]
+
+
+def test_wrong_details_can_be_corrected_and_a_new_subject_drops_the_old_matches(lib, tmp_path):
+    r = paper(lib, tmp_path)
+    extract.process(lib, r["id"], FakeAI(QP, MS), render, no_text)
+    mapping.suggest(lib, r["id"], FakeAI({"items": [{"id": f"i{n}", "outcomes": ["9Ni.01"], "confidence": "high"} for n in (1, 2, 3)]}))
+    first = extract.items_of(lib, r["id"])[0]["id"]
+    got = lib.edit_details(r["id"], {"paper": "2", "year": "2016"})
+    assert got["title"] == "Mathematics 2016 May/June paper 21" and mapping.of(lib, first)["outcomes"] == ["9Ni.01"]
+    with pytest.raises(library.LibraryError, match="year"):
+        lib.edit_details(r["id"], {"year": "soon"})
+    got = lib.edit_details(r["id"], {"subject": "SCI"})
+    assert got["title"].startswith("Science 2016") and len(extract.items_of(lib, r["id"])) == 3
+    assert mapping.of(lib, first)["status"] == "pending" and mapping.of(lib, first)["outcomes"] == []
+    school = lib.edit_details(r["id"], {"origin": "school", "title": "Term test"})
+    assert school["title"] == "Term test" and school["year"] is None
