@@ -320,8 +320,8 @@ class MainWindow(QMainWindow):
     def _setup_web(self):
         from app.ui.webshell import SIDEBAR_WIDTH, STUDIO_HEADER, WebShell
         theme = self.ui_theme()
-        if self.studio_web:              # v0.16.3: CamJr Studio's command center fills the window
-            self.web = WebShell(self, "dark", "studio.html")
+        if self.studio_web:              # CamJr Studio fills the window (10 Dec 2026: the six-tab screens)
+            self.web = WebShell(self, "dark", "studio2.html")
             theme = "dark"
         else:
             self.web = WebShell(self, theme)
@@ -714,7 +714,23 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(50, lambda: area.ensureWidgetVisible(card_.frame, 0, 40))
 
     # ----------------------------------------------------------- shared content (v0.6.0)
+    def _check_pictures(self):
+        """Chapter pictures from the server, for a learner computer a parent has linked."""
+        from app import edition
+        from app.ui.account_ui import gate_enabled
+        if self.ctx.closing or self.ctx.db.demo or edition.is_studio() or not gate_enabled():
+            return
+        from app.premium.client import client_for
+        client = client_for(self.ctx)
+        if not client.is_linked():
+            return
+        if getattr(self, "picture_checker", None) is None:
+            from app.ui.content_ui import PictureChecker
+            self.picture_checker = PictureChecker(self)
+        self.picture_checker.start(client, self.ctx.paths)
+
     def maybe_check_content(self):
+        self._check_pictures()
         from app.core import content
         if self.ctx.closing or self.ctx.db.demo or content.role(self.ctx.settings) != "student":
             self.content_btn.setVisible(False)

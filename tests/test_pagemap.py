@@ -153,7 +153,7 @@ def test_scope_in_lesson_export_coverage_and_prompt(env):
     _map(db, sid, (1, 20), {3: [(CODE, "teaches", "high")], 4: [(CODE, "practises", "high")],
                             9: [(CODE, "teaches", "low")]})
     scope = lesson_export.export_objective(db, settings, o)["scope"]
-    assert len(scope) == 1 and scope[0]["page_ref"] == "3-4" and scope[0]["source_type"] == "textbook"
+    assert len(scope) == 1 and "page_ref" not in scope[0] and scope[0]["source_type"] == "textbook"
     assert "Rule and symbols: a2 = b2 + c2" in scope[0]["body_text"] and "9" not in scope[0]["body_text"]
     assert "Teaches it on page(s) 3; Practises it on page(s) 4." in scope[0]["body_text"]
     assert "Key words: hypotenuse" in scope[0]["body_text"] and "How far it goes" not in scope[0]["body_text"]

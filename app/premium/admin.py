@@ -149,7 +149,7 @@ class AdminClient(PremiumClient):
             raise PremiumError("offline", "Can't reach the credits server.") from exc
 
     def publish_lessons(self, charter: dict, objectives: list[dict], counts: dict, progress=None,
-                        menu: dict | None = None) -> dict:
+                        menu: dict | None = None, studio: dict | None = None) -> dict:
         """Charter + every objective -> the server, then switch over. Background thread (no database)."""
         say = progress or (lambda text: None)
         say("Starting")
@@ -165,6 +165,16 @@ class AdminClient(PremiumClient):
             except PremiumError as exc:
                 if exc.code != "not_found":          # a server not yet deployed for 0.32.0: lessons still publish
                     raise
+        if studio:                          # approved Studio prompts' shared parts, and chapter pictures
+            say("Sending the shared prompt parts")
+            self._admin("PUT", "/v1/admin/lessons/studio", {"version": version, "shared": studio["shared"]})
+            pictures = studio.get("pictures") or {}
+            if pictures.get("files"):
+                self._admin("PUT", "/v1/admin/lessons/pictures", {"version": version, "index": pictures["index"]})
+                for n, (pid, path) in enumerate(pictures["files"].items(), start=1):
+                    say(f"Sending picture {n} of {len(pictures['files'])}")
+                    self._admin("PUT", "/v1/admin/lessons/picture",
+                                {"version": version, "id": pid, "data": base64.b64encode(Path(path).read_bytes()).decode("ascii")})
         batch: list[dict] = []
         size = 0
         sent = 0

@@ -279,8 +279,22 @@ class LessonsDialog(QDialog):
             exp = lesson_export.build_export(self.ctx.db, self.ctx.settings)
             menu = content.menu_export(self.ctx.db)
             ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)     # charter.json may hold its own
+            # what the new Studio screens approved must travel too, or publishing from here would take it away
+            from app.studio import publish as studio_publish
+            extra, mine, problem = None, None, ""
+            try:
+                lib = studio_publish.for_local(self.ctx.settings)
+                if lib is not None:
+                    exp["objectives"], extra, mine = studio_publish.merge(lib, exp["objectives"])
+                    exp["counts"]["examples"] = sum(len(o.get("examples") or []) for o in exp["objectives"])
+                    exp["counts"]["scope_items"] = sum(len(o.get("scope") or []) for o in exp["objectives"])
+            except studio_publish.PublishError as exc:
+                problem = str(exc)
         finally:
             QApplication.restoreOverrideCursor()
+        if problem:
+            warn(self, "Publish to server", problem)
+            return
         c = exp["counts"]
         gaps = len(c["without_examples"])
         msg = (f"Send {c['objectives']} objectives to the server?\n\n{c['examples']} example questions ({c['mark_scheme_rows']} "
@@ -290,11 +304,14 @@ class LessonsDialog(QDialog):
             msg += f"\n\n{gaps} objectives have no example question yet (the tutor then writes its own in the Checkpoint style)."
         if c["questions_without_mark_scheme"]:
             msg += f"\n{c['questions_without_mark_scheme']} example questions have no mark scheme."
+        if mine:
+            msg += (f"\n\nFrom the new Studio: new material for {mine['studio_content']} objective(s), approved prompts for "
+                    f"{mine['studio_prompts']}, chapter pictures: {mine['pictures']}.")
         msg += "\n\nThe new set only goes live when it has all arrived."
         if not ask(self, "Publish to server", msg, "Publish", "Cancel"):
             return
         try:
-            done = run_responsive(partial(self.client.publish_lessons, menu=menu), ch, exp["objectives"], lesson_export.short_counts(c),
+            done = run_responsive(partial(self.client.publish_lessons, menu=menu, **({"studio": extra} if extra else {})), ch, exp["objectives"], lesson_export.short_counts(c),
                                   busy_text="Publishing to the server...", parent=self, with_progress=True)
         except PremiumError as exc:
             warn(self, "Publish to server", f"Nothing was changed on the server. {exc}")

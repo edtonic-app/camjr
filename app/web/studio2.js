@@ -1,0 +1,656 @@
+/* CamJr Studio, the six-tab screens (10 Dec 2026). Plain JavaScript; everything comes from the app through window.bridge. */
+"use strict";
+
+const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
+  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", month: 0, sel: new Set(), tickets: {}, n: 0 };
+let bridge = null;
+
+const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate"]);
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rs = (x) => "₹" + Number(x || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+const can = (...p) => p.some((x) => (S.boot?.me?.permissions || []).includes(x));
+const subjectName = (c) => S.boot?.subjects?.[c] || c;
+const badge = (cls, text) => `<span class="badge b-${cls}">${esc(text)}</span>`;
+const statusBadge = (s) => badge(s, S.boot.words.status[s] || s);
+const ITEM_WORDS = { auto: "Auto-accepted", review: "Needs a look", approved: "Approved", doubt: "Doubt", rejected: "Rejected" };
+const opt = (value, label, chosen) => `<option value="${esc(value)}"${String(value) === String(chosen ?? "") ? " selected" : ""}>${esc(label)}</option>`;
+const subjectSelect = (id, chosen, all) => `<select id="${id}" aria-label="Subject">${all ? opt("", "All subjects", chosen) : ""}${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, chosen)).join("")}</select>`;
+const chapterSelect = (id, subject, chosen) => `<select id="${id}" aria-label="Syllabus chapter">${opt("", "Not chosen", chosen)}${S.boot.chapters.filter((c) => !subject || c.subject === subject).map((c) => opt(c.key, `${subjectName(c.subject)} - ${c.name}`, chosen)).join("")}</select>`;
+const val = (id) => ($("#" + id) ? $("#" + id).value.trim() : "");
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => t.classList.add("hidden"), Math.min(9000, 2500 + msg.length * 40));
+}
+
+// ------------------------------------------------------------------ talking to the app
+function raw(method, args) {
+  return new Promise((resolve) => {
+    bridge.call(method, JSON.stringify(args), (r) => {
+      let o; try { o = JSON.parse(r); } catch (e) { o = { ok: false, error: String(e) }; }
+      resolve(o);
+    });
+  });
+}
+/** The answer, or null after showing why not. */
+async function api(action, args = {}) {
+  let o;
+  if (SLOW.has(action)) {
+    const ticket = String(++S.n);
+    const waiting = new Promise((resolve) => { S.tickets[ticket] = resolve; });
+    const started = await raw("studio2_slow", { ticket, action, args });
+    o = started.ok ? await waiting : started;
+  } else o = await raw("studio2", { action, args });
+  if (!o.ok) { toast(o.error); return null; }
+  return o.data ?? true;
+}
+function onEvent(name, payload) {
+  const data = payload ? JSON.parse(payload) : null;
+  if (name === "studio2_done") { const f = S.tickets[data.ticket]; delete S.tickets[data.ticket]; if (f) f(data); }
+  if (name === "studio2_job") showJob(data);
+  if (name === "legacy") S.legacy = data && data.page;        // a classic screen is covering the area below the tabs
+  if (name === "go") S.legacy = null;
+}
+function showJob(job) {
+  const el = $("#job");
+  clearTimeout(S.jobTimer);
+  if (!job) { el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  el.classList.toggle("error", !!job.error);
+  if (job.running) { el.innerHTML = `<b>${esc(job.label)}</b> · ${esc(job.progress)}`; S.jobRunning = true; return; }
+  el.innerHTML = `<b>${esc(job.label)}</b> · ${esc(job.error || job.done)} <button class="btn small" data-act="hide-job">Close</button>`;
+  if (!job.error) S.jobTimer = setTimeout(() => el.classList.add("hidden"), 8000);
+  if (S.jobRunning) {
+    S.jobRunning = false;
+    if (job.label === "Signing in") start(); else if (!S.dirty) render();
+  }
+}
+
+// ------------------------------------------------------------------ frame
+async function start() {
+  const boot = await api("boot");
+  if (!boot) return;
+  S.boot = boot;
+  const me = boot.me;
+  $("#who").textContent = me.email ? `${me.owner ? "Owner" : me.email} · ${me.roles.join(", ").replaceAll("_", " ")}${boot.folder_ok ? " · " + boot.folder : ""}` : "Not signed in";
+  $("#publish-btn").classList.toggle("hidden", !can("publish"));
+  if (boot.job?.running) showJob(boot.job);
+  S.mode = S.mode || boot.modes[0]?.id;
+  await render();
+  document.body.dataset.ready = "1";
+}
+function go(view, extra = {}) {
+  if (S.dirty && !S.leaving) { ask("Leave without saving?", "Your edits on this screen are not saved.", "Leave", () => { S.dirty = false; go(view, extra); }); return; }
+  if (S.legacy) { S.legacy = null; raw("studio_home", {}); }
+  Object.assign(S, { view, rid: null, dirty: false, sel: new Set() }, extra);
+  $("#main").scrollTop = 0;
+  render();
+}
+async function render() {
+  const main = $("#main");
+  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
+  if (!S.boot.me.email) {
+    main.innerHTML = `<div class="card empty"><h1>Sign in to CamJr Studio</h1><p>Use the Google account the owner added to the list.</p>
+      <button class="btn gold" data-act="sign-in">Sign in with Google</button>
+      <p class="small">Owner, first time on this computer: <button class="btn small ghost" data-act="app-settings">App settings</button> then type the admin key.</p></div>`;
+    return;
+  }
+  if (!S.boot.folder_ok && !["money", "settings"].includes(S.view)) {
+    main.innerHTML = `<div class="card empty"><h1>Choose the shared CamJr folder</h1>
+      <p>It is the CamJr folder in Google Drive (Google Drive for desktop must be running). Studio keeps its work in a “Studio” folder inside it.</p>
+      <button class="btn gold" data-act="choose-folder">Choose folder</button></div>`;
+    return;
+  }
+  const y = main.scrollTop;
+  if (S.rid) await resourceView(main);
+  else await VIEWS[S.view](main);
+  main.scrollTop = y;
+}
+function modal(html) { const m = $("#modal"); m.innerHTML = `<div class="dialog" role="dialog" aria-modal="true">${html}</div>`; m.classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); $("#modal").innerHTML = ""; }
+function ask(title, text, yes, then) {
+  S.then = then;
+  modal(`<h2>${esc(title)}</h2><p style="white-space:pre-wrap">${esc(text)}</p><div class="bar"><span class="grow"></span>
+    <button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="yes">${esc(yes)}</button></div>`);
+}
+
+// ------------------------------------------------------------------ the three libraries
+const HEAD = { qp: "Question Papers", textbook: "Textbooks", workbook: "Workbooks" };
+async function libraryView(main) {
+  const type = S.view;
+  const rows = await api("resources", { type, subject: S.subject });
+  if (!rows) return;
+  const upload = !can("upload") ? "" : `<button class="btn gold" data-act="${type === "qp" ? "upload-papers" : "upload-chapter"}">${type === "qp" ? "Upload papers" : "Upload a chapter"}</button>`;
+  const name = (r) => type === "qp"
+    ? `${esc(r.title)}<div class="muted small">${r.origin === "school" ? "School paper" : "Official"} · ${r.has_qp ? "paper" : "<span class='flag'>no question paper</span>"} · ${r.has_ms ? "mark scheme" : "<span class='flag'>no mark scheme</span>"}</div>`
+    : `${esc(r.chapter_no)}. ${esc(r.chapter_name)}<div class="muted small">${esc(r.book)}</div>`;
+  main.innerHTML = `<div class="bar"><h1>${HEAD[type]}</h1>${subjectSelect("f-subject", S.subject, true)}<span class="grow"></span>
+    ${can("process") && rows.length ? `<button class="btn" data-act="read-selected">Read selected with AI</button>` : ""}${upload}</div>
+    <div class="card">${rows.length ? `<table><tr><th></th><th>Name</th><th>Subject</th><th>Status</th><th class="num">Items</th><th class="num">To check</th><th class="num">AI cost</th><th>Added</th></tr>
+    ${rows.map((r) => `<tr class="click" data-act="open" data-id="${esc(r.id)}"><td data-act="none"><input type="checkbox" data-sel="${esc(r.id)}" aria-label="Select"${S.sel.has(r.id) ? " checked" : ""}></td>
+      <td>${name(r)}</td><td>${esc(subjectName(r.subject))}</td><td>${statusBadge(r.status)}${r.error && r.status === "failed" ? `<div class="flag">${esc(r.error)}</div>` : ""}</td>
+      <td class="num">${r.items || ""}</td><td class="num">${r.waiting + r.checks.length || ""}</td><td class="num">${r.cost_inr ? rs(r.cost_inr) : ""}</td><td class="muted small">${day(r.created_at)}</td></tr>`).join("")}</table>`
+    : `<div class="empty">Nothing here yet.${can("upload") ? " Upload a PDF, or bring in your old library from Settings." : ""}</div>`}</div>`;
+}
+
+function papersDialog() {
+  const p = S.papers;
+  modal(`<h2>Check what you chose</h2>${p.map((x, i) => `<div class="card" data-paper="${i}">
+    <div class="small">Paper: <b>${esc(x.qp.split(/[\\/]/).pop() || "- missing -")}</b> · Mark scheme: <b>${esc(x.ms.split(/[\\/]/).pop() || "- missing -")}</b></div>
+    <div class="grid4"><div><label class="f">Kind</label><select data-f="origin">${opt("official", "Official", x.origin)}${opt("school", "School", x.origin)}</select></div>
+    <div><label class="f">Subject</label><select data-f="subject">${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, x.subject)).join("")}</select></div>
+    <div><label class="f">Year</label><input data-f="year" value="${esc(x.year)}" size="5"></div>
+    <div><label class="f">Session</label><select data-f="session">${opt("", "-", x.session)}${S.boot.sessions.map((s) => opt(s, s, x.session)).join("")}</select></div>
+    <div><label class="f">Paper</label><input data-f="paper" value="${esc(x.paper)}" size="3"></div>
+    <div><label class="f">Variant</label><input data-f="variant" value="${esc(x.variant)}" size="3"></div>
+    <div><label class="f">Title (school papers)</label><input data-f="title" value="${esc(x.title)}"></div>
+    <div><label class="f">Chapter (optional)</label><select data-f="chapter">${opt("", "Not chosen", x.chapter)}${S.boot.chapters.map((c) => opt(c.key, `${subjectName(c.subject)} - ${c.name}`, x.chapter)).join("")}</select></div></div></div>`).join("")}
+    <p class="muted small">Official papers need year, session and paper number. School papers need a title.</p>
+    <div class="bar"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="add-papers">Upload</button></div>`);
+}
+function chapterDialog(f) {
+  const subject = S.subject || "MATH";
+  modal(`<h2>${S.view === "textbook" ? "Textbook" : "Workbook"} chapter</h2><div class="small muted">${esc(f.name)}</div>
+    <label class="f">Subject</label>${subjectSelect("c-subject", subject, false)}
+    <label class="f">Book name</label><input id="c-book" value="${esc(S.book || "")}">
+    <div class="grid2"><div><label class="f">Chapter number</label><input id="c-no" value="${esc(f.chapter_no)}"></div>
+    <div><label class="f">Chapter name</label><input id="c-name" value="${esc(f.chapter_name)}"></div></div>
+    <label class="f">Matching syllabus chapter (optional)</label>${chapterSelect("c-chapter", "", "")}
+    <div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button>
+    <button class="btn gold" data-act="add-chapter" data-path="${esc(f.path)}">Upload</button></div>`);
+}
+
+// ------------------------------------------------------------------ one file: the page beside what was read
+async function resourceView(main) {
+  const r = await api("resource", { rid: S.rid });
+  if (!r) { S.rid = null; return; }
+  S.res = r;
+  const roles = Object.keys(r.files);
+  if (!roles.includes(S.role)) { S.role = roles[0]; S.page = 1; }
+  const read = r.status !== "not_processed" && r.status !== "processing";
+  const mathsWarn = r.subject === "MATH" && !S.boot.maths_test.passed
+    ? `<div class="flag">The maths test has not been passed yet (Settings). Compare every number, fraction, power and mark with the page.</div>` : "";
+  main.innerHTML = `<div class="bar"><button class="btn ghost" data-act="back">← Back</button><h1>${esc(r.title)}</h1>${statusBadge(r.status)}<span class="grow"></span>
+      ${can("upload") && r.type === "qp" && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
+      ${can("process") ? `<button class="btn" data-act="read">${read ? "Read again" : "Read with AI"}</button>` : ""}
+      ${can("process") && read ? `<button class="btn" data-act="match">Match to syllabus</button>` : ""}
+      ${can("process") && read && r.type !== "qp" ? `<button class="btn" data-act="generate">Draft new questions</button>` : ""}
+      ${can("approve") && read ? `<button class="btn good" data-act="approve-doc">Approve file</button>` : ""}
+      ${can("upload") ? `<button class="btn bad" data-act="remove">Remove</button>` : ""}</div>
+    ${mathsWarn}
+    <div class="split"><div class="card sticky"><div class="bar">${roles.map((k) => `<button class="btn small${k === S.role ? " on" : ""}" data-act="role" data-id="${k}">${{ qp: "Question paper", ms: "Mark scheme", chapter: "Chapter" }[k]}</button>`).join("")}
+        <span class="grow"></span><button class="btn small" data-act="prev">‹</button><span id="pageno" class="small"></span><button class="btn small" data-act="next">›</button></div>
+        <div class="page" id="page"><div class="empty">Loading the page…</div></div></div>
+      <div><div class="card"><div class="bar"><span class="muted small">${esc(subjectName(r.subject))} · assigned to</span><input id="assign" value="${esc(r.assigned)}" placeholder="email" size="22">
+          <button class="btn small" data-act="assign">Save</button><span class="grow"></span><span class="muted small" title="${esc(r.source_link)}">AI cost ${rs(r.cost_inr)}</span></div>
+          ${r.error && r.status === "failed" ? `<div class="flag">Reading failed: ${esc(r.error)}</div>` : ""}
+          ${r.checks.map((c) => `<div class="bar" style="margin:2px 0"><span class="flag">⚠ ${esc(c.text)}</span>${can("approve") ? `<button class="btn small" data-act="dismiss" data-id="${esc(c.code)}">I have checked this</button>` : ""}</div>`).join("")}
+          ${r.type === "qp" && read && can("review", "approve") ? `<div class="bar" style="margin:6px 0 0"><span class="small muted">Paper total marks</span><input id="total" value="${esc(r.total_marks || "")}" size="5"><button class="btn small" data-act="set-total">Check marks</button></div>` : ""}</div>
+        ${r.items.map(itemCard).join("") || `<div class="card empty">Not read yet.</div>`}</div></div>`;
+  showPage();
+}
+function itemCard(i) {
+  const m = i.mapping, paper = S.res.type === "qp";
+  const name = i.origin === "generated" ? "AI draft" : paper ? `Question ${i.number}${i.sub ? " (" + i.sub + ")" : ""}` : `${i.type}${i.number ? " " + i.number : ""}`;
+  const clash = i.clashes ? `<div class="flag">Two people changed this at the same time. Settle it on Review and Approval.</div>` : "";
+  const open = S.item === i.id || i.status === "review";
+  const edit = can("review", "approve");
+  const field = (f, label, rows) => `<label class="f">${label}</label><textarea data-f="${f}" rows="${rows}"${edit ? "" : " readonly"}>${esc(i[f])}</textarea>`;
+  const body = !open ? `<div class="small">${esc((i.text || i.diagram || "").slice(0, 220))}</div>` : `
+    ${field("text", "Wording", Math.min(8, 2 + Math.floor((i.text || "").length / 70)))}
+    ${i.diagram ? field("diagram", "Figure or table", 2) : ""}
+    ${paper || i.answer ? field("answer", "Answer", 2) : ""}${paper || i.origin === "generated" ? field("mark_scheme", "Marking points", 3) : ""}
+    ${paper || i.origin === "generated" ? `<label class="f">Marks</label><input data-f="marks" value="${esc(i.marks ?? "")}" size="4">` : ""}
+    <label class="f">Note (needed for a doubt)</label><input data-f="note" value="${esc(i.note || "")}" style="width:100%">
+    ${edit ? `<div class="bar" style="margin:8px 0 0">${can("approve") ? `<button class="btn good small" data-act="save-approve">Save and approve</button>` : ""}
+      <button class="btn small" data-act="save">Save</button><button class="btn small" data-act="doubt">Doubt</button><button class="btn bad small" data-act="reject">Reject</button>
+      <span class="grow"></span><button class="btn small ghost" data-act="history">History</button></div>` : ""}
+    ${i.ai && i.ai.text && i.ai.text !== i.text ? `<details class="small muted"><summary>What the AI first read</summary><pre>${esc(i.ai.text)}</pre></details>` : ""}`;
+  const match = `<div class="small" style="margin-top:6px">Syllabus: ${(m.outcomes || []).map((c) => `<b title="${esc(loText(c))}">${esc(c)}</b>`).join(", ") || "none"}
+    ${badge(m.status, S.boot.words.mapping[m.status] || m.status)}
+    ${can("map") ? `${["verify", "suggested", "auto"].includes(m.status) && (m.outcomes || []).length ? `<button class="btn small good" data-act="map-ok">Correct</button>` : ""}
+      <button class="btn small" data-act="map-change">Change</button>${m.status !== "rejected" && (m.outcomes || []).length ? `<button class="btn small" data-act="map-reject">Not relevant</button>` : ""}` : ""}</div>`;
+  return `<div class="card" data-item="${esc(i.id)}"><div class="bar" style="margin-bottom:4px"><button class="btn ghost small" data-act="toggle"><b>${esc(name)}</b></button>
+    ${badge(i.status, ITEM_WORDS[i.status] || i.status)}<span class="grow"></span>${i.page ? `<button class="btn small ghost" data-act="see" data-page="${i.page}">Page ${i.page}</button>` : ""}
+    ${i.ms_page ? `<button class="btn small ghost" data-act="see-ms" data-page="${i.ms_page}">Scheme p${i.ms_page}</button>` : ""}</div>
+    ${(i.flags || []).map((f) => `<div class="flag">⚠ ${esc(f.text)}</div>`).join("")}${clash}${body}${match}</div>`;
+}
+const loText = (code) => S.boot.objectives.find((o) => o.lo_code === code)?.lo_text || "";
+async function showPage() {
+  const rid = S.rid, role = S.role, page = S.page;
+  const total = S.res.files[role]?.pages || 1;
+  if ($("#pageno")) $("#pageno").textContent = `${page} / ${total}`;
+  const got = await api("page", { rid, role, page });
+  if (!$("#page") || S.rid !== rid || S.page !== page || S.role !== role) return;
+  $("#page").innerHTML = got?.image ? `<img src="${got.image}" alt="Page ${page}">` : `<div class="empty">${esc(got?.error || "The page could not be shown.")}</div>`;
+}
+const itemValues = (card) => Object.fromEntries($$("[data-f]", card).map((e) => [e.dataset.f, e.value]));
+function mapDialog(iid) {
+  const item = S.res.items.find((i) => i.id === iid);
+  const chosen = new Set(item.mapping.outcomes || []);
+  modal(`<h2>Which objectives?</h2><div class="small muted">${esc((item.text || "").slice(0, 200))}</div>
+    <input id="lo-find" placeholder="Search code or words" style="width:100%;margin:8px 0">
+    <div style="max-height:40vh;overflow:auto">${S.boot.objectives.filter((o) => o.subject === S.res.subject).sort((a, b) => chosen.has(b.lo_code) - chosen.has(a.lo_code))
+      .map((o) => `<label class="lo" data-find="${esc((o.lo_code + " " + o.lo_text).toLowerCase())}"><input type="checkbox" value="${esc(o.lo_code)}"${chosen.has(o.lo_code) ? " checked" : ""}> <b>${esc(o.lo_code)}</b> ${esc(o.lo_text)}</label>`).join("")}</div>
+    <label class="f">Why are you changing it?</label><input id="map-why" style="width:100%">
+    <div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="map-set" data-id="${esc(iid)}">Save</button></div>`);
+}
+
+// ------------------------------------------------------------------ review and approval
+async function reviewView(main) {
+  const f = S.filters;
+  const d = await api("dashboard", { subject: f.subject || "", type: f.type || "", status: f.status || "", assigned: f.assigned || "", since: f.since || "" });
+  if (!d) return;
+  const table = (rows) => rows.length ? `<table><tr><th>Name</th><th>Subject</th><th>Status</th><th class="num">To check</th><th class="num">Doubts</th><th>Assigned</th><th>Last change</th></tr>
+    ${rows.map((r) => `<tr class="click" data-act="open" data-id="${esc(r.id)}"><td>${esc(r.title)}</td><td>${esc(subjectName(r.subject))}</td><td>${statusBadge(r.status)}</td>
+      <td class="num">${r.waiting + r.checks.length || ""}</td><td class="num">${r.doubts || ""}</td><td class="small">${esc(r.assigned)}</td><td class="muted small">${day(r.updated_at)} ${esc(r.updated_by || "")}</td></tr>`).join("")}</table>`
+    : `<div class="muted">None.</div>`;
+  main.innerHTML = `<div class="bar"><h1>Review and Approval</h1>${subjectSelect("r-subject", f.subject, true)}
+      <select id="r-type" aria-label="Type">${opt("", "All types", f.type)}${opt("qp", "Question papers", f.type)}${opt("textbook", "Textbooks", f.type)}${opt("workbook", "Workbooks", f.type)}</select>
+      <select id="r-assigned" aria-label="Assigned to">${opt("", "Anyone", f.assigned)}${d.people.map((p) => opt(p, p, f.assigned)).join("")}</select>
+      <label class="small muted">Changed since <input type="date" id="r-since" value="${esc(f.since || "")}"></label></div>
+    <div class="stats">${Object.entries(S.boot.words.status).map(([k, v]) => `<button class="stat${f.status === k ? " on" : ""}" data-act="status" data-id="${k}"><b>${d.counts[k]}</b><span class="small muted">${esc(v)}</span></button>`).join("")}</div>
+    ${d.clashes.length ? `<div class="card"><h2>Clashes: two people changed the same thing</h2>${d.clashes.map((c) => Object.entries(c.fields).map(([field, vals]) => `<div style="margin-bottom:8px"><b>${esc(c.name)}</b> · ${esc(field)}
+      ${vals.map((v) => `<div class="bar" style="margin:2px 0"><button class="btn small" data-act="settle" data-kind="${esc(c.kind)}" data-id="${esc(c.rid)}" data-field="${esc(field)}" data-change="${esc(v.id)}">Keep this</button><span class="small">${esc(v.by)}: ${esc(typeof v.value === "string" ? v.value.slice(0, 160) : JSON.stringify(v.value).slice(0, 160))}</span></div>`).join("")}</div>`).join("")).join("")}</div>` : ""}
+    <div class="card"><h2>${f.status ? esc(S.boot.words.status[f.status]) : "All files"}</h2>${table(d.rows)}</div>
+    <div class="card"><h2>Papers without a mark scheme (${d.missing_ms.length})</h2>${table(d.missing_ms)}</div>
+    <div class="card"><h2>Syllabus matches to check (${d.matches})</h2>${table(d.matches_to_check)}</div>
+    <div class="card"><h2>Prompts not approved or changed (${d.prompts_waiting.length})</h2>${d.prompts_waiting.map((p) => `<div class="bar" style="margin:2px 0"><button class="btn small" data-act="open-prompt" data-id="${esc(p.lo_code)}" data-mode="${esc(p.mode)}">${esc(p.lo_code)} · ${esc(p.mode)}</button><span class="small muted">${esc((p.why || []).join(" ") || "Not approved yet")}</span></div>`).join("") || `<div class="muted">None.</div>`}</div>`;
+}
+
+// ------------------------------------------------------------------ prompt engineering
+async function promptsView(main) {
+  S.psubject = S.psubject || "MATH";
+  const d = await api("prompts", { subject: S.psubject });
+  if (!d) return;
+  S.pdata = d;
+  S.mode = d.modes.some((m) => m.id === S.mode) ? S.mode : d.modes[0].id;
+  const chapters = {};
+  d.objectives.forEach((o) => (chapters[o.chapter] ||= []).push(o));
+  const list = Object.entries(chapters).map(([key, los]) => `<h3>${esc(key.split(":").slice(1).join(":"))}
+      ${can("prompts_approve") ? `<button class="btn small ghost" data-act="approve-chapter" data-id="${esc(key)}">Approve drafts</button>` : ""}</h3>
+    ${los.map((o) => `<button class="lo${S.lo === o.lo_code ? " on" : ""}" data-act="lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
+      <span class="dots">${d.modes.map((m) => `<span class="dot ${o.states[m.id]}" title="${esc(m.name)}: ${o.states[m.id]}"></span>`).join("")}</span>
+      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+  main.innerHTML = `<div class="bar"><h1>Prompt Engineering</h1>${subjectSelect("p-subject", S.psubject, false)}<span class="grow"></span>
+      <button class="btn" data-act="shared">Shared parts</button><button class="btn" data-act="modes">Learning modes</button></div>
+    <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet. Open Studio on the computer that holds your library.</div>`}</div><div id="prompt"></div></div>`;
+  if (S.shared !== null) sharedPanel();
+  else if (S.lo && d.objectives.some((o) => o.lo_code === S.lo)) await promptPanel();
+  else $("#prompt").innerHTML = `<div class="card empty">Choose an objective. Write the shared parts first: they are used by every objective.</div>`;
+}
+async function promptPanel() {
+  const p = await api("prompt", { lo_code: S.lo, mode: S.mode });
+  if (!p || !$("#prompt")) return;
+  S.prompt = p;
+  const edit = can("prompts_edit");
+  const byType = Object.fromEntries(p.parts.map((x) => [x.type, x]));
+  const parts = S.boot.types.map((t) => {
+    const have = byType[t.id], own = p.own[t.id];
+    const from = own ? "your own text for this objective" : !have ? "empty" : t.id === "curriculum" ? "built from the syllabus and approved material" : "shared part";
+    return `<details${own || t.id === "objective" ? " open" : ""}><summary>${esc(t.name)} <span class="muted small">· ${from}</span></summary>
+      ${!own && have ? `<pre>${esc(have.text)}</pre>` : ""}
+      ${edit && t.id !== "persona" ? `<textarea data-own="${t.id}" rows="${own ? 5 : 2}" placeholder="${t.id === "objective" ? "Instructions for this objective" : "Write here to replace this part for this objective only"}">${esc(own || "")}</textarea>` : ""}</details>`;
+  }).join("");
+  $("#prompt").innerHTML = `<div class="card"><div class="bar">${S.pdata.modes.map((m) => `<button class="btn small${m.id === S.mode ? " on" : ""}" data-act="mode" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join("")}
+        <span class="grow"></span>${badge(p.state, { none: "Not started", draft: "Draft", approved: `Approved v${p.version}`, changed: `Approved v${p.version}, changed` }[p.state])}</div>
+      <div><b>${esc(S.lo)}</b> ${esc(loText(S.lo))}</div>${p.why.map((w) => `<div class="flag">⚠ ${esc(w)}</div>`).join("")}
+      <div class="bar" style="margin:10px 0 0">${edit ? `<button class="btn" data-act="save-prompt">Save draft</button>` : ""}
+        ${can("prompts_approve") ? `<button class="btn good" data-act="approve-prompt">Approve</button>` : ""}
+        ${edit ? `<button class="btn" data-act="exact">Show exactly what is sent</button><button class="btn" data-act="test">Test it</button>` : ""}</div></div>
+    ${p.full ? `<div class="card"><h2>Whole prompt, edited by hand</h2><textarea id="full" rows="22">${esc(p.full)}</textarea>
+        <div class="bar"><span class="small muted">Used as written. Shared parts are not added.</span><span class="grow"></span><button class="btn small bad" data-act="unfull">Go back to parts</button></div></div>`
+      : `<div class="card">${parts}</div><div class="card"><div class="bar"><h2>Assembled prompt</h2><span class="grow"></span>${edit ? `<button class="btn small" data-act="edit-full">Edit the whole prompt by hand</button>` : ""}</div><pre>${esc(p.assembled)}</pre></div>`}
+    <div id="extra"></div>
+    <div class="card"><h2>Material used (${p.used.length}) and left out (${p.unused.length})</h2>
+      <table><tr><th>From</th><th>Text</th><th>Used?</th></tr>${[...p.used, ...p.unused].map((u) => `<tr><td class="small">${esc(u.title)}${u.page ? ", p" + u.page : ""}</td><td class="small">${esc(u.text)}</td>
+        <td class="small">${u.reason ? `<span class="flag">${esc(u.reason)}</span>` : "Used"}</td></tr>`).join("")}</table></div>
+    ${versions("prompt", `${S.lo}|${S.mode}`, p.versions)}`;
+}
+function versions(kind, rid, list) {
+  if (!list.length) return "";
+  return `<div class="card"><h2>Versions</h2>${[...list].reverse().map((v) => `<div class="bar" style="margin:2px 0"><span>Version ${v.n} · ${day(v.at)} · ${esc(v.by)}</span><span class="grow"></span>
+    <button class="btn small" data-act="compare" data-kind="${kind}" data-id="${esc(rid)}" data-n="${v.n}">Compare with draft</button>
+    <button class="btn small" data-act="restore" data-kind="${kind}" data-id="${esc(rid)}" data-n="${v.n}">Restore</button></div>`).join("")}</div>`;
+}
+function sharedPanel() {
+  const types = S.boot.types.filter((t) => t.shared);
+  const key = S.shared || "general||";
+  const [type, subject, mode] = key.split("|");
+  const have = S.pdata.shared.find((s) => s.id === key);
+  $("#prompt").innerHTML = `<div class="card"><div class="bar"><h2>Shared parts</h2><span class="grow"></span><button class="btn small ghost" data-act="shared-close">Close</button></div>
+    <p class="small muted">Written once, approved once, used by every objective they apply to. A part for one subject or mode wins over the general one.</p>
+    <div class="bar"><select id="s-type" aria-label="Part">${types.map((t) => opt(t.id, t.name, type)).join("")}</select>
+      <select id="s-subject" aria-label="Subject">${opt("", "All subjects", subject)}${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, subject)).join("")}</select>
+      <select id="s-mode" aria-label="Mode">${opt("", "All modes", mode)}${S.pdata.modes.map((m) => opt(m.id, m.name, mode)).join("")}</select>
+      ${have ? badge(!have.approved ? "draft" : have.changed ? "changed" : "approved", !have.approved ? "Draft" : have.changed ? "Changed since approval" : `Approved v${have.approved}`) : ""}</div>
+    <textarea id="s-text" rows="14">${esc(have?.text || "")}</textarea>
+    <div class="bar" style="margin-top:8px">${can("prompts_edit") ? `<button class="btn" data-act="save-shared">Save draft</button>` : ""}
+      ${can("prompts_approve") && have ? `<button class="btn good" data-act="approve-shared" data-id="${esc(key)}">Approve</button>` : ""}<span class="grow"></span>
+      ${can("prompts_edit") && !S.pdata.shared.length ? `<button class="btn" data-act="seed">Start from today's lesson wording</button>` : ""}</div></div>
+    <div class="card"><h2>Written so far</h2>${S.pdata.shared.map((s) => `<button class="lo" data-act="shared-open" data-id="${esc(s.id)}">${esc(types.find((t) => t.id === s.type)?.name)} · ${esc(s.subject ? subjectName(s.subject) : "all subjects")} · ${esc(s.mode || "all modes")}
+      ${badge(!s.approved ? "draft" : s.changed ? "changed" : "approved", !s.approved ? "Draft" : s.changed ? "Changed" : "Approved")}</button>`).join("") || `<div class="muted">Nothing yet.</div>`}</div>
+    <div id="extra"></div>${have ? versions("shared", key, have.versions) : ""}`;
+}
+function modesDialog() {
+  const rows = [...S.pdata.modes, { id: "", name: "", session_types: [], material: true }];
+  modal(`<h2>Learning modes</h2><p class="small muted">Each kind of lesson the learner's app starts uses the mode ticked for it. Clear a name to remove a mode.</p>
+    <table><tr><th>Name</th>${S.boot.session_types.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Uses material</th></tr>
+    ${rows.map((m) => `<tr data-modeid="${esc(m.id)}"><td><input value="${esc(m.name)}" placeholder="New mode"></td>${S.boot.session_types.map((t) => `<td><input type="checkbox" data-t="${t}"${m.session_types.includes(t) ? " checked" : ""} aria-label="${t}"></td>`).join("")}
+      <td><input type="checkbox" data-material${m.material ? " checked" : ""} aria-label="Uses material"></td></tr>`).join("")}</table>
+    <div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="save-modes">Save</button></div>`);
+}
+const chatBox = (id, history, act, title) => `<div class="card"><div class="bar"><h2>${title}</h2><span class="grow"></span><button class="btn small ghost" data-act="clear-chat">Start again</button></div>
+  <div class="chat">${history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("")}</div>
+  <div class="bar" style="margin:8px 0 0"><input id="${id}" class="grow" placeholder="Type as the learner would" style="flex:1" data-enter="${act}"><button class="btn gold" data-act="${act}">Send</button></div>
+  <div class="small muted">A test only: nothing live changes. Each reply costs a little.</div></div>`;
+
+// ------------------------------------------------------------------ tutor persona
+async function personaView(main) {
+  const p = await api("persona");
+  if (!p) return;
+  S.persona = p;
+  const edit = can("persona_edit");
+  const d = p.draft, ro = edit ? "" : " readonly";
+  const section = ([key, title, fields]) => `<div class="card"><h2>${esc(title)}</h2>${fields.map(([f, label]) => `<label class="f">${esc(label)}</label><textarea data-p="${key}.${f}" rows="2"${ro}>${esc(d[key][f])}</textarea>`).join("")}</div>`;
+  const pers = d.personality;
+  const big5 = `<div class="card"><h2>Personality (Big Five)</h2><label class="f">Steps on the scale</label><input id="scale" type="number" min="3" max="10" value="${pers.scale}"${ro}>
+    ${p.traits.map(([t, name]) => `<label class="f">${esc(name)}: <b id="v-${t}">${pers.scores[t]}</b> of ${pers.scale}</label><input type="range" min="1" max="${pers.scale}" value="${pers.scores[t]}" data-trait="${t}" style="width:100%"${edit ? "" : " disabled"}>
+      <details class="small"><summary class="muted">What low, middle and high make the tutor do</summary>${pers.behaviour[t].map((x, i) => `<textarea data-b="${t}.${i}" rows="2"${ro}>${esc(x)}</textarea>`).join("")}</details>`).join("")}</div>`;
+  main.innerHTML = `<div class="bar"><h1>Tutor Persona</h1>${badge(!p.approved ? "draft" : p.changed ? "changed" : "approved", !p.approved ? "Not approved yet" : p.changed ? `Approved v${p.approved}, changed` : `Approved v${p.approved}`)}<span class="grow"></span>
+      ${edit ? `<button class="btn" data-act="save-persona">Save draft</button>` : ""}${can("persona_approve") ? `<button class="btn good" data-act="approve-persona">Approve</button>` : ""}</div>
+    <div class="split"><div>${section(p.sections[0])}${big5}${p.sections.slice(1).map(section).join("")}</div>
+      <div>${can("persona_edit", "prompts_edit") ? chatBox("sim", S.sim, "sim-send", "Try a conversation") : ""}
+        <div class="card"><h2>What the AI is told</h2><pre>${esc(p.text || "Fill in the persona and save.")}</pre></div><div id="extra"></div>${versions("persona", "tutor", p.versions)}</div></div>`;
+}
+function personaValues() {
+  const data = { personality: { scale: Number(val("scale")), scores: {}, behaviour: {} } };
+  $$("[data-p]").forEach((e) => { const [k, f] = e.dataset.p.split("."); (data[k] ||= {})[f] = e.value; });
+  $$("[data-trait]").forEach((e) => { data.personality.scores[e.dataset.trait] = Number(e.value); });
+  $$("[data-b]").forEach((e) => { const [t, i] = e.dataset.b.split("."); (data.personality.behaviour[t] ||= [])[i] = e.value; });
+  return data;
+}
+
+// ------------------------------------------------------------------ chapter pictures
+async function picturesView(main) {
+  const d = await api("pictures", { chapter: S.chapter });
+  if (!d) return;
+  main.innerHTML = `<div class="bar"><h1>Chapter pictures</h1><span class="muted small">The learner sees one of a chapter's pictures, chosen at random. They go out when you publish.</span></div>
+    <div class="side"><div class="card sticky">${S.boot.chapters.map((c) => `<button class="lo${S.chapter === c.key ? " on" : ""}" data-act="chapter" data-id="${esc(c.key)}">${esc(c.name)} <span class="badge">${d.counts[c.key] || 0}</span><div class="small muted">${esc(subjectName(c.subject))}</div></button>`).join("") || `<div class="muted">No syllabus yet.</div>`}</div>
+      <div>${!S.chapter ? `<div class="card empty">Choose a chapter.</div>` : `<div class="card">${can("upload") ? `<div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
+          <button class="btn gold" data-act="add-pictures">Add pictures</button><button class="btn" data-act="paste-picture">Paste picture</button></div>` : ""}
+          <div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`}</div></div>`;
+}
+
+// ------------------------------------------------------------------ AI cost and accounts
+async function moneyView(main) {
+  main.innerHTML = `<div class="empty">Asking the server…</div>`;
+  const u = await api("usage", { month: S.month });
+  if (S.view !== "money") return;
+  if (!u) { main.innerHTML = `<div class="card empty">The AI cost could not be fetched.</div>`; return; }
+  const month = new Date((u.from + 43200) * 1000).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  main.innerHTML = `<div class="bar"><h1>AI cost${u.everyone ? "" : " (yours)"}</h1><button class="btn small" data-act="month" data-id="-1">‹</button><b>${esc(month)}</b>
+      <button class="btn small" data-act="month" data-id="1">›</button><span class="grow"></span>${can("accounting") ? `<button class="btn gold" data-act="excel">Download accounts (Excel)</button>` : ""}</div>
+    <div class="stats"><div class="stat"><b>${rs(u.month.cost_inr)}</b><span class="small muted">This month shown · AI calls: ${u.month.calls}</span></div>
+      <div class="stat"><b>${rs(u.total.cost_inr)}</b><span class="small muted">All time</span></div>
+      <div class="stat"><b>${rs(u.spent_inr)} / ${rs(u.cap_inr)}</b><span class="small muted">Used of this month's limit</span></div></div>
+    <div class="card">${u.rows.length ? `<table><tr><th>When</th><th>Who</th><th>File</th><th>Task</th><th>Model</th><th class="num">Pages</th><th class="num">Tokens</th><th class="num">Cost</th></tr>
+      ${u.rows.map((r) => `<tr><td class="small">${new Date(r.at * 1000).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td><td class="small">${esc(r.email)}</td><td class="small">${esc(r.file)}</td><td class="small">${esc(r.task)}</td>
+        <td class="small">${esc(r.model)}</td><td class="num">${r.pages || ""}</td><td class="num">${((r.tokens_in || 0) + (r.tokens_out || 0)).toLocaleString("en-IN")}</td><td class="num">${rs(r.cost_inr)}</td></tr>`).join("")}</table>` : `<div class="empty">No AI used this month.</div>`}</div>
+    <p class="small muted">The cost is what the AI provider reported, with no margin added.</p>`;
+}
+
+// ------------------------------------------------------------------ settings
+async function settingsView(main) {
+  const me = S.boot.me, test = S.boot.maths_test;
+  main.innerHTML = `<div class="bar"><h1>Settings</h1></div>
+    <div class="card"><h2>This computer</h2><div>Signed in as <b>${esc(me.owner ? "Owner (admin key)" : me.email)}</b></div><div class="small muted">Shared folder: ${esc(S.boot.folder || "not chosen")}</div>
+      <div class="bar" style="margin:8px 0 0"><button class="btn" data-act="choose-folder">Change folder</button>${me.owner ? "" : `<button class="btn" data-act="sign-out">Sign out</button>`}
+      ${can("upload") && S.boot.folder_ok ? `<button class="btn" data-act="bring-in">Bring in my old library</button>` : ""}<span class="grow"></span>
+      <button class="btn ghost" data-act="app-settings">App settings (admin key, folder, updates)</button>
+      <button class="btn ghost" data-act="old-studio">Old command center</button></div></div>
+    ${S.boot.folder_ok ? `<div class="card"><h2>Maths test</h2><p class="small">Before reading many maths files: upload one chapter with diagrams and one paper with its mark scheme, read them, and compare side by side.
+        It passes only if every number, fraction, power and mark is correct or flagged.</p>
+      <div>Result: ${test.model !== undefined ? badge(test.passed ? "approved" : "failed", `${test.passed ? "Passed" : "Not passed"} · ${test.model || "default model"} · ${test.by}`) : badge("draft", "Not done yet")}</div>
+      ${can("settings", "approve") ? `<div class="bar" style="margin:8px 0 0"><input id="t-model" placeholder="Model tested (blank = default)" size="34"><button class="btn good" data-act="maths-pass">It passed</button><button class="btn bad" data-act="maths-fail">It did not</button></div>` : ""}</div>` : ""}
+    <div id="admin"></div>`;
+  if (!can("manage_users", "settings")) return;
+  const [users, conf] = await Promise.all([can("manage_users") ? api("users") : null, can("settings") ? api("conf") : null]);
+  if (S.view !== "settings" || !$("#admin")) return;
+  S.users = users || []; S.conf = conf;
+  const roles = Object.keys(conf?.roles || { administrator: 1, subject_expert: 1, prompt_engineer: 1 });
+  const roleName = (r) => r.replaceAll("_", " ");
+  const models = conf ? Object.entries(conf.models) : [];
+  $("#admin").innerHTML = `${users ? `<div class="card"><h2>People</h2><table><tr><th>Email</th><th>Name</th><th>Roles</th><th></th></tr>
+      ${users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.name)}</td><td>${u.active ? esc(u.roles.map(roleName).join(", ")) : `<span class="flag">Removed</span>`}</td>
+        <td>${u.active ? `<button class="btn small bad" data-act="remove-user" data-id="${esc(u.email)}">Remove</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Only you so far.</td></tr>`}</table>
+      <div class="bar" style="margin:10px 0 0"><input id="u-email" placeholder="Google email" size="28"><input id="u-name" placeholder="Name" size="16">
+        ${roles.map((r) => `<label class="small"><input type="checkbox" data-role="${r}"> ${esc(roleName(r))}</label>`).join("")}<button class="btn gold" data-act="add-user">Add or change</button></div>
+      <p class="small muted">Also share the Google Drive CamJr folder with them. Give edit access only to people who upload: roles here cannot stop someone deleting files in Drive itself.</p></div>` : ""}
+    ${conf ? `<div class="card"><h2>AI</h2><label class="f">Most Studio may spend on AI in a month (₹)</label><input id="cap" value="${esc(conf.cap_inr)}" size="8">
+      <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, simulate; add /MATH, /SCI or /ENG for one subject.</label>
+      <textarea id="models" rows="4">${esc(models.map(([k, v]) => `${k} = ${v}`).join("\n"))}</textarea>
+      <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="save-ai">Save</button></div></div>
+    <div class="card"><h2>What each role may do</h2><table><tr><th></th>${roles.map((r) => `<th>${esc(roleName(r))}</th>`).join("")}</tr>
+      ${conf.permissions.map((p) => `<tr><td class="small">${esc(roleName(p))}</td>${roles.map((r) => `<td><input type="checkbox" data-perm="${r}|${p}"${conf.roles[r].includes(p) ? " checked" : ""}${r === "administrator" ? " disabled" : ""} aria-label="${r} ${p}"></td>`).join("")}</tr>`).join("")}</table>
+      <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="save-roles">Save roles</button></div></div>` : ""}`;
+}
+
+const VIEWS = { qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+  persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
+
+// ------------------------------------------------------------------ actions
+const done = async (promise, message) => { const r = await promise; if (r !== null) { if (message) toast(message); S.dirty = false; await render(); } return r; };
+const job = async (action, args) => { const r = await api(action, args); if (r && r !== true) showJob(r); return r; };
+const ownValues = () => Object.fromEntries($$("[data-own]").map((e) => [e.dataset.own, e.value]));
+async function savePrompt(full) {
+  const text = full !== undefined ? full : $("#full") ? $("#full").value : undefined;
+  return api("save_prompt", { lo_code: S.lo, mode: S.mode, own: $("[data-own]") ? ownValues() : null, full: text ?? null });
+}
+async function chat(key, action, args, input) {
+  const history = S[key], text = val(input);
+  if (!text || S.sending) return;
+  S.sending = true;
+  history.push({ role: "user", content: text });
+  $("#" + input).value = "";
+  $("#" + input).closest(".card").querySelector(".chat").insertAdjacentHTML("beforeend", `<div class="me">${esc(text)}</div><div class="muted">…</div>`);
+  const r = await api(action, { ...args, history });
+  S.sending = false;
+  if (r) history.push({ role: "assistant", content: r.text }); else history.pop();
+  const box = $("#" + input)?.closest(".card").querySelector(".chat");
+  if (box) box.innerHTML = history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("");
+}
+
+const ACT = {
+  go: async (el) => {
+    const extra = el.dataset.view === "prompts" ? { shared: null } : {};
+    if (S.legacy) { S.legacy = null; await raw("studio_home", {}); const boot = await api("boot"); if (boot) S.boot = boot; }
+    go(el.dataset.view, extra);
+  },
+  none: () => {},
+  close: closeModal,
+  yes: () => { closeModal(); S.then && S.then(); },
+  "hide-job": () => $("#job").classList.add("hidden"),
+  "sign-in": () => job("sign_in"),
+  "sign-out": async () => { await api("sign_out"); start(); },
+  "choose-folder": async () => { if (await api("choose_folder")) start(); },
+  open: (el) => { Object.assign(S, { rid: el.dataset.id, page: 1, role: "", item: null }); $("#main").scrollTop = 0; render(); },
+  back: () => go(S.view),
+  "upload-papers": async () => {
+    const pairs = await api("pick_papers");
+    if (!pairs || !pairs.length) return;
+    S.papers = pairs.map((p) => ({ qp: p.qp, ms: p.ms, origin: p.guess.year ? "official" : "school", subject: p.guess.subject || S.subject || "MATH", year: p.guess.year || "",
+      session: p.guess.session || "", paper: p.guess.paper || "", variant: p.guess.variant || "", chapter: "",
+      title: p.guess.year ? "" : (p.qp || p.ms).split(/[\\/]/).pop().replace(/\.pdf$/i, "") }));
+    papersDialog();
+  },
+  "add-papers": async () => {
+    $$("[data-paper]").forEach((card) => $$("[data-f]", card).forEach((e) => { S.papers[card.dataset.paper][e.dataset.f] = e.value.trim(); }));
+    const r = await api("add_papers", { papers: S.papers });
+    if (!r) return;
+    if (r.problems.length) { S.papers = S.papers.filter((p) => r.problems.some((x) => x.startsWith((p.qp || p.ms).split(/[\\/]/).pop() + ":"))); papersDialog(); toast(r.problems.join(" ")); }
+    else { closeModal(); toast(`${r.added.length} uploaded.`); }
+    render();
+  },
+  "upload-chapter": async () => { const f = await api("pick_pdf"); if (f && f !== true) chapterDialog(f); },
+  "add-chapter": async (el) => {
+    S.book = val("c-book");
+    const r = await api("add_chapter", { path: el.dataset.path, kind: S.view, subject: val("c-subject"), book: S.book, chapter_no: val("c-no"), chapter_name: val("c-name"), chapter: val("c-chapter") });
+    if (r) { closeModal(); render(); }
+  },
+  "read-selected": () => {
+    if (!S.sel.size) { toast("Tick the files to read first."); return; }
+    ask("Read with AI?", `${S.sel.size} file(s) will be read. This uses AI and costs money (see AI cost). What a person has already corrected is never overwritten.`, "Read", () => job("process", { rids: [...S.sel] }));
+  },
+  read: () => ask("Read with AI?", "This uses AI and costs money. What a person has already corrected is never overwritten.", "Read", () => job("process", { rids: [S.rid] })),
+  match: () => job("match", { rid: S.rid }),
+  generate: () => job("generate", { rid: S.rid, count: 8 }),
+  "add-ms": () => done(api("add_ms", { rid: S.rid })),
+  remove: () => ask("Remove this file?", "It disappears from Studio. The original PDF stays in the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
+  assign: () => done(api("assign", { rid: S.rid, email: val("assign") }), "Saved."),
+  "approve-doc": () => done(api("approve_document", { rid: S.rid }), "Approved."),
+  "set-total": () => done(api("set_total", { rid: S.rid, total: val("total") })),
+  dismiss: (el) => done(api("dismiss_check", { rid: S.rid, code: el.dataset.id })),
+  role: (el) => { S.role = el.dataset.id; S.page = 1; $$("[data-act=role]").forEach((b) => b.classList.toggle("on", b === el)); showPage(); },
+  prev: () => { if (S.page > 1) { S.page -= 1; showPage(); } },
+  next: () => { if (S.page < (S.res.files[S.role]?.pages || 1)) { S.page += 1; showPage(); } },
+  see: (el) => { S.role = S.res.type === "qp" ? "qp" : "chapter"; S.page = Number(el.dataset.page); showPage(); },
+  "see-ms": (el) => { S.role = "ms"; S.page = Number(el.dataset.page); showPage(); },
+  toggle: (el) => { const id = el.closest("[data-item]").dataset.item; S.item = S.item === id ? null : id; render(); },
+  save: (el, card) => { const v = itemValues(card); done(api("save_item", { iid: card.dataset.item, changes: v, note: v.note }), "Saved, not approved."); },
+  "save-approve": (el, card) => { const v = itemValues(card); done(api("save_item", { iid: card.dataset.item, changes: v, approve: true, note: v.note })); },
+  doubt: (el, card) => done(api("item_status", { iid: card.dataset.item, status: "doubt", note: itemValues(card).note })),
+  reject: (el, card) => done(api("item_status", { iid: card.dataset.item, status: "rejected", note: itemValues(card).note })),
+  history: async (el, card) => {
+    const h = await api("item_history", { iid: card.dataset.item });
+    if (h) modal(`<h2>History</h2>${h.map((e) => `<div class="small" style="margin-bottom:6px"><b>${day(e.at)} ${esc(e.by)}</b> ${esc(e.action)} ${esc(e.note)}${e.data.text ? `<pre>${esc(e.data.text)}</pre>` : ""}</div>`).join("")}<div class="bar"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+  },
+  "map-ok": (el, card) => done(api("map", { iid: card.dataset.item, action: "approve" })),
+  "map-reject": (el, card) => done(api("map", { iid: card.dataset.item, action: "reject" })),
+  "map-change": (el, card) => mapDialog(card.dataset.item),
+  "map-set": async (el) => {
+    const outcomes = $$("#modal input[type=checkbox]:checked").map((e) => e.value);
+    if (await api("map", { iid: el.dataset.id, action: "set", outcomes, reason: val("map-why") })) { closeModal(); render(); }
+  },
+  status: (el) => { S.filters.status = S.filters.status === el.dataset.id ? "" : el.dataset.id; render(); },
+  settle: (el) => done(api("settle", { kind: el.dataset.kind, rid: el.dataset.id, field: el.dataset.field, change: el.dataset.change })),
+  "open-prompt": (el) => { const o = S.boot.objectives.find((x) => x.lo_code === el.dataset.id); go("prompts", { lo: el.dataset.id, mode: el.dataset.mode, psubject: o?.subject, shared: null }); },
+  lo: (el) => { S.lo = el.dataset.id; S.shared = null; S.chat = []; S.dirty = false; render(); },
+  mode: (el) => { S.mode = el.dataset.id; S.chat = []; S.dirty = false; promptPanel(); },
+  "save-prompt": () => done(savePrompt(), "Draft saved."),
+  "approve-prompt": async () => {
+    if (can("prompts_edit") && S.dirty && (await savePrompt()) === null) return;
+    const r = await api("approve_prompts", { targets: [[S.lo, S.mode]] });
+    if (r) { toast(r.problems.join(" ") || "Approved. It reaches learners when you publish."); S.dirty = false; render(); }
+  },
+  "approve-chapter": (el) => {
+    const targets = S.pdata.objectives.filter((o) => o.chapter === el.dataset.id).flatMap((o) => S.pdata.modes.map((m) => [o.lo_code, m.id]));
+    ask("Approve every prompt of this chapter?", `${targets.length} prompts (each objective in each mode) are approved as they are now.`, "Approve", async () => {
+      const r = await api("approve_prompts", { targets });
+      if (r) { toast(`${r.approved} approved. ${r.problems.join(" ")}`); render(); }
+    });
+  },
+  "edit-full": () => done(savePrompt(S.prompt.assembled)),
+  unfull: () => ask("Go back to parts?", "Your hand-edited text is dropped from the draft. Approved versions stay.", "Go back", () => done(api("save_prompt", { lo_code: S.lo, mode: S.mode, full: "" }))),
+  exact: async () => {
+    if (S.dirty && (await savePrompt()) === null) return;
+    S.dirty = false;
+    const text = await api("exact_prompt", { lo_code: S.lo, mode: S.mode });
+    if (text) modal(`<h2>Exactly what is sent</h2><p class="small muted">With a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+  },
+  test: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; $("#extra").innerHTML = chatBox("pt", S.chat, "test-send", "Test this draft"); $("#pt").focus(); },
+  "test-send": () => chat("chat", "test_prompt", { lo_code: S.lo, mode: S.mode }, "pt"),
+  "sim-send": () => chat("sim", "simulate", {}, "sim"),
+  "clear-chat": (el) => { S.chat.length = 0; S.sim.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
+  shared: () => { S.shared = "general||"; S.dirty = false; sharedPanel(); },
+  "shared-close": () => { S.shared = null; S.dirty = false; render(); },
+  "shared-open": (el) => { S.shared = el.dataset.id; S.dirty = false; sharedPanel(); },
+  "save-shared": async () => { const [t, s, m] = [val("s-type"), val("s-subject"), val("s-mode")]; S.shared = `${t}|${s}|${m}`; done(api("save_shared", { type: t, subject: s, mode: m, text: $("#s-text").value }), "Draft saved."); },
+  "approve-shared": (el) => done(api("approve_shared", { id: el.dataset.id }), "Approved. It applies to every objective that uses it, from the next publish."),
+  seed: () => done(api("seed_shared"), "Drafts made. Read each one, then approve."),
+  modes: modesDialog,
+  "save-modes": async () => {
+    const modes = $$("#modal tr[data-modeid]").map((tr) => ({ id: tr.dataset.modeid, name: $("input", tr).value.trim(), material: $("[data-material]", tr).checked,
+      session_types: $$("[data-t]:checked", tr).map((e) => e.dataset.t) })).filter((m) => m.name);
+    if (await api("save_modes", { modes })) { closeModal(); render(); }
+  },
+  compare: async (el) => {
+    const text = await api("compare", { kind: el.dataset.kind, rid: el.dataset.id, a: Number(el.dataset.n), b: 0 });
+    if (text !== null) modal(`<h2>Version ${esc(el.dataset.n)} against the draft</h2><pre>${esc(typeof text === "string" && text ? text : "No difference.")}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+  },
+  restore: (el) => ask("Restore this version?", "It becomes your draft. Approve it to make it live.", "Restore", () => done(api("restore", { kind: el.dataset.kind, rid: el.dataset.id, n: Number(el.dataset.n) }))),
+  "save-persona": () => done(api("save_persona", { data: personaValues() }), "Draft saved."),
+  "approve-persona": async () => {
+    if (can("persona_edit") && S.dirty && (await api("save_persona", { data: personaValues() })) === null) return;
+    done(api("approve_persona"), "Approved. It reaches learners when you publish.");
+  },
+  chapter: (el) => { S.chapter = el.dataset.id; render(); },
+  "add-pictures": () => done(api("add_pictures", { chapter: S.chapter, alt: val("alt") })),
+  "paste-picture": () => done(api("paste_picture", { chapter: S.chapter, alt: val("alt") })),
+  "remove-picture": (el) => done(api("remove_picture", { pid: el.dataset.id })),
+  month: (el) => { S.month = Math.min(0, S.month + Number(el.dataset.id)); render(); },
+  excel: () => job("accounting_excel"),
+  "add-user": () => done(api("save_user", { email: val("u-email"), name: val("u-name"), roles: $$("[data-role]:checked").map((e) => e.dataset.role) }), "Saved."),
+  "remove-user": (el) => ask("Remove this person?", `${el.dataset.id} can no longer use AI or publish. Also stop sharing the Drive folder with them.`, "Remove", () => done(api("save_user", { email: el.dataset.id, roles: [], active: false }))),
+  "save-ai": () => {
+    const models = Object.fromEntries($("#models").value.split("\n").map((l) => l.split("=").map((x) => x.trim())).filter((x) => x.length === 2 && x[0] && x[1]));
+    done(api("save_conf", { changes: { cap_inr: Number(val("cap")), models } }), "Saved.");
+  },
+  "save-roles": () => {
+    const roles = {};
+    $$("[data-perm]").forEach((e) => { const [r, p] = e.dataset.perm.split("|"); roles[r] ||= []; if (e.checked) roles[r].push(p); });
+    done(api("save_conf", { changes: { roles } }), "Saved.");
+  },
+  "bring-in": () => ask("Bring in your old library?", "The original PDFs on this computer are copied into the shared folder. Nothing is read or charged until you press Read.", "Bring in", () => job("bring_in")),
+  "maths-pass": async () => { if (await api("maths_test", { passed: true, model: val("t-model") })) start(); },
+  "maths-fail": async () => { if (await api("maths_test", { passed: false, model: val("t-model") })) start(); },
+  "app-settings": () => { S.legacy = "settings"; raw("open_legacy", { page: "settings", card: "content" }); },
+  "old-studio": () => { window.location.href = "studio.html"; },
+  publish: async () => {
+    toast("Checking what would be published…");
+    const s = await api("publish_summary");
+    if (!s) return;
+    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nChapter pictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
+  },
+};
+
+document.addEventListener("click", (e) => {
+  if (e.target.matches("input[type=checkbox][data-sel]")) {
+    S.sel[e.target.checked ? "add" : "delete"](e.target.dataset.sel);
+    return;
+  }
+  const el = e.target.closest("[data-act]");
+  if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, el.closest("[data-item]"));
+});
+document.addEventListener("change", (e) => {
+  const id = e.target.id;
+  if (id === "f-subject") { S.subject = e.target.value; render(); }
+  else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }
+  else if (["r-subject", "r-type", "r-assigned", "r-since"].includes(id)) { S.filters[id.slice(2)] = e.target.value; render(); }
+  else if (["s-type", "s-subject", "s-mode"].includes(id)) { S.shared = `${val("s-type")}|${val("s-subject")}|${val("s-mode")}`; S.dirty = false; sharedPanel(); }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.matches("[data-f], [data-own], [data-p], [data-b], [data-trait], #full, #s-text, #scale") && !e.target.closest("#modal")) S.dirty = true;
+  if (e.target.dataset.trait) $("#v-" + e.target.dataset.trait).textContent = e.target.value;
+  if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset.enter) ACT[e.target.dataset.enter](e.target);
+  if (e.key === "Escape") closeModal();
+});
+
+function boot() {
+  // qt.webChannelTransport is provided by the app; the tests provide window.fakeBridge instead.
+  if (window.fakeBridge) { bridge = window.fakeBridge; bridge.event.connect(onEvent); start(); return; }
+  new QWebChannel(qt.webChannelTransport, (channel) => {
+    bridge = channel.objects.bridge;
+    bridge.event.connect(onEvent);
+    start();
+    raw("ready", {});
+  });
+}
+boot();

@@ -21,7 +21,8 @@
 // Optional (0.16.8): OPENROUTER_MGMT_KEY (lets the Studio see the OpenRouter balance left),
 // RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (learners top up with UPI), RAZORPAY_WEBHOOK_SECRET (instant confirmation).
 
-import { BriefError, buildBrief, charterProblem, cleanRequest, lessonProblem } from './brief.js';
+import { BriefError, buildBrief, charterProblem, cleanRequest, lessonProblem, sharedProblem, dropSourceNames } from './brief.js';
+import { studioRoutes, studioUser, studioMember, studioToken, need } from './studio.js';
 
 const DEFAULTS = {
   margin: 2.5,             // learners pay OpenRouter's cost x this (owner, 5 Dec 2026: 2.5; changed in the Studio any time)
@@ -608,13 +609,10 @@ async function chat(request, env, lessonHook = null) {
   let brief = '';
   if (lessonHook) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
-    const style = body.screen === 'notebook3' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}\n${HEARD_STYLE}`
-      : body.screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
-      : body.screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE;
     const last = body.messages[body.messages.length - 1];
     const dropped = last.role === 'user' && last.content === CHANGE_TEXT;
     const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
-    const extra = [style, body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
+    const extra = [screenStyle(body.screen), body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
       dropped ? CHANGE_NOW : '',
       stuck && !dropped && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
     brief = [await lessonHook(body), ...extra].join('\n\n');
@@ -696,6 +694,9 @@ async function chat(request, env, lessonHook = null) {
         usage.completion_tokens || 0, ledgerId, ref),
     env.DB.prepare('UPDATE accounts SET balance = balance + ?1 + (SELECT amount FROM ledger WHERE id = ?2) WHERE id = ?3')
       .bind(hold, ledgerId, acc.id),
+    // for the accounts (10 Dec 2026): today's rupee rate and the topic of this message
+    env.DB.prepare('INSERT OR REPLACE INTO usage_meta (ledger_id, inr_per_usd, topic) VALUES (?, ?, ?)')
+      .bind(ledgerId, settings.inr_per_usd, lessonHook && Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String).join(', ').slice(0, 130) : null),
   ]);
   const charge = -(await env.DB.prepare('SELECT amount FROM ledger WHERE id = ?').bind(ledgerId).first()).amount;
   const after = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
@@ -758,7 +759,8 @@ async function loadLesson(env, codes) {
   if (!charter) throw new HttpError(503, 'lessons_empty', 'The lesson wording has not been published yet.');
   const lessons = {};
   for (const c of codes) lessons[c] = await getBlob(db, meta.version, 'objective', c);
-  return { meta, charter, lessons };
+  const shared = Object.values(lessons).some((o) => o && o.studio) ? await getBlob(db, meta.version, 'studio', 'shared') : null;
+  return { meta, charter, lessons, shared };
 }
 
 function briefFailure(e) {
@@ -771,10 +773,37 @@ function lessonHook(env) {
   return async (body) => {
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
-      const { charter, lessons } = await loadLesson(env, codes);
-      return buildBrief(charter, lessons, cleanRequest(body, charter)).text;
+      const { charter, lessons, shared } = await loadLesson(env, codes);
+      return buildBrief(charter, lessons, cleanRequest(body, charter), shared).text;
     } catch (e) { throw briefFailure(e); }
   };
+}
+
+function screenStyle(screen) {
+  return screen === 'notebook3' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}\n${HEARD_STYLE}`
+    : screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
+    : screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE;
+}
+
+// Studio's "show me exactly what would be sent" for a prompt that is not published yet: the same builder as a real
+// lesson, with a made-up new student. Nothing is stored.
+async function studioPreview(request, env) {
+  const body = await readJson(request);
+  const db = needLessons(env);
+  const meta = await lessonMeta(db);
+  const charter = body.charter && !charterProblem(body.charter) ? body.charter : meta ? await getBlob(db, meta.version, 'charter', 'charter') : null;
+  if (!charter) throw new HttpError(503, 'lessons_empty', 'Publish the lessons once first, so the server has the lesson wording.');
+  const o = body.objective;
+  const problem = lessonProblem(o) || sharedProblem(body.shared || { parts: {} });
+  if (problem) throw new HttpError(400, 'bad_preview', problem);
+  try {
+    const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type, mode: body.mode,
+      session_ref: 'studio-test', snapshot: body.snapshot }, charter);
+    const built = buildBrief(charter, { [o.lo_code]: o }, req, body.shared || null);
+    const text = [SAFETY_PROMPT, built.text, screenStyle('notebook3'), o.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES]
+      .filter(Boolean).join('\n\n');
+    return reply({ text, chars: text.length });
+  } catch (e) { throw briefFailure(e); }
 }
 
 async function lessonChat(request, env) {
@@ -800,6 +829,22 @@ async function learnerMenu(request, env) {
   const menu = meta ? await getBlob(db, meta.version, 'menu', 'menu') : null;
   if (!menu) throw new HttpError(404, 'no_menu', 'The list of topics has not been published yet.');
   return reply({ version: meta.version, menu });
+}
+
+const PICTURE_ID = /^[a-f0-9]{12,40}$/;
+
+async function learnerPictures(request, env, id) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const db = needLessons(env);
+  const meta = await lessonMeta(db);
+  if (id) {
+    const data = meta && PICTURE_ID.test(id) ? await getBlob(db, meta.version, 'picture', id) : null;
+    if (!data) throw new HttpError(404, 'no_picture', 'No such picture.');
+    return reply({ id, data });
+  }
+  const index = meta ? await getBlob(db, meta.version, 'pictures', 'index') : null;
+  return reply({ version: meta ? meta.version : 0, index: index || { chapters: {}, topics: {} } });
 }
 
 async function lessonAdmin(request, env, path) {
@@ -841,6 +886,35 @@ async function lessonAdmin(request, env, path) {
     await putBlob(db, version, 'menu', 'menu', body.menu);
     return reply({ ok: true });
   }
+  if (path === '/v1/admin/lessons/studio' && m === 'PUT') {
+    // Shared parts of the approved Studio prompts (persona, general rules ...), stored once.
+    const body = await readJson(request);
+    const version = await staged(body.version);
+    const problem = sharedProblem(body.shared);
+    if (problem) throw new HttpError(400, 'bad_shared', problem);
+    await putBlob(db, version, 'studio', 'shared', body.shared);
+    return reply({ ok: true });
+  }
+  if (path === '/v1/admin/lessons/pictures' && m === 'PUT') {
+    // Chapter pictures for the learner's topic card: which chapter each topic is in, and each chapter's pictures.
+    const body = await readJson(request);
+    const version = await staged(body.version);
+    const index = body.index;
+    if (!index || typeof index.chapters !== 'object' || typeof index.topics !== 'object' || JSON.stringify(index).length > 500000) {
+      throw new HttpError(400, 'bad_pictures', 'The list of pictures is not right.');
+    }
+    await putBlob(db, version, 'pictures', 'index', index);
+    return reply({ ok: true });
+  }
+  if (path === '/v1/admin/lessons/picture' && m === 'PUT') {
+    const body = await readJson(request);
+    const version = await staged(body.version);
+    if (!PICTURE_ID.test(String(body.id)) || typeof body.data !== 'string' || body.data.length > 600000 || !/^[A-Za-z0-9+/=]+$/.test(body.data)) {
+      throw new HttpError(400, 'bad_picture', 'A picture must be a small JPEG.');
+    }
+    await putBlob(db, version, 'picture', body.id, body.data);
+    return reply({ ok: true });
+  }
   if (path === '/v1/admin/lessons/objectives' && m === 'POST') {
     const body = await readJson(request);
     const version = await staged(body.version);
@@ -851,6 +925,7 @@ async function lessonAdmin(request, env, path) {
       if (problem) throw new HttpError(400, 'bad_objectives', problem);
     }
     for (const o of list) {
+      dropSourceNames(o);
       await putBlob(db, version, 'objective', o.lo_code, o);
       await db.prepare('INSERT OR REPLACE INTO lesson_index (version, lo_code, subject) VALUES (?, ?, ?)').bind(version, o.lo_code, o.subject).run();
     }
@@ -881,8 +956,8 @@ async function lessonAdmin(request, env, path) {
     const body = await readJson(request);
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
-      const { meta, charter, lessons } = await loadLesson(env, codes);
-      const built = buildBrief(charter, lessons, cleanRequest(body, charter));
+      const { meta, charter, lessons, shared } = await loadLesson(env, codes);
+      const built = buildBrief(charter, lessons, cleanRequest(body, charter), shared);
       return reply({ version: meta.version, chars: built.chars, examples: built.examples, scope: built.scope,
         omitted: built.omitted, template_version: built.template_version, text: built.text });
     } catch (e) { throw briefFailure(e); }
@@ -960,7 +1035,7 @@ async function authStart(request, env) {
   await env.DB.prepare('DELETE FROM signins WHERE created_at < ?').bind(t - 86400).run();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM signins WHERE created_at > ?').bind(t - 600).first();
   if (recent.n > 300) throw new HttpError(429, 'slow_down', 'Too many sign-ins just now. Try again in a few minutes.');
-  const id = randomHex(16);
+  const id = (body.studio === true ? 'S' : '') + randomHex(16);     // 'S…': a CamJr Studio sign-in
   await env.DB.prepare('INSERT INTO signins (id, key_hash, nonce, status, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, await sha256hex(body.poll_key), randomHex(16), 'pending', t).run();
   return reply({ id, url: `${publicBase(env)}/v1/auth/google/begin?s=${id}`, expires_in: 600 });
@@ -1017,6 +1092,13 @@ async function googleCallback(request, env) {
       || typeof claims.sub !== 'string' || !claims.sub || !emailOk) return failed('bad_token');
   const t = now();
   const name = typeof claims.name === 'string' ? claims.name.slice(0, 100) : null;
+  if (id.startsWith('S')) {
+    // Studio: only people on the owner's list. No parent record is made.
+    const member = await studioMember(env, claims.email);
+    if (!member) return failed('not_a_member');
+    await env.DB.prepare("UPDATE signins SET status = 'done', parent_id = ? WHERE id = ? AND status = 'pending'").bind(`studio:${member.email}`, id).run();
+    return page(200, 'You are signed in', `Signed in as ${claims.email}. You can close this tab and go back to CamJr Studio.`);
+  }
   await env.DB.prepare(`INSERT INTO parents (id, google_sub, email, name, created_at, last_login) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
       ON CONFLICT(google_sub) DO UPDATE SET email = excluded.email, name = excluded.name, last_login = excluded.last_login`)
     .bind('p' + randomHex(8), claims.sub, claims.email, name, t).run();
@@ -1053,6 +1135,10 @@ async function authPoll(request, env, id) {
   // done: hand the token over once.
   const taken = await env.DB.prepare("UPDATE signins SET status = 'used' WHERE id = ? AND status = 'done'").bind(id).run();
   if (!taken.meta.changes) return reply({ status: 'used' });
+  if (id.startsWith('S')) {
+    const email = String(row.parent_id).slice('studio:'.length);
+    return reply({ status: 'done', studio_token: await studioToken(env, STUDIO, email), email });
+  }
   const parent = await env.DB.prepare('SELECT email, name FROM parents WHERE id = ?').bind(row.parent_id).first();
   return reply({ status: 'done', parent_token: await parentToken(env, row.parent_id), email: parent.email, name: parent.name,
     expires_in: PARENT_TOKEN_SECONDS });
@@ -1306,6 +1392,12 @@ function requireAdmin(request, env) {
 }
 
 async function admin(request, env, path) {
+  // A Studio user whose role allows it may publish lessons; everything else here needs the owner's key.
+  if (!request.headers.get('x-admin-key') && (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/'))
+      && (request.headers.get('authorization') || '').startsWith('Bearer T.')) {
+    need(await studioUser(request, env, STUDIO), STUDIO, 'publish');
+    return await lessonAdmin(request, env, path);
+  }
   requireAdmin(request, env);
   const db = env.DB;
   if (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/')) return await lessonAdmin(request, env, path);
@@ -1429,6 +1521,9 @@ async function admin(request, env, path) {
 }
 
 // ------------------------------------------------------------------ routing
+// what studio.js borrows from here
+const STUDIO = { reply, fail, HttpError, readJson, now, hmac, sameText, loadSettings, requireAdmin, preview: studioPreview };
+
 export default {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
@@ -1449,10 +1544,13 @@ export default {
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
+      if (path === '/v1/pictures' && request.method === 'GET') return await learnerPictures(request, env, '');
+      if (path.startsWith('/v1/pictures/') && request.method === 'GET') return await learnerPictures(request, env, path.slice(13));
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);
       if (path === '/v1/lesson' && request.method === 'POST') return await lessonChat(request, env);
       if (path === '/v1/topup' && request.method === 'POST') return await topupCreate(request, env);
       if (path.startsWith('/v1/topup/') && request.method === 'GET') return await topupStatus(request, env, decodeURIComponent(path.slice(10)));
+      if (path.startsWith('/v1/studio/')) return await studioRoutes(request, env, path, STUDIO);
       if (path.startsWith('/v1/admin/')) return await admin(request, env, path);
       return fail(404, 'not_found', 'Unknown request.');
     } catch (e) {

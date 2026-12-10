@@ -1,0 +1,47 @@
+"""The learner's copy of the chapter pictures: fetched whole, one shown at random, cartoons kept elsewhere."""
+import base64
+from types import SimpleNamespace
+
+import pytest
+
+from app.core import chapter_pictures as cp
+
+A, B = "a" * 16, "b" * 16
+
+
+class Server:
+    def __init__(self, version, ids, fail=False):
+        self.version, self.ids, self.fail, self.fetched = version, ids, fail, []
+
+    def pictures(self):
+        pics = [{"id": i, "alt": "alt " + i[0]} for i in self.ids]
+        return {"version": self.version, "index": {"chapters": {"MATH:Number": pics}, "topics": {"9Ni.01": "MATH:Number"}} if pics else {"chapters": {}, "topics": {}}}
+
+    def picture(self, pid):
+        if self.fail:
+            raise OSError("lost")
+        self.fetched.append(pid)
+        return {"id": pid, "data": base64.b64encode(pid.encode()).decode()}
+
+
+def test_pictures_arrive_once_are_picked_at_random_and_old_ones_go(tmp_path):
+    paths = SimpleNamespace(root=tmp_path)
+    assert cp.pick(paths, "9Ni.01") is None
+    one = Server(1, [A, B])
+    assert cp.sync(one, paths) and one.fetched == [A, B]
+    assert not cp.sync(one, paths) and one.fetched == [A, B]
+    assert cp.pick(paths, "9Ni.01", choose=lambda x: x[0])["alt"] == "alt a"
+    assert cp.pick(paths, "9Ni.01", choose=lambda x: x[-1])["alt"] == "alt b"
+    assert cp.pick(paths, "9Zz.09") is None
+    with pytest.raises(OSError):
+        cp.sync(Server(2, [A, "c" * 16], fail=True), paths)
+    assert cp.pick(paths, "9Ni.01", choose=lambda x: x[-1])["alt"] == "alt b"      # the old set stays
+    assert cp.sync(Server(3, []), paths) and cp.pick(paths, "9Ni.01") is None
+    assert not list(cp.folder(paths).glob("*.jpg"))
+
+
+def test_an_odd_id_from_the_server_never_becomes_a_file_name(tmp_path):
+    paths = SimpleNamespace(root=tmp_path / "d")
+    bad = Server(1, ["../../evil"])
+    cp.sync(bad, paths)
+    assert not bad.fetched and cp.pick(paths, "9Ni.01") is None

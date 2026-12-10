@@ -59,7 +59,7 @@ def test_scope_from_textbook_and_workbook_with_stretch_last(env):
     db.repo.execute("UPDATE content_items SET review_status='verified' WHERE item_key=?", (key,))
     _, b = _session(db, settings)
     scope = b.text.split("## Scope of teaching")[1].split("## ")[0]
-    assert "add the indices" in scope and "Maths Learner Book 9, page 21" in scope
+    assert "add the indices" in scope and "[textbook]" in scope and "Maths Learner Book 9" not in scope
     assert "Stretch (last, optional, at most ~20% of the time)" in b.text
     assert "after the in-scope content is done" in b.text
     assert any(i["kind"] == "book page" for i in b.included)

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 from app import support
 from app.config import APP_VERSION, SUBJECTS
-from app.core import cartoons, chapters, curriculum, pathway, planner, repository, scoring, sessions
+from app.core import cartoons, chapter_pictures, chapters, curriculum, pathway, planner, repository, scoring, sessions
 from app.premium.lesson import lesson_mode
 
 SUBJECT_KEYS = {"MATH": "math", "ENG": "eng", "SCI": "sci"}
@@ -329,6 +329,15 @@ def learn(ctx, subject: str | None = None) -> dict:
             "top": [r["lo_id"] for r in recs]}
 
 
+def _artwork(paths, code: str) -> dict | None:
+    """The topic card's picture: one of the chapter's pictures at random, else the topic's cartoon. Words stay."""
+    card = cartoons.get(paths, code)
+    picture = chapter_pictures.pick(paths, code)
+    if not picture:
+        return card
+    return {"about": (card or {}).get("about", ""), **picture}
+
+
 def objective(ctx, lo_id: int) -> dict:
     db = ctx.db
     o = curriculum.objective(db, lo_id=lo_id)
@@ -351,7 +360,7 @@ def objective(ctx, lo_id: int) -> dict:
     from app.config import PROVIDERS
     return {**b, "subject_code": subject, "state": _state(o), "session_type": stype,
             "plain": (o.get("plain_language") or "").strip(), "steps": thinking_steps(db, subject, lo_id),
-            "cartoon": cartoons.get(ctx.paths, o["lo_code"]),
+            "cartoon": _artwork(db.paths, o["lo_code"]),
             "types": [{"key": k, "word": TYPE_WORD[k], "icon": TYPE_ICON[k]} for k in
                       ("retrieval", "practice", "tutoring", "reassessment", "diagnosis")],
             "last_score": o.get("latest_score_pct"), "sessions": n_sessions,

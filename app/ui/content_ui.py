@@ -734,6 +734,35 @@ class MenuChecker(QObject):
         return True
 
 
+class PictureChecker(QObject):
+    """Fetches new chapter pictures on a background thread; only files are touched, never the database."""
+    done = Signal(bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.busy = False
+
+    def start(self, client, paths) -> bool:
+        if self.busy:
+            return False
+        self.busy = True
+        import threading
+
+        from app.core import chapter_pictures
+
+        def run():
+            try:
+                changed = chapter_pictures.sync(client, paths)
+            except Exception as exc:  # noqa: BLE001 - pictures are a nicety; try again later
+                from app.logging_setup import get_logger
+                get_logger().info("Chapter pictures: %s", exc)
+                changed = False
+            self.busy = False
+            self.done.emit(changed)
+        threading.Thread(target=run, name="picture-check", daemon=True).start()
+        return True
+
+
 class RemoteChecker(QObject):
     """Looks for new content through the connection on a background thread (never blocks the window)."""
     done = Signal(object, object)            # list of RemotePack or None, error text or None

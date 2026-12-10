@@ -142,3 +142,45 @@ CREATE TABLE IF NOT EXISTS claims (
   amount      INTEGER NOT NULL,
   at          INTEGER NOT NULL
 );
+
+-- ---------------------------------------------------------------- CamJr Studio (10 Dec 2026)
+-- Who may use Studio's AI and publishing. roles is a JSON list, e.g. ["subject_expert"].
+CREATE TABLE IF NOT EXISTS studio_users (
+  email    TEXT PRIMARY KEY,
+  name     TEXT,
+  roles    TEXT NOT NULL,
+  active   INTEGER NOT NULL DEFAULT 1,
+  added_at INTEGER NOT NULL
+);
+
+-- One row per AI call from Studio: the money log. Nothing of what was sent or answered is kept.
+CREATE TABLE IF NOT EXISTS studio_usage (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          INTEGER NOT NULL,
+  email       TEXT NOT NULL,
+  task        TEXT NOT NULL,
+  file        TEXT,
+  subject     TEXT,
+  model       TEXT,
+  pages       INTEGER,
+  tokens_in   INTEGER,
+  tokens_out  INTEGER,
+  cost_usd    REAL NOT NULL DEFAULT 0,
+  inr_per_usd REAL NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'held',   -- held, done, released
+  reason      TEXT
+);
+CREATE INDEX IF NOT EXISTS studio_usage_at ON studio_usage(at);
+
+-- One row: monthly spending cap, models per task, what each role may do.
+CREATE TABLE IF NOT EXISTS studio_conf (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  json TEXT NOT NULL
+);
+
+-- Extra facts about a learner's charged message, for the accounts: the rupee rate of that day and the topic.
+CREATE TABLE IF NOT EXISTS usage_meta (
+  ledger_id   INTEGER PRIMARY KEY,
+  inr_per_usd REAL NOT NULL,
+  topic       TEXT
+);
