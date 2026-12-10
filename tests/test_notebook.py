@@ -132,3 +132,57 @@ def test_a_dropped_question_is_not_written_in_the_notebook():
                          {"role": "assistant", "content": second}])
     assert [b["type"] for b in s["board"]] == ["question"]
     assert not any(b["type"] == "answer" for p in s["earlier"] for b in p["blocks"])
+
+
+# ------------------------------------------------------------------ 0.32.6: attempts, "You said", and going round in circles
+def u(text):
+    return {"role": "user", "content": text}
+
+
+ASKED = a('<say>Try this.</say><notebook action="new">\n? What is a theme?\n</notebook><state>open</state>'
+          '<heard>attempt</heard>')
+KEPT = a('<say>Nearly.</say><notebook action="keep"></notebook><state>open</state><heard>attempt</heard>')
+EASIER = a('<say>Fair.</say><notebook action="next">\n? Which one is an idea?\n</notebook><state>open</state>'
+           '<heard>other</heard>')
+
+
+def test_the_heard_part_is_read_and_never_reaches_the_screen():
+    p = notebook.parse('<say>Hi.</say><notebook action="new">\n? One?\n</notebook><state>open</state>'
+                       '<heard>attempt</heard>')
+    assert p["heard"] == "attempt" and [b["type"] for b in p["blocks"]] == ["question"] and "heard" not in p["say"]
+    for text in ('<say>Hi.</say><notebook action="new">\n? One?\n<heard>other</heard>\n</notebook><state>open</state>',
+                 '<say>Hi.</say><notebook action="new">\n? One?\n</notebook><state>open</state>\n<heard>other'):
+        q = notebook.parse(text)
+        assert q["heard"] == "other" and [b["type"] for b in q["blocks"]] == ["question"], text
+    assert notebook.parse("<say>Hi.</say><state>open</state>")["heard"] is None        # an older reply: nothing changes
+
+
+def test_a_message_that_is_not_an_attempt_is_kept_as_you_said_and_nothing_is_learned_from_it():
+    complaint = u("how would i know, you have not taught me")
+    s = notebook.screen([ASKED, complaint, EASIER])
+    assert s["earlier"][0]["blocks"][-1] == {"type": "said", "text": complaint["content"]}
+    assert [b["type"] for b in s["board"]] == ["question"] and s["board"][0]["text"] == "Which one is an idea?"
+    assert s["learned"] == []
+    # a wrong or guessing try is still an answer; so is any reply that does not say
+    s = notebook.screen([ASKED, u("a big idea"), KEPT])
+    assert s["board"][-1] == {"type": "answer", "text": "a big idea"}
+    plain = a('<say>Nearly.</say><notebook action="keep"></notebook><state>open</state>')
+    assert notebook.screen([ASKED, u("a big idea"), plain])["board"][-1]["type"] == "answer"
+
+
+def test_the_tries_on_one_question_are_counted_and_start_again_with_a_new_question():
+    assert notebook.screen([ASKED])["tries"] == 0
+    assert notebook.screen([ASKED, u("one")])["tries"] == 1
+    assert notebook.screen([ASKED, u("one"), KEPT, u("two")])["tries"] == 2
+    assert notebook.screen([ASKED, u("one"), KEPT, u("two"), EASIER])["tries"] == 0          # a new question
+    solved = a('<say>Yes.</say><notebook action="add">\n= A big idea\n</notebook><state>solved</state>')
+    assert notebook.screen([ASKED, u("one"), KEPT, u("two"), solved])["tries"] == 0
+    # the opening line, before anything is on the screen, is not a try
+    assert notebook.screen([u("Hello, I am ready to start."), ASKED])["tries"] == 0
+
+
+def test_tries_after_counts_the_message_about_to_be_sent_but_not_the_apps_own_buttons():
+    chat = [u("Hello, I am ready to start."), ASKED, u("one"), KEPT]
+    assert notebook.tries_after(chat, "two") == 2 and notebook.tries_after(chat[:2], "one") == 1
+    for button in notebook.COMMANDS:
+        assert notebook.tries_after(chat, button) == 0

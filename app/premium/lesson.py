@@ -17,12 +17,14 @@ from app.config import Settings
 from app.core import curriculum, repository, sessions
 from app.db.connection import Database
 from app.logging_setup import get_logger
+from app.premium import notebook
 from app.premium.client import PremiumClient, PremiumError, Reply
 
 LESSON_PROVIDER = "claude"        # lessons use the report wrapper of this workflow: <session_report> ... </session_report>
 START_TEXT = "Hello, I am ready to start."
 END_TEXT = "END SESSION"
-SCREEN = "notebook2"              # tells the server this app shows spoken line + notebook (app/premium/notebook.py)
+SCREEN = "notebook3"              # tells the server this app shows spoken line + notebook (app/premium/notebook.py) and
+#                                   reads <heard> (0.32.6); "notebook2" apps do not, so they are never sent that part
 
 
 class LessonError(Exception):
@@ -122,6 +124,10 @@ class LessonChat:
         body = lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": content}])
         if report:
             body["report"] = True          # 0.25.0: the server allows a longer reply for the session report
+        else:
+            tries = notebook.tries_after(self.messages, text)
+            if tries >= 2:                 # 0.32.6: the same question, a second message or more: the server insists on a smaller step
+                body["stuck"] = tries
         return body
 
     def deliver(self, body: dict) -> Reply:

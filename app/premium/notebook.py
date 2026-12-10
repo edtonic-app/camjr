@@ -5,6 +5,7 @@ The server asks the tutor to answer in three marked parts:
     <notebook action="new|next|add|keep">what the learner studies, one item a line</notebook>
     <state>open|solved|shown|finished</state>
     <learned how="got|shown">one thing the learner has just learned</learned>   (only when there is one; 0.23.0)
+    <heard>attempt|other</heard>   (0.32.6: was the learner's message an attempt at the question, or something else)
 A model does not always follow a format, so everything here is forgiving: text without the marks still reaches the
 notebook, and nothing the tutor wrote is thrown away. Pure functions, no screens.
 """
@@ -18,8 +19,10 @@ BOARD = re.compile(r"<notebook([^>]*)>(.*?)(?:</notebook>|(?=<state>)|(?=<say>)|
 STATE = re.compile(r"<state>\s*(\w+)\s*(?:</state>)?", re.I)
 SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
 LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.I)
+HEARD = re.compile(r"<heard>\s*(\w*)\s*(?:</heard>)?", re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
+HEARD_WORDS = ("attempt", "other")
 CUE = "Look at the question on the right and answer it."
 # sentences a model writes in the notebook that are really the tutor talking
 TALK = re.compile(r"^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)", re.I)
@@ -113,6 +116,9 @@ def _tidy(p: dict, cue: bool) -> dict:
 def _read(content: str) -> dict:
     """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
     text = REPORT.sub("", content or "").strip()
+    h = HEARD.search(text)
+    heard = h.group(1).lower() if h and h.group(1).lower() in HEARD_WORDS else None
+    text = HEARD.sub("", text).strip()                 # whatever it holds, it is never shown
     say, board, state = SAY.search(text), BOARD.search(text), STATE.search(text)
     state_word = state.group(1).lower() if state and state.group(1).lower() in STATES else None
     if say or board:
@@ -126,13 +132,14 @@ def _read(content: str) -> dict:
         if extra and action == "keep":
             action = "add"
         return {"say": _plain(say.group(1)) if say else "", "action": action, "blocks": found + extra,
-                "state": state_word}
+                "state": state_word, "heard": heard}
     # no marks at all (an older reply, or the model ignored the format)
     m = re.match(r"([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$", text)
     if m and 0 < len(m.group(1).strip()) <= 220 and m.group(2).strip():
-        return {"say": _plain(m.group(1)), "action": "next", "blocks": blocks(m.group(2)), "state": state_word}
+        return {"say": _plain(m.group(1)), "action": "next", "blocks": blocks(m.group(2)), "state": state_word,
+                "heard": heard}
     found = blocks(text)
-    return {"say": "", "action": "next" if found else "keep", "blocks": found, "state": state_word}
+    return {"say": "", "action": "next" if found else "keep", "blocks": found, "state": state_word, "heard": heard}
 
 
 def learned(content: str) -> list[dict]:
@@ -175,6 +182,7 @@ def screen(messages: list[dict]) -> dict:
     say, state, finished, fresh, turns, page = "", "open", False, 0, 0, 0
     asked, wins, earlier = "", {}, []
     answered = False                                          # has the learner answered since the tutor last spoke?
+    tries = 0                                                 # messages on the question now on the screen (0.32.6)
     for m in messages:
         if m.get("role") != "assistant":
             # the learner's own words stay in the notebook, under what they were answering
@@ -182,8 +190,14 @@ def screen(messages: list[dict]) -> dict:
             answered = bool(board) and is_answer(text)
             if answered:
                 board = board + [{"type": "answer", "text": text}]
+                tries += 1
             continue
         p = parse(m.get("content", ""))
+        # 0.32.6: the tutor says whether that message was an attempt. A question, "I do not know" or a complaint is
+        # kept on the page as "You said", is not an answer, and nothing can have been learned from it.
+        if answered and p.get("heard") == "other" and board and board[-1]["type"] == "answer":
+            board = board[:-1] + [{"type": "said", "text": board[-1]["text"]}]
+            answered = False
         noted = learned(m.get("content", ""))
         if not p["say"] and not p["blocks"] and not p["state"]:
             continue                                  # only the report
@@ -224,8 +238,20 @@ def screen(messages: list[dict]) -> dict:
             board = board + p["blocks"]
         state = p["state"] or "open"
         finished = finished or state == "finished"
+        # a new question, or the tutor taking over (solved, shown, finished), starts the count again
+        if (p["action"] != "keep" and any(b["type"] == "question" for b in p["blocks"])) \
+                or state in ("solved", "shown", "finished"):
+            tries = 0
     return {"say": say, "board": board, "state": state, "finished": finished, "fresh": fresh, "turns": turns,
-            "page": page, "learned": list(wins.values()), "earlier": earlier}
+            "page": page, "learned": list(wins.values()), "earlier": earlier, "tries": tries}
+
+
+def tries_after(messages: list[dict], text: str) -> int:
+    """How many messages the learner will have sent on the question now on the screen, counting `text`.
+    Sent with the message so the server can insist on a smaller step when the learner is going round in circles."""
+    if not is_answer(text):
+        return 0
+    return screen(list(messages) + [{"role": "user", "content": text}])["tries"]
 
 
 def as_text(content: str) -> str:

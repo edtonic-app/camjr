@@ -994,6 +994,27 @@ test('lessons: the learner can drop a question; English gets its question rules 
   assert.equal(sent.max_tokens, 4000);
 });
 
+test('lessons: a learner going round in circles is sent to a smaller step, and only notebook3 apps get the heard part (0.32.6)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-LS12'), hex('board-LS12'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  ai.calls.length = 0;
+  await lessonMsg(a.data.token, { screen: 'notebook3' });
+  await lessonMsg(a.data.token, { screen: 'notebook2', stuck: 2 });
+  await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 2 });
+  await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 'lots' });
+  await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 3, messages: [{ role: 'user', content: 'Give me a different question.' }] });
+  await lessonMsg(a.data.token, { screen: 'notebook1', stuck: 4 });
+  const [first, old, stuck, junk, dropped, older] = ai.calls.map((c) => c.body.messages[0].content);
+  assert.ok(first.includes('CHANGING THE QUESTION') && first.includes('<heard>attempt</heard>') && !first.includes('NOW SENT'));
+  assert.ok(!old.includes('<heard>') && old.includes('CHANGING THE QUESTION'));              // an older app is never sent a part it would show
+  assert.ok(stuck.includes('THE LEARNER HAS NOW SENT 2 MESSAGES ON THE SAME QUESTION') && stuck.includes('action next'));
+  assert.ok(!junk.includes('NOW SENT'));                                                       // only a whole number from 2 up counts
+  assert.ok(dropped.includes('THE LEARNER HAS JUST DROPPED') && !dropped.includes('NOW SENT'));
+  assert.ok(older.includes('NOW SENT 4 MESSAGES'));                                           // the older notebook screens have next too
+});
+
 test("lessons: the learner's session plan sets the minutes and the order (0.28.0)", async () => {
   await publish();
   const p = await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {

@@ -133,6 +133,7 @@ const Lesson = (() => {
   function block(b) {
     const d = el("div", "block b-" + b.type);
     if (b.type === "answer") { d.append(el("h3", "", "Your answer"), el("div", "", b.text)); return d; }
+    if (b.type === "said") { d.append(el("h3", "", "You said"), el("div", "", b.text)); return d; }   // 0.32.6: not an attempt
     if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
     else if (b.type === "table") {
       const table = el("table");

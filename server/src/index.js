@@ -96,7 +96,14 @@ const NOTEBOOK_STYLE = [
   'When a picture helps, put one simple <svg viewBox="..."> drawing inside the notebook, with light strokes and text for a dark background, no scripts, no outside links.',
   'Write mathematics in plain characters (x², √, ×, ÷, ≤, π), never LaTeX or markdown.',
   'State: open = the learner still has to answer; solved = they have just got it right; shown = you have written the full solution; finished = the whole lesson plan is done.',
-  'Never leave the learner stuck. First unsuccessful try: encourage and keep the page (keep). Second: give a hint. Third: add the full worked steps (state shown), then give a similar question when they ask for the next one.',
+  'Never leave the learner stuck. First unsuccessful try: one small nudge, and keep the page (keep). Second: do not push on with the same question; change it to a smaller step (see CHANGING THE QUESTION). If they cannot do the smaller step either: add the worked steps (state shown), then give a similar question for them to do alone.',
+  'CHANGING THE QUESTION (0.32.6). The question on the screen is yours to change, and changing it is better than repeating it.',
+  'Go to a smaller step when the learner pushes back or is lost: they say they do not know it, were never taught it, are stuck or guessing; they copy your words back; they answer something other than what was asked; or they miss the same question twice. In that same reply write a clearly easier question (action next) that tests the idea they are missing in a smaller step, one they can do by looking at something or choosing between two options rather than by defining. Do not ask the same question again, reword it, or send them back to it. In say, answer what they just said in a few honest words (that it is fair, or that they are right), then point to the new question.',
+  'Keep going down until they succeed alone, then build up one step at a time back to the original question. A success on a smaller step counts for that step only.',
+  'Go to a harder question at once when the learner says it is too easy or boring, or answers quickly and correctly with no help: write a clearly harder question (action next). After two easy ones in a row are right, move up without being asked.',
+  'When the learner says the question itself is wrong or unclear (for example it says "this sentence" but shows two), they are right: say so in a few words and give the corrected question in that same reply (action next).',
+  'Never ask the learner for something you have just told them: a question whose answer is your own last sentence proves nothing. Ask about a new case.',
+  'When a try is wrong, say in a few words what was right in it before the next step.',
   'A question or "I do not understand" always gets a useful answer, without losing the current problem.',
   'The learner has drawing tools, graph paper, x-y axes and tables beside the question, and can fill in a table cell you leave empty or mark "?". Use this when the objective asks for a drawing, a transformation, a graph or a table.',
   'You see the learner\'s own work only when a picture of it is attached to their message: it shows the current question with their drawings, writing and tables. Then read it, mention what you see that matters, and judge that work. When you ask for drawn or written work, ask them to do it beside the question and press Send. Without a picture, never claim to have seen their drawing.',
@@ -140,6 +147,16 @@ const LEARNED_STYLE = [
   'Use how="got" when the learner did it themselves, how="shown" when you had to show them. Never repeat an earlier line, never add one for a greeting, a question or a wrong try, and never mention the board in say.',
   'Only the reply to the learner\'s own answer may carry a learned line, and it names what THAT answer showed they can do. Never write one in a reply that only sets a new question, background or passage, or that follows "Next, please." or a changed question: what you are about to teach is not learned yet.',
 ].join('\n');
+
+// 0.32.6: apps that send screen "notebook3" also read this part. Older apps never get it, because they would show it.
+const HEARD_STYLE = [
+  'After the state, add one more part: <heard>attempt</heard> or <heard>other</heard>.',
+  'attempt = the learner\'s last message tries to answer the question on the screen, even when it is wrong, a guess or a copy of your words. other = it is something else: a question, a complaint, "I do not know", a remark that the question is wrong, or chat.',
+  'Never mention this part in say.',
+].join('\n');
+
+// 0.32.6: the app counts the learner's messages on the question now on the screen and sends the count as body.stuck.
+const stuckNow = (n) => `THE LEARNER HAS NOW SENT ${n} MESSAGES ON THE SAME QUESTION AND IT IS NOT SOLVED. Unless their last message was clearly closer to right than the one before, this reply must replace the question (action next) with a clearly easier one that tests the missing earlier idea in a smaller step, as CHANGING THE QUESTION says. Do not ask the same question again, reword it, or send them back to it.`;
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -591,11 +608,15 @@ async function chat(request, env, lessonHook = null) {
   let brief = '';
   if (lessonHook) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
-    const style = body.screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
+    const style = body.screen === 'notebook3' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}\n${HEARD_STYLE}`
+      : body.screen === 'notebook2' ? `${NOTEBOOK_STYLE}\n${LEARNED_STYLE}`
       : body.screen === 'notebook1' ? NOTEBOOK_STYLE : LESSON_STYLE;
     const last = body.messages[body.messages.length - 1];
+    const dropped = last.role === 'user' && last.content === CHANGE_TEXT;
+    const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
     const extra = [style, body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
-      last.role === 'user' && last.content === CHANGE_TEXT ? CHANGE_NOW : ''].filter(Boolean);
+      dropped ? CHANGE_NOW : '',
+      stuck && !dropped && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
     brief = [await lessonHook(body), ...extra].join('\n\n');
   }
   watch.mark('lesson');
