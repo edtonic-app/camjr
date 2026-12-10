@@ -443,7 +443,7 @@ async function picturesView(main) {
   const total = (list) => list.reduce((n, o) => n + (d.counts[o.lo_code] || 0), 0);
   const list = Object.entries(chapters).map(([key, items]) => `<h3>${esc(key.split(":").slice(1).join(":"))} <span class="badge">${total(items)}</span></h3>
     ${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
-      <span class="badge">${d.counts[o.lo_code] || 0}</span><div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+      <span class="badge">${d.counts[o.lo_code] || 0}</span>${d.written.includes(o.lo_code) ? ` <span class="small muted" title="Plain words written">words</span>` : ""}<div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
   main.innerHTML = `<div class="bar"><h1>Pictures</h1><span class="muted small">Each learning objective can have as many pictures as you like. The learner sees one of them, chosen at random. They go out when you publish.</span></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet.</div>`}</div><div id="pic-panel"></div></div>`;
@@ -460,6 +460,10 @@ async function picturesView(main) {
     <div class="card"><h2>2. Bring the picture back</h2>
       <div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
         <button class="btn gold" data-act="paste-picture">Paste picture</button><button class="btn" data-act="add-pictures">Choose files</button></div></div>` : ""}
+    <div class="card"><h2>What it is about, in plain words</h2>
+      <div class="small muted">Shown beside the picture on the learner's topic card: 2 or 3 short sentences a 13-year-old understands. The brief above asks the image AI to write them too.</div>
+      <textarea id="about" rows="3" style="width:100%;margin-top:6px" ${can("upload") ? "" : "readonly"} maxlength="600" placeholder="Say in plain words what this objective is about.">${esc(d.about)}</textarea>
+      ${can("upload") ? `<div class="bar" style="margin-top:6px"><button class="btn gold" data-act="save-about">Save words</button></div>` : ""}</div>
     <div class="card"><h2>Pictures for this objective (${d.pictures.length})</h2><div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`;
 }
 
@@ -708,6 +712,7 @@ const ACT = {
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
   "pic-angle": () => { S.angle = (S.angle || 0) + 1; render(); },
+  "save-about": () => done(api("save_about", { lo: S.piclo, text: val("about") })),
   "pic-copy": async () => { if (await api("copy_picture_prompt", { lo: S.piclo, angle: S.angle })) toast("Copied. Paste it into your image AI, then come back and press Paste picture."); },
   "add-pictures": () => done(api("add_pictures", { lo: S.piclo, alt: val("alt") })),
   "paste-picture": () => done(api("paste_picture", { lo: S.piclo, alt: val("alt") })),

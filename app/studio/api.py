@@ -591,7 +591,12 @@ class StudioApi:
         for p in self.lib.pictures(lo) if lo else []:
             path = self.lib.path(p["file"])
             shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
-        return {"counts": counts, "pictures": shown}
+        return {"counts": counts, "pictures": shown, "about": self.lib.about(lo) if lo else "", "written": sorted(self.lib.abouts())}
+
+    @needs("upload")
+    def do_save_about(self, lo: str, text: str = ""):
+        self.lib.set_about(lo, text)
+        return True
 
     def _picture_brief(self, lo: str, angle: int) -> str:
         cur = self.lib.curriculum()

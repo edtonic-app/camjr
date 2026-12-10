@@ -169,7 +169,7 @@ class AdminClient(PremiumClient):
             say("Sending the shared prompt parts")
             self._admin("PUT", "/v1/admin/lessons/studio", {"version": version, "shared": studio["shared"]})
             pictures = studio.get("pictures") or {}
-            if pictures.get("files"):
+            if pictures.get("files") or (pictures.get("index") or {}).get("about"):
                 self._admin("PUT", "/v1/admin/lessons/pictures", {"version": version, "index": pictures["index"]})
                 for n, (pid, path) in enumerate(pictures["files"].items(), start=1):
                     say(f"Sending picture {n} of {len(pictures['files'])}")

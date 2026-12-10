@@ -78,4 +78,5 @@ def pictures_for(lib: Library, codes: set[str]) -> dict:
         if p["lo"] in codes and path.exists():
             groups.setdefault(p["lo"], []).append({"id": p["id"], "alt": p.get("alt", "")})
             files[p["id"]] = str(path)
-    return {"index": {"chapters": groups, "topics": {c: c for c in groups}}, "files": files}
+    about = {c: t for c, t in lib.abouts().items() if c in codes}
+    return {"index": {"chapters": groups, "topics": {c: c for c in groups}, "about": about}, "files": files}

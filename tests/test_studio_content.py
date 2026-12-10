@@ -160,7 +160,12 @@ def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
     o = {"lo_code": "9Ni.01", "subject": "MATH", "lo_text": "Understand fractions of a quantity", "plain": "Find a part of a whole amount"}
     first = picprompt.build(o, "Number", "Mathematics", 0)
     assert "9Ni.01" in first and "Understand fractions of a quantity" in first and "Find a part of a whole amount" in first
-    assert "THINK FIRST" in first and "No paragraphs" in first and "holding a sign" in first
+    assert "UNDERSTAND BEFORE YOU DRAW" in first and "ask me ONE short question" in first and "CHECK BEFORE YOU SHOW IT" in first
+    assert "holding a sign" in first and "IDENTICAL" in first and "NEIGHBOURING" not in first
+    near = picprompt.build({**o, "before": ["9Rg.02 Sentence structure"], "after": ["9Rg.04 Tone"]}, "Reading", "English", 0)
+    assert "NEIGHBOURING OBJECTIVES" in near and "9Rg.02 Sentence structure" in near and "9Rg.04 Tone" in near
+    eng = picprompt.build({**o, "subject": "ENG"}, "Reading", "English", 0)
+    assert "same speaker, the same listener" in eng
     assert picprompt.build(o, "Number", "Mathematics", 1) != first
     assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 
@@ -363,3 +368,18 @@ def test_removing_a_paper_deletes_its_files(lib, tmp_path):
     assert not any(f.exists() for f in files)
     assert not files[0].parent.exists()
     assert lib.store.all("resource") == []
+
+
+def test_plain_words_for_an_objective_are_kept_and_published(lib):
+    from app.studio import publish
+    lo = lib.curriculum()["objectives"][0]["lo_code"]
+    assert lib.about(lo) == ""
+    lib.set_about(lo, "  Powers are a short way\nto write repeated   multiplying.  ")
+    assert lib.about(lo) == "Powers are a short way to write repeated multiplying." and lib.abouts() == {lo: lib.about(lo)}
+    with pytest.raises(library.LibraryError):
+        lib.set_about("NOPE", "x")
+    out = publish.pictures_for(lib, {lo})
+    assert out["files"] == {} and out["index"]["about"] == {lo: lib.about(lo)}
+    assert publish.pictures_for(lib, set())["index"]["about"] == {}
+    lib.set_about(lo, "")
+    assert lib.abouts() == {}

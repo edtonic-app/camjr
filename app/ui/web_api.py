@@ -330,12 +330,14 @@ def learn(ctx, subject: str | None = None) -> dict:
 
 
 def _artwork(paths, code: str) -> dict | None:
-    """The topic card's picture: one of the chapter's pictures at random, else the topic's cartoon. Words stay."""
+    """The topic card's picture and words: one published picture at random, else the topic's cartoon. The plain words
+    written in Studio come first, then the cartoon's own words."""
     card = cartoons.get(paths, code)
     picture = chapter_pictures.pick(paths, code)
+    words = chapter_pictures.about(paths, code) or (card or {}).get("about", "")
     if not picture:
-        return card
-    return {"about": (card or {}).get("about", ""), **picture}
+        return {**card, "about": words} if card else ({"about": words} if words else None)
+    return {"about": words, **picture}
 
 
 def objective(ctx, lo_id: int) -> dict:

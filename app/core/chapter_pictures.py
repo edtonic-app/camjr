@@ -39,11 +39,12 @@ def sync(client, paths) -> bool:
     index = answer.get("index") or {}
     chapters = index.get("chapters") or {}
     topics = index.get("topics") or {}
+    about = {str(k): str(v)[:600] for k, v in (index.get("about") or {}).items() if str(v).strip()}
     wanted = {p["id"] for pics in chapters.values() for p in pics if _ID.match(str(p.get("id") or ""))}
     d = folder(paths)
     if have.get("version") == version and all((d / f"{i}.jpg").exists() for i in wanted):
         return False
-    if not wanted and not have:
+    if not wanted and not about and not have:
         return False
     d.mkdir(parents=True, exist_ok=True)
     for pid in sorted(wanted):
@@ -60,7 +61,7 @@ def sync(client, paths) -> bool:
         tmp.write_bytes(data)
         tmp.replace(target)
     tmp = d / (INDEX + ".partial")
-    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics}), encoding="utf-8")
+    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics, "about": about}), encoding="utf-8")
     tmp.replace(d / INDEX)
     for f in d.glob("*.jpg"):
         if f.stem not in wanted:
@@ -68,8 +69,13 @@ def sync(client, paths) -> bool:
     return True
 
 
+def about(paths, code: str) -> str:
+    """What this topic is about, in plain words, as last published; "" when nobody has written it."""
+    return str((_read(paths).get("about") or {}).get(code) or "")
+
+
 def pick(paths, code: str, choose=random.choice) -> dict | None:
-    """One picture of this topic's chapter, chosen at random: {"alt", "image" (data URL)}; None when there is none."""
+    """One picture of this topic, chosen at random: {"alt", "image" (data URL)}; None when there is none."""
     index = _read(paths)
     chapter = (index.get("topics") or {}).get(code)
     d = folder(paths)
