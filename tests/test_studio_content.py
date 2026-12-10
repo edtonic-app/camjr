@@ -160,7 +160,12 @@ def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
     o = {"lo_code": "9Ni.01", "subject": "MATH", "lo_text": "Understand fractions of a quantity", "plain": "Find a part of a whole amount"}
     first = picprompt.build(o, "Number", "Mathematics", 0)
     assert "9Ni.01" in first and "Understand fractions of a quantity" in first and "Find a part of a whole amount" in first
-    assert "THINK FIRST" in first and "No paragraphs" in first and "holding a sign" in first
+    assert "UNDERSTAND BEFORE YOU DRAW" in first and "ask me ONE short question" in first and "CHECK BEFORE YOU SHOW IT" in first
+    assert "holding a sign" in first and "IDENTICAL" in first and "NEIGHBOURING" not in first
+    near = picprompt.build({**o, "before": ["9Rg.02 Sentence structure"], "after": ["9Rg.04 Tone"]}, "Reading", "English", 0)
+    assert "NEIGHBOURING OBJECTIVES" in near and "9Rg.02 Sentence structure" in near and "9Rg.04 Tone" in near
+    eng = picprompt.build({**o, "subject": "ENG"}, "Reading", "English", 0)
+    assert "same speaker, the same listener" in eng
     assert picprompt.build(o, "Number", "Mathematics", 1) != first
     assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 

@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.34.3"
+APP_VERSION = "0.34.4"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,9 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.34.4": [
+        "CamJr Studio: the picture brief is better. It makes the image AI understand the objective first, say how it differs from the objectives next to it, ask one question if the idea is unclear, keep people and event the same while changing only one thing, let the picture do the teaching, and check the result against the objective before showing it.",
+    ],
     "0.34.3": [
         "CamJr Studio: a question paper and its mark scheme now stay together. Uploading both at once pairs them better, you can pick which file is which in the upload window, a mark scheme uploaded later joins its paper, and two records that are really one paper can be merged with Join. Removing a file now deletes it for good from the shared folder; nothing is kept behind.",
         "CamJr Studio: the Pictures tab now works for each learning objective, with a tab for each subject, chapters and objectives listed. Choose an objective, copy the brief, paste it into an image AI, then paste the picture back. An objective can have as many pictures as you like and the learner sees one at random.",
