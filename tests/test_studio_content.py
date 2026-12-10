@@ -139,16 +139,30 @@ def test_papers_pair_by_name_and_school_papers_need_no_year(lib, tmp_path):
     assert stored.exists() and school["source_link"] == str(tmp_path)
 
 
-def test_a_chapter_upload_needs_its_names_and_pictures_belong_to_a_chapter(lib, tmp_path):
+def test_a_chapter_upload_needs_its_names_and_pictures_belong_to_an_objective(lib, tmp_path):
     with pytest.raises(library.LibraryError):
         lib.add_chapter(pdf(tmp_path / "c.pdf"), kind="textbook", subject="MATH", book="", chapter_no="1", chapter_name="x")
     r = lib.add_chapter(pdf(tmp_path / "c.pdf"), kind="workbook", subject="MATH", book="Book 9", chapter_no="2", chapter_name="Powers")
     assert r["title"] == "Book 9 - 2 Powers"
-    one = lib.add_picture("MATH:Number", b"jpeg-one", "A shop")
-    lib.add_picture("MATH:Number", b"jpeg-two")
-    assert len(lib.pictures("MATH:Number")) == 2
+    lo = lib.curriculum()["objectives"][0]["lo_code"]
+    one = lib.add_picture(lo, b"jpeg-one", "A shop")
+    lib.add_picture(lo, b"jpeg-two")
+    assert len(lib.pictures(lo)) == 2
+    with pytest.raises(library.LibraryError):
+        lib.add_picture("NOPE", b"jpeg-three")
+    kept = lib.path(one["file"])
     lib.remove_picture(one["id"])
-    assert len(lib.pictures("MATH:Number")) == 1
+    assert len(lib.pictures(lo)) == 1 and not kept.exists()
+
+
+def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
+    from app.studio import picprompt
+    o = {"lo_code": "9Ni.01", "subject": "MATH", "lo_text": "Understand fractions of a quantity", "plain": "Find a part of a whole amount"}
+    first = picprompt.build(o, "Number", "Mathematics", 0)
+    assert "9Ni.01" in first and "Understand fractions of a quantity" in first and "Find a part of a whole amount" in first
+    assert "THINK FIRST" in first and "No paragraphs" in first and "holding a sign" in first
+    assert picprompt.build(o, "Number", "Mathematics", 1) != first
+    assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 
 
 # ------------------------------------------------------------------ reading
@@ -274,3 +288,78 @@ def test_wrong_details_can_be_corrected_and_a_new_subject_drops_the_old_matches(
     assert mapping.of(lib, first)["status"] == "pending" and mapping.of(lib, first)["outcomes"] == []
     school = lib.edit_details(r["id"], {"origin": "school", "title": "Term test"})
     assert school["title"] == "Term test" and school["year"] is None
+
+
+# ------------------------------------------------------------------ a paper and its mark scheme stay together
+def _shape(pairs):
+    return [(bool(p["qp"]), bool(p["ms"])) for p in pairs]
+
+
+def test_pairing_copes_with_other_words_and_pairs_leftovers_that_look_alike():
+    pairs = library.pair_files(["/x/Stage 9 Maths Paper 1 2023.pdf", "/x/Stage 9 Maths Paper 1 2023 Marking Scheme.pdf",
+                                "/x/Checkpoint P2 Question Paper.pdf", "/x/Checkpoint P2 Answers.pdf",
+                                "/x/Mock one (Question Paper).pdf", "/x/Mock one (Mark Scheme).pdf"])
+    assert _shape(pairs) == [(True, True)] * 3
+    # a name that says nothing, next to a mark scheme with the same words: they belong together
+    pairs = library.pair_files(["/x/Algebra revision test.pdf", "/x/Algebra revision test memo.pdf"])
+    assert _shape(pairs) == [(True, True)]
+    # the only two left over are put together even when the names differ
+    pairs = library.pair_files(["/x/0862_s24_qp_11.pdf", "/x/0862_s24_ms_11.pdf", "/x/Term test.pdf", "/x/Marking guide for the spring check.pdf"])
+    assert _shape(pairs) == [(True, True), (True, True)]
+    # unrelated files stay single, so a person pairs them
+    pairs = library.pair_files(["/x/Fractions test.pdf", "/x/Geometry test.pdf", "/x/Fractions mark scheme.pdf", "/x/Spare sheet.pdf"])
+    assert sorted(_shape(pairs)) == [(True, False), (True, False), (True, True)]
+    # a question paper that comes with an answer booklet is still a question paper
+    assert library.guess_paper("Stage 9 Question Paper with Answer Booklet.pdf")["role"] == "qp"
+
+
+def test_a_mark_scheme_uploaded_alone_joins_its_paper_already_in_the_library(lib, tmp_path):
+    r = paper(lib, tmp_path, ms=False)
+    late = pdf(tmp_path / "other_name.pdf", "late ms")
+    joined, was_joined = lib.add_or_join("", late, origin="official", subject="MATH", year=2024, session="May/June", paper="1", variant="1")
+    assert was_joined and joined["id"] == r["id"] and joined["files"]["ms"] and joined["files"]["qp"]
+    assert len(lib.store.all("resource")) == 1
+    # another paper number is a different paper, so it becomes its own record
+    other, was_joined = lib.add_or_join("", pdf(tmp_path / "ms2.pdf", "ms2"), origin="official", subject="MATH", year=2024, session="May/June", paper="2", variant="1")
+    assert not was_joined and other["id"] != r["id"] and len(lib.store.all("resource")) == 2
+    # school papers join by title
+    s = lib.add_paper(pdf(tmp_path / "t.pdf", "t"), origin="school", subject="MATH", title="Term 1 test")
+    again, was_joined = lib.add_or_join("", pdf(tmp_path / "tm.pdf", "tm"), origin="school", subject="MATH", title="term 1 TEST")
+    assert was_joined and again["id"] == s["id"]
+
+
+def test_two_records_that_are_one_paper_can_be_joined(lib, tmp_path):
+    qp_only = lib.add_paper(pdf(tmp_path / "a_qp.pdf", "a"), origin="official", subject="MATH", year=2024, session="May/June", paper="1")
+    ms_only = lib.add_paper("", pdf(tmp_path / "a_ms.pdf", "b"), origin="official", subject="MATH", year=2024, session="May/June", paper="1", variant="1")
+    full = paper(lib, tmp_path, name="0862_w23")
+    assert [c["id"] for c in lib.join_candidates(qp_only["id"])] == [ms_only["id"]]
+    assert [c["id"] for c in lib.join_candidates(ms_only["id"])] == [qp_only["id"]]
+    assert lib.join_candidates(full["id"]) == []
+    with pytest.raises(library.LibraryError, match="do not fit"):
+        lib.join_papers(qp_only["id"], full["id"])
+    joined = lib.join_papers(qp_only["id"], ms_only["id"])
+    assert joined["files"]["qp"] and joined["files"]["ms"]["name"] == "a_ms.pdf" and lib.path(joined["files"]["ms"]["path"]).exists()
+    assert [r["id"] for r in lib.store.all("resource")] == [qp_only["id"], full["id"]]       # the other one is hidden, not destroyed
+    assert lib.store.get("resource", ms_only["id"])["deleted"] and extract.items_of(lib, ms_only["id"]) == []
+    assert joined["state"] == "new"
+    # the paper can now be read with its mark scheme
+    done = extract.process(lib, qp_only["id"], FakeAI(QP, MS), render, no_text)
+    assert not any(c["code"] == "no_ms_file" for c in done["checks"])
+
+
+def test_an_already_uploaded_file_points_to_join(lib, tmp_path):
+    r = paper(lib, tmp_path, ms=False)
+    ms_only = lib.add_paper("", pdf(tmp_path / "m.pdf", "m"), origin="school", subject="MATH", title="Other")
+    with pytest.raises(library.LibraryError, match="use Join"):
+        lib.add_mark_scheme(r["id"], str(tmp_path / "m.pdf"))
+    assert ms_only["files"]["ms"]
+
+
+def test_removing_a_paper_deletes_its_files(lib, tmp_path):
+    r = paper(lib, tmp_path)
+    files = [lib.path(f["path"]) for f in r["files"].values() if f]
+    assert files and all(f.exists() for f in files)
+    lib.remove(r["id"])
+    assert not any(f.exists() for f in files)
+    assert not files[0].parent.exists()
+    assert lib.store.all("resource") == []

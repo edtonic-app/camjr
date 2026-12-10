@@ -2,7 +2,7 @@
 "use strict";
 
 const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
-  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", month: 0, sel: new Set(), tickets: {}, n: 0 };
+  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
 const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
@@ -163,10 +163,27 @@ async function libraryView(main) {
     : `<div class="empty">Nothing here yet.${can("upload") ? " Upload a PDF, or bring in your old library from Settings." : ""}</div>`}</div>`;
 }
 
+const baseName = (path) => String(path || "").split(/[\\/]/).pop();
+const slotOptions = (chosen) => opt("", "- none -", chosen) + (S.pool || []).map((f) => opt(f, baseName(f), chosen)).join("");
+function readPapers() {
+  $$("[data-paper]").forEach((card) => {
+    const x = S.papers[card.dataset.paper];
+    $$("[data-f]", card).forEach((e) => { x[e.dataset.f] = e.value.trim(); });
+    $$("[data-slot]", card).forEach((e) => { x[e.dataset.slot] = e.value; });
+  });
+}
+function slotChange(select) {
+  readPapers();
+  const card = select.closest("[data-paper]"), slot = select.dataset.slot, path = select.value;
+  if (path) S.papers.forEach((x, i) => { ["qp", "ms"].forEach((k) => { if (x[k] === path && !(String(i) === card.dataset.paper && k === slot)) x[k] = ""; }); });
+  papersDialog();
+}
 function papersDialog() {
   const p = S.papers;
   modal(`<h2>Check what you chose</h2>${p.map((x, i) => `<div class="card" data-paper="${i}">
-    <div class="small">Paper: <b>${esc(x.qp.split(/[\\/]/).pop() || "- missing -")}</b> · Mark scheme: <b>${esc(x.ms.split(/[\\/]/).pop() || "- missing -")}</b></div>
+    <div class="grid2"><div><label class="f">Question paper</label><select data-slot="qp">${slotOptions(x.qp)}</select></div>
+      <div><label class="f">Mark scheme</label><select data-slot="ms">${slotOptions(x.ms)}</select></div></div>
+    ${!x.qp || !x.ms ? `<div class="flag small">Only the ${x.qp ? "question paper" : "mark scheme"} is here. If the ${x.qp ? "mark scheme" : "question paper"} is among the files you chose, pick it above. If you upload it later, Studio joins it to this paper by its year, session and paper number.</div>` : ""}
     <div class="grid4"><div><label class="f">Kind</label><select data-f="origin">${opt("official", "Official", x.origin)}${opt("school", "School", x.origin)}</select></div>
     <div><label class="f">Subject</label><select data-f="subject">${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, x.subject)).join("")}</select></div>
     <div><label class="f">Year</label><input data-f="year" value="${esc(x.year)}" size="5"></div>
@@ -217,7 +234,9 @@ async function resourceView(main) {
   const mathsWarn = r.subject === "MATH" && !S.boot.maths_test.passed
     ? `<div class="flag">The maths test has not been passed yet (Settings). Compare every number, fraction, power and mark with the page.</div>` : "";
   main.innerHTML = `<div class="bar"><button class="btn ghost" data-act="back">← Back</button><h1>${esc(r.title)}</h1>${statusBadge(r.status)}<span class="grow"></span>
-      ${can("upload") && r.type === "qp" && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_qp && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_ms && !r.has_qp ? `<button class="btn" data-act="add-qp">Add question paper</button>` : ""}
+      ${can("upload") && r.type === "qp" && r.has_qp !== r.has_ms ? `<button class="btn" data-act="join">Join with ${r.has_qp ? "its mark scheme" : "its question paper"}</button>` : ""}
       ${can("process") ? `<button class="btn" data-act="read">${read ? "Read again" : "Read with AI"}</button>` : ""}
       ${can("process") && read ? `<button class="btn" data-act="match">Match to syllabus</button>` : ""}
       ${can("process") && read && r.type !== "qp" ? `<button class="btn" data-act="generate">Draft new questions</button>` : ""}
@@ -412,15 +431,36 @@ function personaValues() {
   return data;
 }
 
-// ------------------------------------------------------------------ chapter pictures
+// ------------------------------------------------------------------ pictures, one set for each learning objective
 async function picturesView(main) {
-  const d = await api("pictures", { chapter: S.chapter });
+  const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
+  if (!subjects.includes(S.picsubject)) S.picsubject = subjects[0] || "MATH";
+  const d = await api("pictures", { lo: S.piclo });
   if (!d) return;
-  main.innerHTML = `<div class="bar"><h1>Chapter pictures</h1><span class="muted small">The learner sees one of a chapter's pictures, chosen at random. They go out when you publish.</span></div>
-    <div class="side"><div class="card sticky">${S.boot.chapters.map((c) => `<button class="lo${S.chapter === c.key ? " on" : ""}" data-act="chapter" data-id="${esc(c.key)}">${esc(c.name)} <span class="badge">${d.counts[c.key] || 0}</span><div class="small muted">${esc(subjectName(c.subject))}</div></button>`).join("") || `<div class="muted">No syllabus yet.</div>`}</div>
-      <div>${!S.chapter ? `<div class="card empty">Choose a chapter.</div>` : `<div class="card">${can("upload") ? `<div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
-          <button class="btn gold" data-act="add-pictures">Add pictures</button><button class="btn" data-act="paste-picture">Paste picture</button></div>` : ""}
-          <div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`}</div></div>`;
+  const los = S.boot.objectives.filter((o) => o.subject === S.picsubject);
+  const chapters = {};
+  los.forEach((o) => (chapters[o.chapter] ||= []).push(o));
+  const total = (list) => list.reduce((n, o) => n + (d.counts[o.lo_code] || 0), 0);
+  const list = Object.entries(chapters).map(([key, items]) => `<h3>${esc(key.split(":").slice(1).join(":"))} <span class="badge">${total(items)}</span></h3>
+    ${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
+      <span class="badge">${d.counts[o.lo_code] || 0}</span><div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+  main.innerHTML = `<div class="bar"><h1>Pictures</h1><span class="muted small">Each learning objective can have as many pictures as you like. The learner sees one of them, chosen at random. They go out when you publish.</span></div>
+    <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
+    <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet.</div>`}</div><div id="pic-panel"></div></div>`;
+  const lo = los.find((o) => o.lo_code === S.piclo);
+  if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get a brief to paste into an image AI.</div>`; return; }
+  const b = await api("picture_prompt", { lo: lo.lo_code, angle: S.angle });
+  if (!b || !$("#pic-panel")) return;
+  S.angle = b.angle;
+  $("#pic-panel").innerHTML = `<div class="card"><h2>${esc(lo.lo_code)}</h2><div class="small">${esc(lo.lo_text)}</div></div>
+    ${can("upload") ? `<div class="card"><h2>1. Brief for the image AI</h2>
+      <div class="bar"><span class="small muted">Way in ${b.angle + 1} of ${b.angles}: <b>${esc(b.way)}</b>. Each way gives a different picture of the same objective.</span><span class="grow"></span>
+        <button class="btn" data-act="pic-angle">Another way in</button><button class="btn gold" data-act="pic-copy">Copy brief</button></div>
+      <pre class="small" style="max-height:220px;overflow:auto">${esc(b.text)}</pre></div>
+    <div class="card"><h2>2. Bring the picture back</h2>
+      <div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
+        <button class="btn gold" data-act="paste-picture">Paste picture</button><button class="btn" data-act="add-pictures">Choose files</button></div></div>` : ""}
+    <div class="card"><h2>Pictures for this objective (${d.pictures.length})</h2><div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`;
 }
 
 // ------------------------------------------------------------------ AI cost and accounts
@@ -531,17 +571,20 @@ const ACT = {
   "upload-papers": async () => {
     const pairs = await api("pick_papers");
     if (!pairs || !pairs.length) return;
+    S.pool = [...new Set(pairs.flatMap((p) => [p.qp, p.ms]).filter(Boolean))];
     S.papers = pairs.map((p) => ({ qp: p.qp, ms: p.ms, origin: p.guess.year ? "official" : "school", subject: p.guess.subject || S.subject || "MATH", year: p.guess.year || "",
       session: p.guess.session || "", paper: p.guess.paper || "", variant: p.guess.variant || "", chapter: "",
       title: p.guess.year ? "" : (p.qp || p.ms).split(/[\\/]/).pop().replace(/\.pdf$/i, "") }));
     papersDialog();
   },
   "add-papers": async () => {
-    $$("[data-paper]").forEach((card) => $$("[data-f]", card).forEach((e) => { S.papers[card.dataset.paper][e.dataset.f] = e.value.trim(); }));
+    readPapers();
+    S.papers = S.papers.filter((p) => p.qp || p.ms);
+    if (!S.papers.length) { closeModal(); return; }
     const r = await api("add_papers", { papers: S.papers });
     if (!r) return;
     if (r.problems.length) { S.papers = S.papers.filter((p) => r.problems.some((x) => x.startsWith((p.qp || p.ms).split(/[\\/]/).pop() + ":"))); papersDialog(); toast(r.problems.join(" ")); }
-    else { closeModal(); toast(`${r.added.length} uploaded.`); }
+    else { closeModal(); toast(`${r.added.length} uploaded${r.joined ? `, ${r.joined} joined to a paper already in the library` : ""}.`); }
     render();
   },
   "upload-chapter": async () => { const f = await api("pick_pdf"); if (f && f !== true) chapterDialog(f); },
@@ -558,6 +601,23 @@ const ACT = {
   match: () => job("match", { rid: S.rid }),
   generate: () => job("generate", { rid: S.rid, count: 8 }),
   "add-ms": () => done(api("add_ms", { rid: S.rid })),
+  "add-qp": () => done(api("add_qp", { rid: S.rid })),
+  join: async () => {
+    const list = await api("join_candidates", { rid: S.rid });
+    if (!list) return;
+    const need = S.res.has_qp ? "mark scheme" : "question paper";
+    modal(`<h2>Join with its ${need}</h2>${list.length ? `<p class="small muted">These files are in the library on their own, with only a ${need}. Choose the one that belongs to “${esc(S.res.title)}”. The best guess is first.</p>
+      ${list.map((c, i) => `<label class="card" style="display:block"><input type="radio" name="join-other" value="${esc(c.id)}"${i === 0 ? " checked" : ""}> <b>${esc(c.title)}</b><div class="small muted">${esc(c.name)}${c.pages ? ` · ${c.pages} pages` : ""}</div></label>`).join("")}
+      <p class="small muted">Both halves become one paper. The other record is hidden, nothing is deleted, and you read the paper again afterwards.</p>`
+      : `<p>No other file is waiting for its ${S.res.has_qp ? "question paper" : "mark scheme"} in this subject. Use “${S.res.has_qp ? "Add mark scheme" : "Add question paper"}” to choose a file.</p>`}
+      <div class="bar"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button>${list.length ? `<button class="btn gold" data-act="join-do">Join</button>` : ""}</div>`);
+  },
+  "join-do": async () => {
+    const pick = $("input[name=join-other]:checked");
+    if (!pick) return;
+    closeModal();
+    done(api("join_papers", { rid: S.rid, other: pick.value }), "Joined. Read the paper again so both halves are read together.");
+  },
   details: detailsDialog,
   "save-details": async () => {
     const changes = Object.fromEntries($$("#modal [data-d]").map((e) => [e.dataset.d, e.value]));
@@ -567,7 +627,7 @@ const ACT = {
     toast(r.subject_changed ? "Saved. Now press “Match to syllabus” (if it has been read)." : "Saved.");
     render();
   },
-  remove: () => ask("Remove this file?", "It disappears from Studio. The original PDF stays in the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
+  remove: () => ask("Remove this file?", "The file is deleted for good, from Studio and from the shared folder.", "Remove", async () => { if (await api("remove", { rid: S.rid })) go(S.view); }),
   assign: () => done(api("assign", { rid: S.rid, email: val("assign") }), "Saved."),
   "approve-doc": () => done(api("approve_document", { rid: S.rid }), "Approved."),
   "set-total": () => done(api("set_total", { rid: S.rid, total: val("total") })),
@@ -645,9 +705,12 @@ const ACT = {
     if (can("persona_edit") && S.dirty && (await api("save_persona", { data: personaValues() })) === null) return;
     done(api("approve_persona"), "Approved. It reaches learners when you publish.");
   },
-  chapter: (el) => { S.chapter = el.dataset.id; render(); },
-  "add-pictures": () => done(api("add_pictures", { chapter: S.chapter, alt: val("alt") })),
-  "paste-picture": () => done(api("paste_picture", { chapter: S.chapter, alt: val("alt") })),
+  "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
+  "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
+  "pic-angle": () => { S.angle = (S.angle || 0) + 1; render(); },
+  "pic-copy": async () => { if (await api("copy_picture_prompt", { lo: S.piclo, angle: S.angle })) toast("Copied. Paste it into your image AI, then come back and press Paste picture."); },
+  "add-pictures": () => done(api("add_pictures", { lo: S.piclo, alt: val("alt") })),
+  "paste-picture": () => done(api("paste_picture", { lo: S.piclo, alt: val("alt") })),
   "remove-picture": (el) => done(api("remove_picture", { pid: el.dataset.id })),
   month: (el) => { S.month = Math.min(0, S.month + Number(el.dataset.id)); render(); },
   excel: () => job("accounting_excel"),
@@ -683,7 +746,7 @@ const ACT = {
     if (S.boot.drive && !(await api("sync_wait"))) return;
     const s = await api("publish_summary");
     if (!s) return;
-    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nChapter pictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
+    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nPictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
   },
 };
 
@@ -696,6 +759,7 @@ document.addEventListener("click", (e) => {
   if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, el.closest("[data-item]"));
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset.slot) { slotChange(e.target); return; }
   const id = e.target.id;
   if (id === "f-subject") { S.subject = e.target.value; render(); }
   else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }
@@ -704,7 +768,6 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.matches("[data-f], [data-own], [data-p], #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
-  if (e.target.dataset.trait) $("#v-" + e.target.dataset.trait).textContent = e.target.value;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });
 document.addEventListener("keydown", (e) => {

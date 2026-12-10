@@ -1,6 +1,6 @@
-"""What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, chapter pictures.
+"""What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, pictures of learning objectives.
 
-Originals are copied into the shared folder once and never overwritten or edited. Everything about them is a record
+Originals are copied into the shared folder once and never overwritten or edited; removing a file deletes it. Everything about them is a record
 (store.py). Paths in records are relative to the shared folder, because Drive has a different letter on each computer.
 """
 from __future__ import annotations
@@ -54,9 +54,13 @@ def guess_paper(filename: str) -> dict:
         if m["code"] in _CODE_SUBJECT:
             out["subject"] = _CODE_SUBJECT[m["code"]]
         return out
-    if re.search(r"mark[ _-]*scheme|(^|[ _-])ms([ _.-]|$)", low):
+    if _MS_SCHEME.search(low):
         out["role"] = "ms"
-    elif re.search(r"question|paper|(^|[ _-])qp([ _.-]|$)", low):
+    elif _QP_NAMED.search(low):
+        out["role"] = "qp"
+    elif _MS_WORDS.search(low):
+        out["role"] = "ms"
+    elif _QP_WORDS.search(low):
         out["role"] = "qp"
     y = re.search(r"(20[12]\d)", low)
     if y:
@@ -64,21 +68,69 @@ def guess_paper(filename: str) -> dict:
     return out
 
 
+# words that say which half of a pair a file is (and that are left out when comparing two names)
+_MS_SCHEME = re.compile(r"mark(ing)?[ _-]*(scheme|guide)")
+_QP_NAMED = re.compile(r"question[ _-]*paper|(^|[^a-z])qp([^a-z]|$)")
+_MS_WORDS = re.compile(r"(^|[^a-z])(ms|memo|answers?|solutions?)([^a-z]|$)")
+_QP_WORDS = re.compile(r"question|paper|exam|(^|[^a-z])qp([^a-z]|$)")
+_ROLE_NOISE = re.compile(r"mark(ing)?[ _-]*(scheme|guide)|question[ _-]*paper|(?<![a-z])(qp|ms|memo|answers?|solutions?)(?![a-z])")
+
+
+def _name_key(name: str) -> str:
+    """A file name without the words that only say question paper or mark scheme, and without copy numbers."""
+    key = _ROLE_NOISE.sub(" ", Path(name).stem.lower())
+    key = re.sub(r"\(\d+\)|[ _-]copy( \d+)?$", " ", key)
+    return re.sub(r"[ _.()-]+", " ", key).strip()
+
+
+def _similar(a: str, b: str) -> float:
+    """How alike two cleaned names are, from 0 to 1 (shared words)."""
+    x, y = set(a.split()), set(b.split())
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
 def pair_files(paths: list[str]) -> list[dict]:
-    """Chosen files, sorted into question paper + mark scheme pairs by their names. Unmatched ones stay single."""
+    """Chosen files, sorted into question paper + mark scheme pairs by their names.
+
+    Exact matches first. Then a question paper and a mark scheme that are left over are paired when their names are
+    alike, or when they are the only two left. Whatever still has no partner stays single (the screen lets a person pair it)."""
     groups: dict[str, dict] = {}
     for p in paths:
         name = Path(p).name
         g = guess_paper(name)
-        key = re.sub(r"mark[ _-]*scheme|question[ _-]*paper|(?<![a-z])(qp|ms)(?![a-z])", "", Path(name).stem.lower())
-        key = re.sub(r"[ _.-]+", " ", key).strip()
+        key = _name_key(name)
         slot = groups.setdefault(key, {"qp": "", "ms": "", "guess": {}})
         role = g.get("role") or "qp"
         if slot[role]:
             slot = groups.setdefault(key + "\x00" + name, {"qp": "", "ms": "", "guess": {}})
         slot[role] = p
         slot["guess"].update({k: v for k, v in g.items() if k != "role"})
-    return list(groups.values())
+    out = list(groups.items())
+    lone_qp = [i for i, (_, s) in enumerate(out) if s["qp"] and not s["ms"]]
+    lone_ms = [i for i, (_, s) in enumerate(out) if s["ms"] and not s["qp"]]
+    joined: set[int] = set()
+    for m in lone_ms:
+        best, score = None, 0.0
+        for q in lone_qp:
+            if q in joined:
+                continue
+            s = _similar(out[m][0].split("\x00")[0], out[q][0].split("\x00")[0])
+            g1, g2 = out[m][1]["guess"], out[q][1]["guess"]
+            if g1.get("year") and g1.get("year") == g2.get("year") and g1.get("paper") == g2.get("paper"):
+                s += 0.5
+            if s > score:
+                best, score = q, s
+        if best is None and len([q for q in lone_qp if q not in joined]) == 1 and len(lone_ms) == 1:
+            best = next(q for q in lone_qp if q not in joined)          # the only two left over belong together
+            score = 1
+        if best is not None and score >= 0.5:
+            out[best][1]["ms"] = out[m][1]["ms"]
+            out[best][1]["guess"] = {**out[m][1]["guess"], **out[best][1]["guess"]}
+            joined.add(m)
+            joined.add(best)
+            out[m][1]["ms"] = ""
+            out[m][1]["_gone"] = True
+    return [s for _, s in out if not s.get("_gone")]
 
 
 class Library:
@@ -139,7 +191,8 @@ class Library:
             if f:
                 found = self.same_file(sha256(Path(f)))
                 if found:
-                    raise LibraryError(f"{Path(f).name} is already uploaded, as “{found['title']}”.")
+                    raise LibraryError(f"{Path(f).name} is already uploaded, as “{found['title']}”. "
+                                       "Open that file and use Join, or remove it first.")
         rid = new_id("R")
         files = {"qp": self._copy(rid, "qp", qp) if qp else None, "ms": self._copy(rid, "ms", ms) if ms else None}
         return self.store.write("resource", rid, {
@@ -149,13 +202,83 @@ class Library:
             "state": "new", "assigned": "", "added_by": self.store.user}, action="uploaded")
 
     def add_mark_scheme(self, rid: str, ms: str) -> dict:
+        return self.add_side(rid, "ms", ms)
+
+    def add_side(self, rid: str, role: str, path: str) -> dict:
+        """Put the missing half (question paper or mark scheme) into a paper that has only the other half."""
         r = self.require(rid)
         if r["type"] != "qp":
             raise LibraryError("Only a question paper has a mark scheme.")
+        found = self.same_file(sha256(Path(path)))
+        if found and found["id"] != rid:
+            raise LibraryError(f"{Path(path).name} is already uploaded, as “{found['title']}”. "
+                               "Open that file and use Join, or remove it first.")
         files = dict(r.get("files") or {})
-        files["ms"] = self._copy(rid, "ms", ms)
+        files[role] = self._copy(rid, role, path)
         return self.store.write("resource", rid, {"files": files, "state": "new" if r["state"] == "new" else "changed",
-                                                  "verdict": ""}, action="mark scheme added")
+                                                  "verdict": ""}, action="mark scheme added" if role == "ms" else "question paper added")
+
+    def _partner(self, role: str, kw: dict) -> dict | None:
+        """The paper already in the library that has everything but this half, and is the same paper."""
+        origin = kw.get("origin", "official")
+        for r in self.store.all("resource"):
+            if r["type"] != "qp" or r["origin"] != origin or r["subject"] != kw.get("subject") or (r.get("files") or {}).get(role):
+                continue
+            if origin == "official":
+                same = (str(r.get("year") or ""), r.get("session") or "", str(r.get("paper") or ""), str(r.get("variant") or "")) == \
+                    (str(kw.get("year") or ""), kw.get("session") or "", str(kw.get("paper") or ""), str(kw.get("variant") or ""))
+            else:
+                same = bool(kw.get("title")) and r["title"].strip().casefold() == str(kw["title"]).strip().casefold()
+            if same:
+                return r
+        return None
+
+    def add_or_join(self, qp: str = "", ms: str = "", **kw) -> tuple[dict, bool]:
+        """Add a paper. A file chosen alone goes into the same paper if the library already holds it without that half,
+        so a paper and its mark scheme stay one record even when they are uploaded on different days."""
+        if bool(qp) != bool(ms):
+            role, path = ("qp", qp) if qp else ("ms", ms)
+            partner = self._partner(role, kw)
+            if partner:
+                return self.add_side(partner["id"], role, path), True
+        return self.add_paper(qp, ms, **kw), False
+
+    def join_candidates(self, rid: str) -> list[dict]:
+        """Papers that hold the half this one lacks (and nothing else), best guess first."""
+        r = self.require(rid)
+        files = r.get("files") or {}
+        if r["type"] != "qp" or bool(files.get("qp")) == bool(files.get("ms")):
+            return []
+        want = "ms" if files.get("qp") else "qp"
+        mine = _name_key(files["qp" if want == "ms" else "ms"]["name"]) + " " + r["title"].lower()
+        out = []
+        for o in self.store.all("resource"):
+            of = o.get("files") or {}
+            if o["id"] == rid or o["type"] != "qp" or o["subject"] != r["subject"] or not of.get(want) or of.get("qp" if want == "ms" else "ms"):
+                continue
+            score = _similar(mine, _name_key(of[want]["name"]) + " " + o["title"].lower())
+            if r.get("year") and o.get("year") == r.get("year") and o.get("paper") == r.get("paper"):
+                score += 0.5
+            out.append({"id": o["id"], "title": o["title"], "name": of[want]["name"], "pages": of[want].get("pages"), "score": round(score, 2)})
+        return sorted(out, key=lambda x: -x["score"])
+
+    def join_papers(self, rid: str, other: str) -> dict:
+        """Make two records that are really one paper and its mark scheme into one. The hidden record keeps its history and
+        the file moves to the joined record; whatever was read from the hidden half is hidden with it (read the paper again)."""
+        r = self.require(rid)
+        if other not in {c["id"] for c in self.join_candidates(rid)}:
+            raise LibraryError("Those two do not fit together: one needs a question paper and the other a mark scheme, in the same subject.")
+        o = self.require(other)
+        role = "ms" if (o.get("files") or {}).get("ms") else "qp"
+        files = dict(r.get("files") or {})
+        files[role] = o["files"][role]
+        with self.store.batch():
+            for kind in ("item", "mapping"):
+                for x in self.store.all(kind, resource=other):
+                    self.store.write(kind, x["id"], {"deleted": True}, action="joined into another record")
+            self.store.write("resource", other, {"deleted": True}, action="joined into another record", note=f"joined with {r['title']}")
+            return self.store.write("resource", rid, {"files": files, "state": "new" if r["state"] == "new" else "changed", "verdict": ""},
+                                    action="joined", note=f"joined with {o['title']}")
 
     def add_chapter(self, pdf: str, *, kind: str, subject: str, book: str, chapter_no: str, chapter_name: str,
                     chapter: str = "") -> dict:
@@ -222,29 +345,46 @@ class Library:
         return r
 
     def remove(self, rid: str, reason: str = "") -> None:
-        """Hidden, not destroyed: the original stays in the shared folder."""
-        self.require(rid)
+        """Removed means gone: the record is hidden and its PDF files are deleted from the shared folder."""
+        r = self.require(rid)
+        paths = [f["path"] for f in (r.get("files") or {}).values() if f and f.get("path")]
         self.store.write("resource", rid, {"deleted": True}, action="removed", note=reason)
+        for rel in paths:
+            self._delete_file(rel)
 
-    # ------------------------------------------------------------- chapter pictures
-    def add_picture(self, chapter: str, jpeg: bytes, alt: str = "") -> dict:
-        if not chapter:
-            raise LibraryError("Choose the chapter first.")
+    def _delete_file(self, rel: str) -> None:
+        f = self.path(rel)
+        try:
+            f.unlink(missing_ok=True)
+            if f.parent != self.root / ORIGINALS and not any(f.parent.iterdir()):
+                f.parent.rmdir()
+        except OSError:
+            pass            # a locked file is not worth failing the removal; it can be deleted by hand
+
+    # ------------------------------------------------------------- pictures, one set for each learning objective
+    def add_picture(self, lo: str, jpeg: bytes, alt: str = "") -> dict:
+        objective = next((o for o in self.curriculum()["objectives"] if o["lo_code"] == lo), None)
+        if not objective:
+            raise LibraryError("Choose the learning objective first.")
         if not jpeg or len(jpeg) > 400_000:
             raise LibraryError("The picture is too large after shrinking. Try another.")
-        digest = hashlib.sha256(chapter.encode() + jpeg).hexdigest()[:24]
+        digest = hashlib.sha256(lo.encode() + jpeg).hexdigest()[:24]
         dest = self.root / PICTURES / f"{digest}.jpg"
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
             dest.write_bytes(jpeg)
-        return self.store.write("picture", digest, {"chapter": chapter, "file": f"{PICTURES}/{digest}.jpg",
+        return self.store.write("picture", digest, {"lo": lo, "chapter": objective["chapter"], "file": f"{PICTURES}/{digest}.jpg",
                                                     "alt": " ".join(alt.split())[:300], "deleted": False}, action="added")
 
-    def pictures(self, chapter: str = "") -> list[dict]:
-        return self.store.all("picture", **({"chapter": chapter} if chapter else {}))
+    def pictures(self, lo: str = "") -> list[dict]:
+        """Pictures of one objective, or all of them. Chapter pictures from before objectives were used are not shown."""
+        return [p for p in self.store.all("picture", **({"lo": lo} if lo else {})) if p.get("lo")]
 
     def remove_picture(self, pid: str) -> None:
+        p = self.store.get("picture", pid)
         self.store.write("picture", pid, {"deleted": True}, action="removed")
+        if p and p.get("file"):
+            self._delete_file(p["file"])
 
     # ------------------------------------------------------------- the syllabus, shared
     def curriculum(self) -> dict:
