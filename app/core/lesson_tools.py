@@ -12,15 +12,16 @@ GROUPS = (
                  ("rtri", "Right triangle"), ("rect", "Rectangle"), ("polygon", "Polygon"), ("circle", "Circle"),
                  ("paper", "Paper: squares, dots, graph, axes"), ("exam", "Exam mode"))),
     ("Helps", (("graph", "Graph plotter"), ("explore", "Move it and see"), ("terms", "Literary terms"),
-               ("science", "Science reference"), ("calc", "Calculator"), ("keys", "Maths keys"))),
+               ("science", "Science reference"), ("calc", "Calculator"), ("keys", "Maths keys"),
+               ("quick", "Quick reference sheet (one page on this objective)"))),
 )
 ALL = tuple(key for _, items in GROUPS for key, _ in items)
 _WRITING = ("pen", "high", "type", "erase", "table")
 _DRAWING = tuple(key for key, _ in GROUPS[1][1])
 DEFAULTS = {
-    "MATH": _WRITING + _DRAWING + ("graph", "explore", "calc", "keys"),
-    "SCI": _WRITING + _DRAWING + ("graph", "explore", "science", "calc", "keys"),
-    "ENG": _WRITING + ("explore", "terms", "keys"),
+    "MATH": _WRITING + _DRAWING + ("graph", "explore", "calc", "keys", "quick"),
+    "SCI": _WRITING + _DRAWING + ("graph", "explore", "science", "calc", "keys", "quick"),
+    "ENG": _WRITING + ("explore", "terms", "keys", "quick"),
 }
 EVERYTHING = DEFAULTS                                  # what "Switch everything on" in Settings picks
 

@@ -191,13 +191,11 @@ class Bridge(QObject):
             raise Notice(str(exc)) from None
         return self.api_plan(subject, session_type)
 
-    def api_save_profile(self, name, font_size, high_contrast, classic, date_format):
+    def api_save_profile(self, name, font_size, date_format):
         from app.ui import web_pages
         p = self._settings
         p.name.setText(str(name))
         p.font.setValue(int(font_size))
-        p.hc.setChecked(bool(high_contrast))
-        p.classic.setChecked(bool(classic))
         if date_format in [v for _, v in web_pages.DATE_FORMATS]:
             p.datefmt.setCurrentIndex(max(0, p.datefmt.findData(date_format)))
         p._apply_display()

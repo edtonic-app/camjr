@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.34.4"
+APP_VERSION = "0.35.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -824,6 +824,9 @@ class Settings:
             except (OSError, ValueError):
                 # Keep the unreadable file for inspection rather than overwriting it.
                 path.replace(path.with_suffix(".unreadable.json"))
+        # 0.35.0: High-contrast display and Classic layout were removed from Settings, so an old choice must not stay on
+        self.data["high_contrast"] = False
+        self.data["classic_ui"] = False
 
     def get(self, key, default=None):
         return self.data.get(key, default)

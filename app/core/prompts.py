@@ -26,7 +26,8 @@ SESSION_TYPES = {
 
 
 def _a(aid, title, minutes, purpose):
-    return {"id": aid, "title": title, "minutes": minutes, "purpose": purpose, "skip": False}
+    # "Close and report" is done by the software when the lesson ends, so the learner does not set it (0.35.0)
+    return {"id": aid, "title": title, "minutes": minutes, "purpose": purpose, "skip": False, "fixed": title == "Close and report"}
 
 
 PLAN_TEMPLATES: dict[str, dict[str, list[dict]]] = {

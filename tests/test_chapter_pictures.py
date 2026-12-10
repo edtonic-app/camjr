@@ -58,3 +58,19 @@ def test_plain_words_arrive_even_when_an_objective_has_no_picture(tmp_path):
     paths = SimpleNamespace(root=tmp_path)
     assert cp.sync(Client(), paths)
     assert cp.about(paths, "9RV.01").startswith("Working out") and cp.about(paths, "X") == "" and cp.pick(paths, "9RV.01") is None
+
+
+def test_the_infographic_is_fetched_kept_and_found_by_objective(tmp_path):
+    import base64
+    pid = "ab12cd34ef56ab12cd34ef56"
+    class Client:
+        def pictures(self):
+            return {"version": 5, "index": {"chapters": {}, "topics": {}, "infographs": {"9Ni.01": pid, "bad": "../x"}}}
+
+        def picture(self, i):
+            assert i == pid
+            return {"id": i, "data": base64.b64encode(b"sheet").decode()}
+
+    paths = SimpleNamespace(root=tmp_path)
+    assert cp.sync(Client(), paths)
+    assert cp.infograph(paths, "9Ni.01").startswith("data:image/jpeg;base64,") and cp.infograph(paths, "none") == "" and cp.infograph(paths, "bad") == ""

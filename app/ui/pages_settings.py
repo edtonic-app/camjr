@@ -89,8 +89,6 @@ class SettingsPage(Page):
         self.font = QSpinBox()
         self.font.setRange(8, 22)
         self.font.setValue(int(s.get("font_size", 11)))
-        self.hc = QCheckBox("High-contrast display")
-        self.hc.setChecked(bool(s.get("high_contrast")))
         self.datefmt = QComboBox()
         for label_, fmt in (("03 Nov 2026", "%d %b %Y"), ("03/11/2026", "%d/%m/%Y"), ("11/03/2026", "%m/%d/%Y"),
                             ("2026-11-03", "%Y-%m-%d")):
@@ -98,10 +96,6 @@ class SettingsPage(Page):
         self.datefmt.setCurrentIndex(max(0, self.datefmt.findData(s.get("date_format"))))
         form.addRow("Display name", self.name)
         form.addRow("Text size (pt)", self.font)
-        form.addRow("", self.hc)
-        self.classic = QCheckBox("Classic layout (the pre-0.8 screens; takes effect after a restart)")
-        self.classic.setChecked(bool(s.get("classic_ui")))
-        form.addRow("", self.classic)
         form.addRow("Date format", self.datefmt)
         lay.addLayout(form)
         lay.addLayout(hrow(None, button("Apply", "Primary", self._apply_display)))
@@ -515,8 +509,8 @@ class SettingsPage(Page):
         s = self.ctx.settings
         s.data["display_name"] = self.name.text().strip()
         s.data["font_size"] = self.font.value()
-        s.data["high_contrast"] = self.hc.isChecked()
-        s.data["classic_ui"] = self.classic.isChecked()
+        s.data["high_contrast"] = False
+        s.data["classic_ui"] = False
         s.data["date_format"] = self.datefmt.currentData()
         s.data["datetime_format"] = self.datefmt.currentData() + " %H:%M"
         s.save()

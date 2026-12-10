@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, library, mapping, persona, picprompt, prompts, publish, sync
+from app.studio import accounting, extract, infograph, library, mapping, persona, picprompt, prompts, publish, sync
 from app.studio.store import Store, StoreError
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -591,7 +591,60 @@ class StudioApi:
         for p in self.lib.pictures(lo) if lo else []:
             path = self.lib.path(p["file"])
             shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
-        return {"counts": counts, "pictures": shown, "about": self.lib.about(lo) if lo else "", "written": sorted(self.lib.abouts())}
+        return {"counts": counts, "pictures": shown, "about": self.lib.about(lo) if lo else "", "written": sorted(self.lib.abouts()),
+                "with_infograph": sorted(self.lib.infographs()), "infograph": self._infograph_shown(lo)}
+
+    def _infograph_shown(self, lo: str):
+        r = self.lib.infograph(lo) if lo else None
+        path = self.lib.path(r["file"]) if r else None
+        return {"image": self.host.data_url(path)} if path and path.exists() else None
+
+    def _objective(self, lo: str):
+        cur = self.lib.curriculum()
+        o = next((x for x in cur["objectives"] if x["lo_code"] == lo), None)
+        if not o:
+            raise ApiError("Choose a learning objective first.")
+        chapter = next((c["name"] for c in cur["chapters"] if c["key"] == o["chapter"]), o["chapter"])
+        return o, chapter
+
+    @needs()
+    def do_infograph_prompt(self, lo: str):
+        o, chapter = self._objective(lo)
+        found = infograph.sources(self.lib, lo, o["subject"], o["chapter"], chapter)
+        if not found["items"]:
+            return {"text": None, "reason": found["reason"], "sources": []}
+        text = infograph.build(o, chapter, library.SUBJECTS.get(o["subject"], o["subject"]), infograph.source_text(found["items"]))
+        return {"text": text, "reason": "", "sources": [f"{r['title']}" + (f", page {i['page']}" if i.get("page") else "") for r, i in found["items"]][:12],
+                "count": len(found["items"])}
+
+    @needs("upload")
+    def do_copy_infograph_prompt(self, lo: str):
+        brief = self.do_infograph_prompt(lo)
+        if not brief["text"]:
+            raise ApiError(brief["reason"])
+        self.host.copy_text(brief["text"])
+        return True
+
+    @needs("upload")
+    def do_add_infograph(self, lo: str):
+        files = self.host.choose_files("Choose the infographic", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", False)
+        if not files:
+            return None
+        self.lib.add_infograph(lo, self.host.infograph_jpeg(files[0]))
+        return True
+
+    @needs("upload")
+    def do_paste_infograph(self, lo: str):
+        data = self.host.clipboard_infograph()
+        if not data:
+            raise ApiError("There is no picture on the clipboard. Copy the infographic first.")
+        self.lib.add_infograph(lo, data)
+        return True
+
+    @needs("upload")
+    def do_remove_infograph(self, lo: str):
+        self.lib.remove_infograph(lo)
+        return True
 
     @needs("upload")
     def do_save_about(self, lo: str, text: str = ""):

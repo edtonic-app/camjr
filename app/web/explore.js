@@ -455,12 +455,13 @@ const Explore = (() => {
   function blocks() {
     const box = document.getElementById("blocks"); if (!box || !S.plan) return;
     const rows = S.plan.rows;
-    box.innerHTML = rows.map((r, i) => (r.skip ? "" : `<div class="ex-block" data-block="${i}" style="flex:${Math.max(1, Number(r.minutes) || 1)} 1 0" title="${esc(r.title)}: ${r.minutes} minutes"><b>${esc(r.title)}</b><small>${r.minutes} min</small><span class="ex-grip" aria-hidden="true"></span></div>`)).join("");
+    const scale = () => Math.max(90, planTotal());          // a block's length depends only on its own minutes, so stretching one never shrinks another
+    box.innerHTML = rows.map((r, i) => (r.skip || r.fixed ? "" : `<div class="ex-block" data-block="${i}" style="flex:0 0 auto;width:${Math.max(1, Number(r.minutes) || 1) / scale() * 100}%" title="${esc(r.title)}: ${r.minutes} minutes"><b>${esc(r.title)}</b><small>${r.minutes} min</small><span class="ex-grip" aria-hidden="true"></span></div>`)).join("");
     let drag = null;
     box.addEventListener("pointerdown", (e) => {
       const b = e.target.closest("[data-block]"); if (!b) return;
-      const i = Number(b.dataset.block), total = Math.max(1, planTotal());
-      drag = { b, i, x: e.clientX, grow: !!e.target.closest(".ex-grip"), minutes: Number(rows[i].minutes) || 1, per: box.clientWidth / total };
+      const i = Number(b.dataset.block);
+      drag = { b, i, x: e.clientX, grow: !!e.target.closest(".ex-grip"), minutes: Number(rows[i].minutes) || 1, per: box.clientWidth / scale() };
       b.setPointerCapture(e.pointerId); b.classList.add("moving"); e.preventDefault();
     });
     box.addEventListener("pointermove", (e) => {
@@ -469,8 +470,8 @@ const Explore = (() => {
       if (drag.grow) {
         const v = Math.max(1, Math.min(90, Math.round(drag.minutes + dx / drag.per)));
         rows[drag.i].minutes = v;
-        drag.b.style.flexGrow = v; drag.b.querySelector("small").textContent = v + " min";
-        document.getElementById("planTotal").textContent = planTotal() + " minutes";
+        drag.b.style.width = v / scale() * 100 + "%"; drag.b.querySelector("small").textContent = v + " min";
+        document.getElementById("planTotal").value = planTotal();
       } else drag.b.style.transform = `translateX(${dx}px)`;
     });
     const end = (e) => {

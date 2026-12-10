@@ -40,7 +40,8 @@ def sync(client, paths) -> bool:
     chapters = index.get("chapters") or {}
     topics = index.get("topics") or {}
     about = {str(k): str(v)[:600] for k, v in (index.get("about") or {}).items() if str(v).strip()}
-    wanted = {p["id"] for pics in chapters.values() for p in pics if _ID.match(str(p.get("id") or ""))}
+    infographs = {str(k): str(v) for k, v in (index.get("infographs") or {}).items() if _ID.match(str(v))}
+    wanted = {p["id"] for pics in chapters.values() for p in pics if _ID.match(str(p.get("id") or ""))} | set(infographs.values())
     d = folder(paths)
     if have.get("version") == version and all((d / f"{i}.jpg").exists() for i in wanted):
         return False
@@ -61,7 +62,7 @@ def sync(client, paths) -> bool:
         tmp.write_bytes(data)
         tmp.replace(target)
     tmp = d / (INDEX + ".partial")
-    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics, "about": about}), encoding="utf-8")
+    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics, "about": about, "infographs": infographs}), encoding="utf-8")
     tmp.replace(d / INDEX)
     for f in d.glob("*.jpg"):
         if f.stem not in wanted:
@@ -89,3 +90,15 @@ def pick(paths, code: str, choose=random.choice) -> dict | None:
     except OSError:
         return None
     return {"alt": str(p.get("alt") or "")[:300], "image": "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")}
+
+
+def infograph(paths, code: str) -> str:
+    """The one-page quick reference for this objective as a data URL; "" when there is none."""
+    pid = (_read(paths).get("infographs") or {}).get(code)
+    if not pid or not _ID.match(str(pid)):
+        return ""
+    try:
+        data = (folder(paths) / f"{pid}.jpg").read_bytes()
+    except OSError:
+        return ""
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")

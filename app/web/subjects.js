@@ -214,7 +214,14 @@ const Subjects = (() => {
     body.append(pic, note); draw();
   }
 
-  const DRAWERS = { terms: ["Literary terms", terms], science: ["Science reference", science], graph: ["Graph plotter", graph], explore: ["Move it and see", explore] };
+  let quickUrl = "", quickOn = false;
+  function quick(body) {
+    const img = el("img", "d-quick"); img.src = quickUrl; img.alt = "A one-page summary of this topic";
+    img.style.cssText = "width:100%;height:auto;border-radius:8px;display:block";
+    img.addEventListener("click", () => { img.style.width = img.style.width === "100%" ? "180%" : "100%"; });   // a tap zooms in to read the small print
+    body.append(el("p", "d-sum", "A one-page summary of this topic. Tap the page to zoom in or out."), img);
+  }
+  const DRAWERS = { quick: ["Quick reference", quick], terms: ["Literary terms", terms], science: ["Science reference", science], graph: ["Graph plotter", graph], explore: ["Move it and see", explore] };
   function show(name) {
     open = open === name ? "" : name;
     const d = $("drawer"), body = $("drawerBody");
@@ -247,7 +254,8 @@ const Subjects = (() => {
     const draws = subject === "MATH" || subject === "SCI";
     const have = new Set(d.tools || ["pen", "high", "type", "erase", "table", "keys", "explore"].concat(
       draws ? ["move", "ruler", "compass", "protractor", "line", "arrow", "point", "angle", "tri", "rtri", "rect", "polygon", "circle", "paper", "exam", "graph"] : [],
-      subject === "ENG" ? ["terms"] : [], subject === "SCI" ? ["science"] : [], d.maths ? ["calc"] : []));
+      subject === "ENG" ? ["terms"] : [], subject === "SCI" ? ["science"] : [], d.maths ? ["calc"] : [], ["quick"]));
+    quickOn = !!d.quick;
     document.querySelectorAll("[data-tool]").forEach((b) => { b.hidden = !have.has(b.dataset.tool); });
     let drawing = false;
     document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = !have.has(b.dataset.geo); drawing = drawing || have.has(b.dataset.geo); });
@@ -261,7 +269,8 @@ const Subjects = (() => {
     ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !anyTool; });
     const bar = $("shell").querySelector(".tools");
     bar.hidden = ![...bar.querySelectorAll("button, select")].some((b) => !b.hidden);
-    document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()); });
+    document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()) || (k === "quick" && !(quickOn && quickUrl)); });
+    if (open === "quick" && !(quickOn && quickUrl)) show("quick");
     $("symbolsBtn").hidden = !have.has("keys");
     if (!have.has("keys")) $("symbols").hidden = true;
     $("calcBtn").hidden = !have.has("calc");
@@ -279,5 +288,6 @@ const Subjects = (() => {
     document.querySelectorAll("[data-drawer]").forEach((b) => b.addEventListener("click", () => show(b.dataset.drawer)));
     $("drawerClose").addEventListener("click", () => show(open));
   }
-  return { init, set, level, value, place, TERMS, SYMBOLS, NAMES };
+  function setQuick(url) { quickUrl = url || ""; document.querySelectorAll('[data-drawer="quick"]').forEach((b) => { b.hidden = !(quickOn && quickUrl); }); }
+  return { init, set, setQuick, level, value, place, TERMS, SYMBOLS, NAMES };
 })();

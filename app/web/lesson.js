@@ -409,6 +409,7 @@ const Lesson = (() => {
   Subjects.init({ insert });
   return {
     set, send, ending, loading,
+    quickImage(url) { Subjects.setQuick(url); },
     controls(d) {
       const was = !!data.voiceOn;
       data = Object.assign(data, d); controls();
