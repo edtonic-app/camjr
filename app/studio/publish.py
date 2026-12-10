@@ -1,7 +1,7 @@
 """Putting what Studio approved onto the server for learners.
 
 Per objective: new auto-accepted or approved material replaces the old library's; an objective with none keeps what it
-had, so nothing a learner gets today disappears. Approved prompts and chapter pictures go with it.
+had, so nothing a learner gets today disappears. Approved prompts and objective pictures go with it.
 """
 from __future__ import annotations
 
@@ -69,13 +69,13 @@ def for_local(settings) -> Library | None:
 
 
 def pictures_for(lib: Library, codes: set[str]) -> dict:
-    topics = {o["lo_code"]: o["chapter"] for o in lib.curriculum()["objectives"] if o["lo_code"] in codes}
-    chapters: dict[str, list] = {}
+    """One group of pictures for each objective that is going out. The learner's app looks a picture up by objective code,
+    so the group's name is the code itself."""
+    groups: dict[str, list] = {}
     files: dict[str, str] = {}
-    wanted = set(topics.values())
     for p in lib.pictures():
         path = lib.path(p["file"])
-        if p["chapter"] in wanted and path.exists():
-            chapters.setdefault(p["chapter"], []).append({"id": p["id"], "alt": p.get("alt", "")})
+        if p["lo"] in codes and path.exists():
+            groups.setdefault(p["lo"], []).append({"id": p["id"], "alt": p.get("alt", "")})
             files[p["id"]] = str(path)
-    return {"index": {"chapters": chapters, "topics": {c: k for c, k in topics.items() if k in chapters}}, "files": files}
+    return {"index": {"chapters": groups, "topics": {c: c for c in groups}}, "files": files}

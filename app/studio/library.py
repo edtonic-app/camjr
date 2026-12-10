@@ -1,4 +1,4 @@
-"""What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, chapter pictures.
+"""What has been uploaded: question papers (with mark schemes), textbook and workbook chapters, pictures of learning objectives.
 
 Originals are copied into the shared folder once and never overwritten or edited; removing a file deletes it. Everything about them is a record
 (store.py). Paths in records are relative to the shared folder, because Drive has a different letter on each computer.
@@ -361,22 +361,24 @@ class Library:
         except OSError:
             pass            # a locked file is not worth failing the removal; it can be deleted by hand
 
-    # ------------------------------------------------------------- chapter pictures
-    def add_picture(self, chapter: str, jpeg: bytes, alt: str = "") -> dict:
-        if not chapter:
-            raise LibraryError("Choose the chapter first.")
+    # ------------------------------------------------------------- pictures, one set for each learning objective
+    def add_picture(self, lo: str, jpeg: bytes, alt: str = "") -> dict:
+        objective = next((o for o in self.curriculum()["objectives"] if o["lo_code"] == lo), None)
+        if not objective:
+            raise LibraryError("Choose the learning objective first.")
         if not jpeg or len(jpeg) > 400_000:
             raise LibraryError("The picture is too large after shrinking. Try another.")
-        digest = hashlib.sha256(chapter.encode() + jpeg).hexdigest()[:24]
+        digest = hashlib.sha256(lo.encode() + jpeg).hexdigest()[:24]
         dest = self.root / PICTURES / f"{digest}.jpg"
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
             dest.write_bytes(jpeg)
-        return self.store.write("picture", digest, {"chapter": chapter, "file": f"{PICTURES}/{digest}.jpg",
+        return self.store.write("picture", digest, {"lo": lo, "chapter": objective["chapter"], "file": f"{PICTURES}/{digest}.jpg",
                                                     "alt": " ".join(alt.split())[:300], "deleted": False}, action="added")
 
-    def pictures(self, chapter: str = "") -> list[dict]:
-        return self.store.all("picture", **({"chapter": chapter} if chapter else {}))
+    def pictures(self, lo: str = "") -> list[dict]:
+        """Pictures of one objective, or all of them. Chapter pictures from before objectives were used are not shown."""
+        return [p for p in self.store.all("picture", **({"lo": lo} if lo else {})) if p.get("lo")]
 
     def remove_picture(self, pid: str) -> None:
         p = self.store.get("picture", pid)

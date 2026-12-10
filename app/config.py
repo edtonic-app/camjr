@@ -29,6 +29,7 @@ GITHUB_REPO = "edtonic-app/camjr"
 WHATS_NEW = {
     "0.34.3": [
         "CamJr Studio: a question paper and its mark scheme now stay together. Uploading both at once pairs them better, you can pick which file is which in the upload window, a mark scheme uploaded later joins its paper, and two records that are really one paper can be merged with Join. Removing a file now deletes it for good from the shared folder; nothing is kept behind.",
+        "CamJr Studio: the Pictures tab now works for each learning objective, with a tab for each subject, chapters and objectives listed. Choose an objective, copy the brief, paste it into an image AI, then paste the picture back. An objective can have as many pictures as you like and the learner sees one at random.",
     ],
     "0.34.2": [
         "CamJr Studio: the Tutor Persona tab now has two parts, voice and guardrails, already filled in with the agreed text. The made-up name, background, personality scores and appearance are gone, so nothing in the tutor's instructions is noise. Press Approve, then Publish, to use it.",

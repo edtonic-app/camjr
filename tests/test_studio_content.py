@@ -139,16 +139,30 @@ def test_papers_pair_by_name_and_school_papers_need_no_year(lib, tmp_path):
     assert stored.exists() and school["source_link"] == str(tmp_path)
 
 
-def test_a_chapter_upload_needs_its_names_and_pictures_belong_to_a_chapter(lib, tmp_path):
+def test_a_chapter_upload_needs_its_names_and_pictures_belong_to_an_objective(lib, tmp_path):
     with pytest.raises(library.LibraryError):
         lib.add_chapter(pdf(tmp_path / "c.pdf"), kind="textbook", subject="MATH", book="", chapter_no="1", chapter_name="x")
     r = lib.add_chapter(pdf(tmp_path / "c.pdf"), kind="workbook", subject="MATH", book="Book 9", chapter_no="2", chapter_name="Powers")
     assert r["title"] == "Book 9 - 2 Powers"
-    one = lib.add_picture("MATH:Number", b"jpeg-one", "A shop")
-    lib.add_picture("MATH:Number", b"jpeg-two")
-    assert len(lib.pictures("MATH:Number")) == 2
+    lo = lib.curriculum()["objectives"][0]["lo_code"]
+    one = lib.add_picture(lo, b"jpeg-one", "A shop")
+    lib.add_picture(lo, b"jpeg-two")
+    assert len(lib.pictures(lo)) == 2
+    with pytest.raises(library.LibraryError):
+        lib.add_picture("NOPE", b"jpeg-three")
+    kept = lib.path(one["file"])
     lib.remove_picture(one["id"])
-    assert len(lib.pictures("MATH:Number")) == 1
+    assert len(lib.pictures(lo)) == 1 and not kept.exists()
+
+
+def test_the_picture_brief_names_the_objective_and_changes_with_the_way_in():
+    from app.studio import picprompt
+    o = {"lo_code": "9Ni.01", "subject": "MATH", "lo_text": "Understand fractions of a quantity", "plain": "Find a part of a whole amount"}
+    first = picprompt.build(o, "Number", "Mathematics", 0)
+    assert "9Ni.01" in first and "Understand fractions of a quantity" in first and "Find a part of a whole amount" in first
+    assert "THINK FIRST" in first and "No paragraphs" in first and "holding a sign" in first
+    assert picprompt.build(o, "Number", "Mathematics", 1) != first
+    assert picprompt.build(o, "Number", "Mathematics", picprompt.count()) == first
 
 
 # ------------------------------------------------------------------ reading

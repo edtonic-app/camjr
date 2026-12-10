@@ -2,7 +2,7 @@
 "use strict";
 
 const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
-  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", month: 0, sel: new Set(), tickets: {}, n: 0 };
+  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
 const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
@@ -431,15 +431,36 @@ function personaValues() {
   return data;
 }
 
-// ------------------------------------------------------------------ chapter pictures
+// ------------------------------------------------------------------ pictures, one set for each learning objective
 async function picturesView(main) {
-  const d = await api("pictures", { chapter: S.chapter });
+  const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
+  if (!subjects.includes(S.picsubject)) S.picsubject = subjects[0] || "MATH";
+  const d = await api("pictures", { lo: S.piclo });
   if (!d) return;
-  main.innerHTML = `<div class="bar"><h1>Chapter pictures</h1><span class="muted small">The learner sees one of a chapter's pictures, chosen at random. They go out when you publish.</span></div>
-    <div class="side"><div class="card sticky">${S.boot.chapters.map((c) => `<button class="lo${S.chapter === c.key ? " on" : ""}" data-act="chapter" data-id="${esc(c.key)}">${esc(c.name)} <span class="badge">${d.counts[c.key] || 0}</span><div class="small muted">${esc(subjectName(c.subject))}</div></button>`).join("") || `<div class="muted">No syllabus yet.</div>`}</div>
-      <div>${!S.chapter ? `<div class="card empty">Choose a chapter.</div>` : `<div class="card">${can("upload") ? `<div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
-          <button class="btn gold" data-act="add-pictures">Add pictures</button><button class="btn" data-act="paste-picture">Paste picture</button></div>` : ""}
-          <div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`}</div></div>`;
+  const los = S.boot.objectives.filter((o) => o.subject === S.picsubject);
+  const chapters = {};
+  los.forEach((o) => (chapters[o.chapter] ||= []).push(o));
+  const total = (list) => list.reduce((n, o) => n + (d.counts[o.lo_code] || 0), 0);
+  const list = Object.entries(chapters).map(([key, items]) => `<h3>${esc(key.split(":").slice(1).join(":"))} <span class="badge">${total(items)}</span></h3>
+    ${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
+      <span class="badge">${d.counts[o.lo_code] || 0}</span><div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+  main.innerHTML = `<div class="bar"><h1>Pictures</h1><span class="muted small">Each learning objective can have as many pictures as you like. The learner sees one of them, chosen at random. They go out when you publish.</span></div>
+    <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
+    <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet.</div>`}</div><div id="pic-panel"></div></div>`;
+  const lo = los.find((o) => o.lo_code === S.piclo);
+  if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get a brief to paste into an image AI.</div>`; return; }
+  const b = await api("picture_prompt", { lo: lo.lo_code, angle: S.angle });
+  if (!b || !$("#pic-panel")) return;
+  S.angle = b.angle;
+  $("#pic-panel").innerHTML = `<div class="card"><h2>${esc(lo.lo_code)}</h2><div class="small">${esc(lo.lo_text)}</div></div>
+    ${can("upload") ? `<div class="card"><h2>1. Brief for the image AI</h2>
+      <div class="bar"><span class="small muted">Way in ${b.angle + 1} of ${b.angles}: <b>${esc(b.way)}</b>. Each way gives a different picture of the same objective.</span><span class="grow"></span>
+        <button class="btn" data-act="pic-angle">Another way in</button><button class="btn gold" data-act="pic-copy">Copy brief</button></div>
+      <pre class="small" style="max-height:220px;overflow:auto">${esc(b.text)}</pre></div>
+    <div class="card"><h2>2. Bring the picture back</h2>
+      <div class="bar"><input id="alt" placeholder="What the picture shows (optional)" style="flex:1">
+        <button class="btn gold" data-act="paste-picture">Paste picture</button><button class="btn" data-act="add-pictures">Choose files</button></div></div>` : ""}
+    <div class="card"><h2>Pictures for this objective (${d.pictures.length})</h2><div class="pics">${d.pictures.map((p) => `<figure><img src="${p.image}" alt="${esc(p.alt)}"><figcaption class="small">${esc(p.alt)} ${can("upload") ? `<button class="btn small bad" data-act="remove-picture" data-id="${esc(p.id)}">Remove</button>` : ""}</figcaption></figure>`).join("") || `<div class="muted">No pictures yet.</div>`}</div></div>`;
 }
 
 // ------------------------------------------------------------------ AI cost and accounts
@@ -684,9 +705,12 @@ const ACT = {
     if (can("persona_edit") && S.dirty && (await api("save_persona", { data: personaValues() })) === null) return;
     done(api("approve_persona"), "Approved. It reaches learners when you publish.");
   },
-  chapter: (el) => { S.chapter = el.dataset.id; render(); },
-  "add-pictures": () => done(api("add_pictures", { chapter: S.chapter, alt: val("alt") })),
-  "paste-picture": () => done(api("paste_picture", { chapter: S.chapter, alt: val("alt") })),
+  "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
+  "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
+  "pic-angle": () => { S.angle = (S.angle || 0) + 1; render(); },
+  "pic-copy": async () => { if (await api("copy_picture_prompt", { lo: S.piclo, angle: S.angle })) toast("Copied. Paste it into your image AI, then come back and press Paste picture."); },
+  "add-pictures": () => done(api("add_pictures", { lo: S.piclo, alt: val("alt") })),
+  "paste-picture": () => done(api("paste_picture", { lo: S.piclo, alt: val("alt") })),
   "remove-picture": (el) => done(api("remove_picture", { pid: el.dataset.id })),
   month: (el) => { S.month = Math.min(0, S.month + Number(el.dataset.id)); render(); },
   excel: () => job("accounting_excel"),
@@ -722,7 +746,7 @@ const ACT = {
     if (S.boot.drive && !(await api("sync_wait"))) return;
     const s = await api("publish_summary");
     if (!s) return;
-    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nChapter pictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
+    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nPictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
   },
 };
 

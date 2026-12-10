@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, library, mapping, persona, prompts, publish, sync
+from app.studio import accounting, extract, library, mapping, persona, picprompt, prompts, publish, sync
 from app.studio.store import Store, StoreError
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -581,31 +581,50 @@ class StudioApi:
     def do_map(self, iid: str, action: str, outcomes: list | None = None, reason: str = ""):
         return mapping.decide(self.lib, iid, action, outcomes, reason)
 
-    # ------------------------------------------------------------- chapter pictures
+    # ------------------------------------------------------------- pictures for each learning objective
     @needs()
-    def do_pictures(self, chapter: str = ""):
+    def do_pictures(self, lo: str = ""):
         counts: dict = {}
         for p in self.lib.pictures():
-            counts[p["chapter"]] = counts.get(p["chapter"], 0) + 1
+            counts[p["lo"]] = counts.get(p["lo"], 0) + 1
         shown = []
-        for p in self.lib.pictures(chapter) if chapter else []:
+        for p in self.lib.pictures(lo) if lo else []:
             path = self.lib.path(p["file"])
             shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
         return {"counts": counts, "pictures": shown}
 
+    def _picture_brief(self, lo: str, angle: int) -> str:
+        cur = self.lib.curriculum()
+        o = next((x for x in cur["objectives"] if x["lo_code"] == lo), None)
+        if not o:
+            raise ApiError("Choose a learning objective first.")
+        chapter = next((c["name"] for c in cur["chapters"] if c["key"] == o["chapter"]), o["chapter"])
+        return picprompt.build(o, chapter, library.SUBJECTS.get(o["subject"], o["subject"]), angle)
+
+    @needs()
+    def do_picture_prompt(self, lo: str, angle: int = 0):
+        n = picprompt.count()
+        angle = int(angle) % n
+        return {"text": self._picture_brief(lo, angle), "angle": angle, "angles": n, "way": picprompt.ANGLES[angle][0]}
+
     @needs("upload")
-    def do_add_pictures(self, chapter: str, alt: str = ""):
-        files = self.host.choose_files("Choose pictures for this chapter", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", True)
+    def do_copy_picture_prompt(self, lo: str, angle: int = 0):
+        self.host.copy_text(self._picture_brief(lo, int(angle) % picprompt.count()))
+        return True
+
+    @needs("upload")
+    def do_add_pictures(self, lo: str, alt: str = ""):
+        files = self.host.choose_files("Choose pictures for this objective", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", True)
         for f in files:
-            self.lib.add_picture(chapter, self.host.jpeg(f), alt)
+            self.lib.add_picture(lo, self.host.jpeg(f), alt)
         return len(files)
 
     @needs("upload")
-    def do_paste_picture(self, chapter: str, alt: str = ""):
+    def do_paste_picture(self, lo: str, alt: str = ""):
         data = self.host.clipboard_jpeg()
         if not data:
             raise ApiError("There is no picture on the clipboard. Copy one first.")
-        self.lib.add_picture(chapter, data, alt)
+        self.lib.add_picture(lo, data, alt)
         return True
 
     @needs("upload")

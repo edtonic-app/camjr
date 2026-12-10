@@ -103,14 +103,16 @@ def test_what_was_left_out_of_a_prompt_has_a_reason(lib, tmp_path):
 
 def test_publishing_keeps_old_content_where_there_is_nothing_new_and_sends_no_book_names(lib, tmp_path):
     ready(lib, tmp_path)
-    lib.add_picture("MATH:Number", b"jpegbytes", "A market")
+    lib.add_picture("9Ni.01", b"jpegbytes", "A market")
+    lib.add_picture("9Ni.01", b"jpegbytes2", "A second one")
     old = [{"lo_code": c, "subject": "MATH", "lo_text": "t", "examples": [{"item_key": "OLD", "body_text": "old"}], "scope": []}
            for c in ("9Ni.01", "9Nf.02")]
     out, extra, counts = publish.merge(lib, old)
     assert [e["body_text"] for e in out[0]["examples"]][0] == "Work out 3^2 + 14"
     assert out[1]["examples"][0]["item_key"] == "OLD" and old[0]["examples"][0]["item_key"] == "OLD"
-    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 1}
-    assert extra["pictures"]["index"]["topics"] == {"9Ni.01": "MATH:Number", "9Nf.02": "MATH:Number"}
+    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 2}
+    assert extra["pictures"]["index"]["topics"] == {"9Ni.01": "9Ni.01"}
+    assert len(extra["pictures"]["index"]["chapters"]["9Ni.01"]) == 2
     assert "0862" not in json.dumps(out) and "May/June" not in json.dumps(out)
 
 
@@ -271,7 +273,7 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     assert owner.call("approve_prompts", {"targets": [["DEMO-M1.1", "learn"]]}) == {"approved": 1, "problems": []}
     png = tmp_path / "x.jpg"
     png.write_bytes(b"jpeg")
-    owner.lib.add_picture("MATH:" + owner.lib.curriculum()["objectives"][0]["chapter"].split(":", 1)[1], b"jpegbytes")
+    owner.lib.add_picture("DEMO-M1.1", b"jpegbytes")
     assert owner.call("publish_summary")["studio_prompts"] == 1
     job = owner.call("publish")
     job = owner.call("job")
