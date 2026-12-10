@@ -178,6 +178,15 @@ CREATE TABLE IF NOT EXISTS studio_conf (
   json TEXT NOT NULL
 );
 
+-- The owner's Google Drive, for the shared Studio files (drive.js). The permission is stored encrypted.
+CREATE TABLE IF NOT EXISTS studio_drive (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  email        TEXT NOT NULL,
+  folder       TEXT NOT NULL,
+  token        TEXT NOT NULL,
+  connected_at INTEGER NOT NULL
+);
+
 -- Extra facts about a learner's charged message, for the accounts: the rupee rate of that day and the topic.
 CREATE TABLE IF NOT EXISTS usage_meta (
   ledger_id   INTEGER PRIMARY KEY,

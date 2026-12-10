@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from pathlib import Path
+from urllib.parse import urlencode
 
+from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, library, mapping, persona, prompts, publish
+from app.studio import accounting, extract, library, mapping, persona, prompts, publish, sync
 from app.studio.store import Store, StoreError
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -30,8 +33,13 @@ def needs(*permissions):
     return wrap
 
 
+SYNC_EVERY = 45                      # seconds between looks for other people's work
+NO_FOLDER_NEEDED = ("usage", "accounting_excel", "users", "save_user", "conf", "save_conf", "invite", "copy", "gmail",
+                    "connect_drive")
+
+
 class StudioApi:
-    def __init__(self, settings, db, client, host):
+    def __init__(self, settings, db, client, host, mirror: Path | None = None, auto_sync: bool = False):
         self.settings = settings
         self.db = db                 # this computer's own library (may be empty on another user's computer)
         self.client = client
@@ -40,7 +48,15 @@ class StudioApi:
         self._me: dict | None = None
         self._job_lock = threading.Lock()
         self.job: dict | None = None
+        self.mirror = Path(mirror) if mirror else None       # this computer's copy of the owner's shared Drive
+        self.sync: sync.Sync | None = None
+        self.sync_state = {"state": "", "message": ""}
+        self._sync_lock = threading.Lock()
+        self._sync_wanted = threading.Event()
+        self._syllabus: dict = {}
         self._connect()
+        if auto_sync:
+            threading.Thread(target=self._sync_forever, daemon=True).start()
 
     # ------------------------------------------------------------- setting up
     def _saved(self) -> dict:
@@ -51,7 +67,12 @@ class StudioApi:
         data.update(changes)
         self.settings.set("studio", data)
 
+    def uses_drive(self) -> bool:
+        return bool(self.mirror and self._saved().get("drive"))
+
     def folder(self) -> str:
+        if self.uses_drive():
+            return str(self.mirror)
         chosen = self._saved().get("folder")
         if chosen:
             return chosen
@@ -65,6 +86,7 @@ class StudioApi:
 
     def _connect(self) -> None:
         self.lib = None
+        self.sync = None
         folder = self.folder()
         if not folder or not Path(folder).parent.is_dir():
             return
@@ -73,6 +95,9 @@ class StudioApi:
             self.lib = library.Library(Store(Path(folder), user=self._identity()))
         except OSError:
             return
+        if self.uses_drive():
+            self.sync = sync.Sync(self.mirror, self.client)
+            self.lib.fetch = self.sync.fetch
         self._share_curriculum()
 
     def _share_curriculum(self) -> None:
@@ -80,9 +105,135 @@ class StudioApi:
         if self.lib is None or self.db is None:
             return
         try:
-            self.lib.write_curriculum(library.curriculum_snapshot(self.db))
-        except Exception:  # noqa: BLE001 - an empty or odd local library must not stop Studio opening
+            self._syllabus = library.curriculum_snapshot(self.db)
+        except Exception:  # noqa: BLE001 - empty or odd library, or not the window's thread: use what was read before
             pass
+        try:
+            self.lib.write_curriculum(self._syllabus)
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------- the shared Drive
+    def _learn_drive(self, me: dict) -> str:
+        """Switch to the shared Drive once the owner has connected it. Returns the Google account it is in."""
+        info = me.get("drive")
+        if self.client.has_key():
+            try:
+                info = self.client.me().get("drive")
+            except PremiumError:
+                info = None                      # offline or an older server: carry on as last time
+        if not info or not info.get("connected") or self.mirror is None:
+            return self._saved().get("drive_email", "")
+        if not self._saved().get("drive"):
+            old = self.folder()
+            self._remember(drive=True, mirror=str(self.mirror), old_folder=old if old and Path(old).is_dir() else "")
+            self._connect()
+        self._remember(drive_email=info.get("email", ""))
+        return info.get("email", "")
+
+    def sync_once(self, progress=lambda text: None) -> None:
+        """One exchange with the Drive, with the outcome shown at the top of the screen."""
+        with self._sync_lock:
+            if self.sync is None or self.lib is None:
+                return
+            first = not self.sync.ever_finished
+
+            def say(text):
+                self._tell("busy", text)
+                progress(text)
+            try:
+                old = self._saved().get("old_folder")
+                if old:
+                    sync.import_old(Path(old), self.mirror, say)
+                    self._remember(old_folder="")
+                    self.lib.store.refresh()
+                self._share_curriculum()
+                if first:
+                    say("Getting the shared files")
+                got = self.sync.run(say)
+                self.lib.store.refresh()
+                self._tell("ok", "All saved to the shared Drive", first=first, got=got["got"])
+            except (PremiumError, library.LibraryError) as exc:
+                self._tell("error", str(exc))
+                raise
+            except OSError as exc:
+                self._tell("error", "Could not save on this computer. Is the disk full?")
+                raise PremiumError("disk", self.sync_state["message"]) from exc
+
+    def _tell(self, state: str, message: str, **more) -> None:
+        self.sync_state = {"state": state, "message": message}
+        self.host.emit("sync", {**self.sync_state, **more})
+
+    def _sync_forever(self) -> None:
+        last = 0.0
+        while True:
+            asked = self._sync_wanted.wait(5)
+            self._sync_wanted.clear()
+            try:
+                if self.sync is None or not (self.client.has_key() or self.client.session()):
+                    continue
+                if asked or time.monotonic() - last >= SYNC_EVERY or (self.sync_state["state"] != "error" and self.sync.waiting()):
+                    last = time.monotonic()
+                    self.sync_once()
+            except Exception:  # noqa: BLE001 - shown on screen already; try again later
+                pass
+
+    def do_sync(self):
+        """Sync now."""
+        if self.sync is None:
+            return False
+
+        def work():
+            try:
+                self.sync_once()
+            except (PremiumError, library.LibraryError):
+                pass                     # already shown
+        self.host.run(work)
+        return True
+
+    @needs("publish")
+    def do_sync_wait(self):
+        """Before publishing: what everyone has approved, not only what has arrived."""
+        if self.sync is not None:
+            self.sync_once()
+        return True
+
+    @needs("settings")
+    def do_connect_drive(self):
+        if not self.client.has_key():
+            raise ApiError("Only the owner can connect the Google Drive.")
+
+        def work(progress):
+            progress("Say yes in the browser window that opens")
+            email = self.client.connect_drive(self.host.open_url)
+            self._learn_drive({})
+            self.sync_once(progress)
+            return f"Connected to {email}. You can now invite people."
+        return self._start("Connecting Google Drive", work)
+
+    # ------------------------------------------------------------- inviting
+    @needs("manage_users")
+    def do_invite(self, email: str, name: str = ""):
+        """The message to send to someone who has just been added."""
+        email = email.strip().lower()
+        link = f"https://github.com/{GITHUB_REPO}/releases/download/v{APP_VERSION}/CamJrStudio-Setup-{APP_VERSION}.exe"
+        hello = f"Hi {name.strip().split()[0]}," if name.strip() else "Hi,"
+        body = (f"{hello}\n\nYou have been added to CamJr Studio. On a Windows computer:\n\n"
+                f"1. Download and open this file:\n{link}\n"
+                "   If Windows shows a blue warning, click “More info”, then “Run anyway”.\n"
+                f"2. Open CamJr Studio and click “Sign in with Google”.\n"
+                f"   Use this account: {email}\n\nThat is all.")
+        return {"email": email, "subject": "Your invitation to CamJr Studio", "body": body}
+
+    @needs("manage_users")
+    def do_copy(self, text: str):
+        self.host.copy_text(text)
+        return True
+
+    @needs("manage_users")
+    def do_gmail(self, email: str, subject: str, body: str):
+        self.host.open_url("https://mail.google.com/mail/?" + urlencode({"view": "cm", "fs": "1", "to": email, "su": subject, "body": body}))
+        return True
 
     def me(self, refresh: bool = False) -> dict:
         if self.client.has_key():
@@ -112,7 +263,7 @@ class StudioApi:
                 raise ApiError("Sign in first.")
             if wanted and not mine & set(wanted):
                 raise ApiError("Your role does not allow this.")
-            if self.lib is None and action not in ("usage", "accounting_excel", "users", "save_user", "conf", "save_conf"):
+            if self.lib is None and action not in NO_FOLDER_NEEDED:
                 raise ApiError("Choose the shared CamJr folder first.")
         try:
             return fn(**(args or {}))
@@ -149,13 +300,18 @@ class StudioApi:
     # ------------------------------------------------------------- start screen
     def do_boot(self):
         me = self.me(refresh=True)
+        drive_email = self._learn_drive(me) if me else ""
         if self.lib is None or str(self.lib.store.root) != str(Path(self.folder())):
             self._connect()          # the folder may have been set on the app's settings page since we started
         if self.lib:
             self.lib.store.user = self._identity()
             self.lib.store.refresh()
+        if self.sync and not self.sync.ever_finished:
+            self._sync_wanted.set()
         cur = self.lib.curriculum() if self.lib else {"chapters": [], "objectives": []}
         return {"me": me, "folder": self.folder(), "folder_ok": self.lib is not None, "subjects": library.SUBJECTS,
+                "drive": self.uses_drive(), "drive_email": drive_email, "sync": self.sync_state,
+                "arriving": bool(self.sync and not self.sync.ever_finished),
                 "chapters": cur["chapters"], "objectives": [{k: o[k] for k in ("lo_code", "lo_text", "subject", "chapter")}
                                                             for o in cur["objectives"]],
                 "sessions": library.SESSIONS, "modes": prompts.modes(self.lib) if self.lib else [],

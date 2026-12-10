@@ -23,6 +23,7 @@
 
 import { BriefError, buildBrief, charterProblem, cleanRequest, lessonProblem, sharedProblem, dropSourceNames } from './brief.js';
 import { studioRoutes, studioUser, studioMember, studioToken, need } from './studio.js';
+import { DRIVE_SCOPE, driveConnect } from './drive.js';
 
 const DEFAULTS = {
   margin: 2.5,             // learners pay OpenRouter's cost x this (owner, 5 Dec 2026: 2.5; changed in the Studio any time)
@@ -1035,9 +1036,24 @@ async function authStart(request, env) {
   await env.DB.prepare('DELETE FROM signins WHERE created_at < ?').bind(t - 86400).run();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM signins WHERE created_at > ?').bind(t - 600).first();
   if (recent.n > 300) throw new HttpError(429, 'slow_down', 'Too many sign-ins just now. Try again in a few minutes.');
-  const id = (body.studio === true ? 'S' : '') + randomHex(16);     // 'S…': a CamJr Studio sign-in
+  return newSignin(env, body.studio === true ? 'S' : '', body.poll_key);    // 'S…': a CamJr Studio sign-in
+}
+
+// 'D…' (only the owner can start one, studio.js): connecting the owner's Google Drive for the shared Studio files.
+async function startSignin(request, env, prefix) {
+  if (!googleReady(env)) throw new HttpError(503, 'google_off', 'Google sign-in is not set up on the server yet.');
+  const body = await readJson(request);
+  if (typeof body.poll_key !== 'string' || body.poll_key.length < 32 || body.poll_key.length > 200) {
+    throw new HttpError(400, 'bad_key', 'The sign-in could not start.');
+  }
+  return newSignin(env, prefix, body.poll_key);
+}
+
+async function newSignin(env, prefix, pollKey) {
+  const t = now();
+  const id = prefix + randomHex(16);
   await env.DB.prepare('INSERT INTO signins (id, key_hash, nonce, status, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, await sha256hex(body.poll_key), randomHex(16), 'pending', t).run();
+    .bind(id, await sha256hex(pollKey), randomHex(16), 'pending', t).run();
   return reply({ id, url: `${publicBase(env)}/v1/auth/google/begin?s=${id}`, expires_in: 600 });
 }
 
@@ -1052,6 +1068,7 @@ async function googleBegin(request, env) {
   u.search = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${publicBase(env)}/v1/auth/google/callback`, response_type: 'code',
     scope: 'openid email profile', state: id, nonce: row.nonce, prompt: 'select_account',
+    ...(id.startsWith('D') ? { scope: `openid email ${DRIVE_SCOPE}`, access_type: 'offline', prompt: 'consent select_account' } : {}),
   }).toString();
   return new Response(null, { status: 302, headers: { location: u.toString(), 'cache-control': 'no-store' } });
 }
@@ -1069,7 +1086,7 @@ async function googleCallback(request, env) {
   };
   const code = url.searchParams.get('code');
   if (url.searchParams.get('error') || !code) return failed('cancelled');
-  let claims;
+  let claims, tokens;
   try {
     const res = await fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -1083,6 +1100,7 @@ async function googleCallback(request, env) {
     // The token came straight from Google's own address over TLS in answer to our code and secret, so (as OpenID
     // Connect allows) it is not signature-checked again; what it says is checked below.
     claims = decodeJwtPayload(data.id_token);
+    tokens = data;
   } catch (e) {
     return failed('google_unreachable');
   }
@@ -1092,6 +1110,18 @@ async function googleCallback(request, env) {
       || typeof claims.sub !== 'string' || !claims.sub || !emailOk) return failed('bad_token');
   const t = now();
   const name = typeof claims.name === 'string' ? claims.name.slice(0, 100) : null;
+  if (id.startsWith('D')) {
+    const why = await driveConnect(env, STUDIO, tokens, claims.email);
+    if (why) {
+      await env.DB.prepare("UPDATE signins SET status = 'failed', error = ? WHERE id = ? AND status = 'pending'").bind(why, id).run();
+      return page(400, 'Google Drive is not connected', why === 'no_drive'
+        ? 'Go back to CamJr Studio, click Connect my Google Drive again, and tick the box about Google Drive files.'
+        : why === 'api_off' ? 'The Google Drive API is switched off for this Google Cloud project. Turn it on, then connect again.'
+          : 'Google did not allow the folder to be made. Go back to CamJr Studio and try again.');
+    }
+    await env.DB.prepare("UPDATE signins SET status = 'done', parent_id = ? WHERE id = ? AND status = 'pending'").bind(`drive:${claims.email}`, id).run();
+    return page(200, 'Google Drive is connected', `Connected to ${claims.email}. You can close this tab and go back to CamJr Studio.`);
+  }
   if (id.startsWith('S')) {
     // Studio: only people on the owner's list. No parent record is made.
     const member = await studioMember(env, claims.email);
@@ -1135,6 +1165,7 @@ async function authPoll(request, env, id) {
   // done: hand the token over once.
   const taken = await env.DB.prepare("UPDATE signins SET status = 'used' WHERE id = ? AND status = 'done'").bind(id).run();
   if (!taken.meta.changes) return reply({ status: 'used' });
+  if (id.startsWith('D')) return reply({ status: 'done', email: String(row.parent_id).slice('drive:'.length) });
   if (id.startsWith('S')) {
     const email = String(row.parent_id).slice('studio:'.length);
     return reply({ status: 'done', studio_token: await studioToken(env, STUDIO, email), email });
@@ -1522,7 +1553,7 @@ async function admin(request, env, path) {
 
 // ------------------------------------------------------------------ routing
 // what studio.js borrows from here
-const STUDIO = { reply, fail, HttpError, readJson, now, hmac, sameText, loadSettings, requireAdmin, preview: studioPreview };
+const STUDIO = { reply, fail, HttpError, readJson, now, hmac, sameText, loadSettings, requireAdmin, preview: studioPreview, startSignin };
 
 export default {
   async fetch(request, env, ctx) {

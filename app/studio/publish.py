@@ -57,7 +57,8 @@ def merge(lib: Library, objectives: list[dict]) -> tuple[list[dict], dict, dict]
 
 def for_local(settings) -> Library | None:
     """This computer's shared Studio folder, for publishing from the old screen. None if Studio was never used."""
-    chosen = (settings.get("studio") or {}).get("folder")
+    studio = settings.get("studio") or {}
+    chosen = studio.get("mirror") if studio.get("drive") else studio.get("folder")
     master = (settings.get("content") or {}).get("folder")
     folder = Path(chosen) if chosen else Path(master) / "Studio" if master else None
     if folder is None or not (folder / "records").is_dir():

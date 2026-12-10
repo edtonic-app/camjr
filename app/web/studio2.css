@@ -73,3 +73,5 @@ pre { white-space: pre-wrap; word-break: break-word; font: 12.5px/1.55 ui-monosp
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 10px; }
 @media (max-width: 900px) { .split, .side { grid-template-columns: 1fr; } .sticky { position: static; } }
+#sync { max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t4); }
+#sync.error { color: var(--amber); }

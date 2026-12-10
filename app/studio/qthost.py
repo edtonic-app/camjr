@@ -120,6 +120,9 @@ class QtHost:
         import webbrowser
         webbrowser.open(url)
 
+    def copy_text(self, text: str) -> None:
+        QApplication.clipboard().setText(text)
+
     def page_image(self, path: Path, page: int) -> dict:
         from app.knowledge.pages import PdfRenderer
         renderer = PdfRenderer(path)
@@ -145,7 +148,8 @@ class QtHost:
 
 
 # actions that wait for the server: run off the window's thread so the screen never freezes
-SLOW = {"boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate"}
+SLOW = {"boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
+        "page", "sync_wait"}
 
 
 def make_api(ctx, host) -> StudioApi:
@@ -153,7 +157,7 @@ def make_api(ctx, host) -> StudioApi:
     from app.studio.client import StudioClient
     client = StudioClient(server_url(ctx.settings), ctx.paths.root / "premium_admin.json",
                           ctx.paths.root / "studio_session.json", APP_VERSION)
-    return StudioApi(ctx.settings, ctx.db, client, host)
+    return StudioApi(ctx.settings, ctx.db, client, host, mirror=ctx.paths.root / "studio_shared", auto_sync=True)
 
 
 def answer(api: StudioApi, action: str, args: dict) -> dict:

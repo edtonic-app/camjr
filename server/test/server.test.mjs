@@ -7,6 +7,9 @@ import { readFileSync } from 'node:fs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Miniflare } from 'miniflare';
 import { charter, lesson } from './lesson_fixture.mjs';
+import { fakeDrive } from './fake_drive.mjs';
+
+const drive = fakeDrive();
 
 const ADMIN = 'admin-key-for-tests-only-0123456789';
 const SECRET = 'token-secret-for-tests-only-0123456789abcdef';
@@ -69,9 +72,12 @@ async function enroll(win, board, { name = 'Asha' } = {}) {
 
 before(async () => {
   fake = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
+    const chunks = [];
+    req.on('data', (c) => { chunks.push(c); });
     req.on('end', () => {
+      const buf = Buffer.concat(chunks);
+      if (drive.handle(req, res, buf, fakeUrl.replace('/chat', ''))) return undefined;
+      const raw = buf.toString('utf8');
       const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
       if (req.url.startsWith('/or/')) {
         if (req.url === '/or/key') return json(200, { data: orInfo.key });
@@ -80,11 +86,13 @@ before(async () => {
       }
       if (req.url === '/google/token' && req.method === 'POST') {
         const form = new URLSearchParams(raw);
+        const refreshed = drive.tokens(form);
+        if (refreshed) return json(...refreshed);
         const c = google.codes[form.get('code')];
         if (!c || form.get('client_secret') !== 'google-secret' || form.get('client_id') !== GOOGLE_ID) return json(400, { error: 'invalid_grant' });
         const claims = { iss: 'https://accounts.google.com', aud: GOOGLE_ID, sub: c.sub, email: c.email, email_verified: true, name: 'Test Parent',
           nonce: c.nonce, exp: Math.floor(Date.now() / 1000) + 3600, ...c.claims };
-        return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, access_token: 'x' });
+        return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, ...drive.grant() });
       }
       if (req.url.startsWith('/rzp/')) {
         rzp.auth.push(req.headers.authorization);
@@ -119,7 +127,8 @@ before(async () => {
       OPENROUTER_API: fakeUrl.replace('/chat', '/or'), OPENROUTER_MGMT_KEY: 'sk-or-mgmt',
       RAZORPAY_API: fakeUrl.replace('/chat', '/rzp'), RAZORPAY_KEY_ID: 'rzp_test_id', RAZORPAY_KEY_SECRET: 'rzp-secret',
       RAZORPAY_WEBHOOK_SECRET: WEBHOOK, GOOGLE_CLIENT_ID: GOOGLE_ID, GOOGLE_CLIENT_SECRET: 'google-secret',
-      GOOGLE_TOKEN_URL: fakeUrl.replace('/chat', '/google/token'), PUBLIC_URL: 'http://localhost' },
+      GOOGLE_TOKEN_URL: fakeUrl.replace('/chat', '/google/token'), PUBLIC_URL: 'http://localhost',
+      GOOGLE_DRIVE_API: fakeUrl.replace('/chat', '') },
   });
   const db = await mf.getD1Database('DB');
   const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8')
@@ -1140,4 +1149,86 @@ test('pictures: chapter pictures are published with the lessons and only a linke
   assert.equal((await call(`/v1/pictures/${id}`, { token: a.data.token })).data.data, 'AAAA');
   assert.equal((await call(`/v1/pictures/${id}`)).status, 401);
   assert.equal((await call('/v1/pictures/ffffffffffffffff', { token: a.data.token })).status, 404);
+});
+
+async function connectDrive(email = 'owner.drive@example.com') {
+  const pollKey = 'd' + randomBytes(24).toString('hex');
+  const start = await studio('drive/connect', { method: 'POST', admin: ADMIN, body: { poll_key: pollKey } });
+  assert.equal(start.status, 200);
+  const begin = await mf.dispatchFetch(start.data.url, { redirect: 'manual' });
+  const loc = new URL(begin.headers.get('location'));
+  const code = `code-${++google.n}`;
+  google.codes[code] = { email, sub: `sub-${email}`, nonce: loc.searchParams.get('nonce') };
+  const cb = await mf.dispatchFetch(`http://localhost/v1/auth/google/callback?code=${code}&state=${loc.searchParams.get('state')}`);
+  const poll = await mf.dispatchFetch(`http://localhost/v1/auth/poll/${start.data.id}`, { headers: { 'x-poll-key': pollKey } });
+  return { loc, cb, page: await cb.text(), poll: await poll.json() };
+}
+const put = async (name, bytes, token, admin) => {
+  const headers = { 'content-length': String(bytes.length), ...(token ? { authorization: `Bearer ${token}` } : { 'x-admin-key': admin }) };
+  const res = await mf.dispatchFetch(`http://localhost/v1/studio/files?name=${encodeURIComponent(name)}`, { method: 'PUT', headers, body: bytes });
+  return { status: res.status, data: await res.json() };
+};
+
+test('studio: the owner connects Drive once and listed people share files through the server', async () => {
+  await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'sme@example.com', roles: ['subject_expert'] } });
+  await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'pe@example.com', roles: ['prompt_engineer'] } });
+  const sme = (await studioSignIn('sme@example.com')).studio_token;
+  const pe = (await studioSignIn('pe@example.com')).studio_token;
+  assert.deepEqual((await studio('me', { token: sme })).data.drive, { connected: false });
+  assert.equal((await studio('files', { token: sme })).data.error, 'drive_off');
+  assert.equal((await studio('drive/connect', { method: 'POST', token: sme, body: { poll_key: 'x'.repeat(40) } })).status, 403);
+
+  drive.scope = 'openid email';                         // the box about Drive files left unticked
+  const unticked = await connectDrive();
+  assert.deepEqual(unticked.poll, { status: 'failed', error: 'no_drive' });
+  drive.scope = 'openid email https://www.googleapis.com/auth/drive.file';
+  drive.apiOff = true;
+  assert.deepEqual((await connectDrive()).poll, { status: 'failed', error: 'api_off' });
+  drive.apiOff = false;
+
+  const ok = await connectDrive();
+  assert.equal(ok.loc.searchParams.get('access_type'), 'offline');
+  assert.ok(ok.loc.searchParams.get('scope').includes('drive.file'));
+  assert.deepEqual(ok.poll, { status: 'done', email: 'owner.drive@example.com' });
+  const status = (await studio('me', { token: sme })).data.drive;
+  assert.equal(status.connected, true);
+  const saved = await (await mf.getD1Database('DB')).prepare('SELECT token FROM studio_drive').first();
+  assert.ok(!saved.token.includes('drive-refresh'));     // kept encrypted
+
+  const pdf = randomBytes(300000);
+  const added = await put('originals/r1/qp-abc12345-Paper (1).pdf', pdf, sme);
+  assert.equal(added.status, 200);
+  assert.equal(added.data.created, true);
+  const again = await put('originals/r1/qp-abc12345-Paper (1).pdf', Buffer.from('other'), sme);
+  assert.equal(again.data.created, false);               // never overwritten
+  const got = await mf.dispatchFetch(`http://localhost/v1/studio/files/${added.data.id}`, { headers: { authorization: `Bearer ${pe}` } });
+  assert.equal(got.status, 200);
+  assert.ok(Buffer.from(await got.arrayBuffer()).equals(pdf));
+
+  assert.equal((await put('curriculum.json', Buffer.from('{"v":1}'), undefined, ADMIN)).data.created, true);
+  const newer = await put('curriculum.json', Buffer.from('{"v":22}'), undefined, ADMIN);
+  assert.deepEqual([newer.data.created, newer.data.size], [false, 8]);
+
+  assert.equal((await put('records/2026-12/a-b-c.json', Buffer.from('{}'), pe)).status, 200);
+  assert.equal((await put('originals/r2/x.pdf', Buffer.from('x'), pe)).status, 403);    // no upload permission
+  for (const bad of ['../x', 'originals/../x', 'records/2026-12/../../x.json', "originals/r/a'b.pdf", 'secrets.txt']) {
+    assert.equal((await put(bad, Buffer.from('x'), sme)).status, 400, bad);
+  }
+
+  drive.pageSize = 2;
+  let page = '', names = [];
+  do {
+    const r = (await studio(`files?page=${page}`, { token: sme })).data;
+    names.push(...r.files.map((f) => f.name));
+    page = r.next;
+  } while (page);
+  drive.pageSize = 0;
+  assert.deepEqual(names.sort(), ['curriculum.json', 'originals/r1/qp-abc12345-Paper (1).pdf', 'records/2026-12/a-b-c.json']);
+  assert.equal((await studio(`files?since=${new Date(Date.now() + 60000).toISOString()}`, { token: sme })).data.files.length, 0);
+
+  await studio('users', { method: 'PUT', admin: ADMIN, body: { email: 'sme@example.com', roles: [], active: false } });
+  assert.equal((await studio('files', { token: sme })).status, 403);
+
+  assert.equal((await connectDrive()).poll.status, 'done');    // connecting again keeps the same folder
+  assert.equal((await studio('me', { admin: ADMIN })).data.drive.folder, status.folder);
 });
