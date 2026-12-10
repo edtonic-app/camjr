@@ -27,6 +27,15 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.35.0": [
+        "New Quick reference in the lesson help tools: a one-page sheet on the objective you are studying, built from your textbook. You can switch it off in Settings > Lesson tools.",
+        "Settings: the session plan now has a Total time you can set, and each part keeps the minutes you give it. Changing one part no longer changes another. Close and report is done by the software, so it is no longer something you set.",
+        "Settings: High-contrast display and Classic layout are removed.",
+        "CamJr Studio: the Pictures tab is now Lesson visuals. For each objective it handles pictures, the one-page infographic and the plain words, and you can filter objectives that have or lack each one. An infographic brief is offered only when the textbook has been read and matched to that objective, and Studio says clearly what is missing when it has not.",
+    ],
+    "0.34.5": [
+        "CamJr Studio: the plain words beside a topic picture now have their own brief that covers the whole learning objective, not just the scene in one picture. The picture brief no longer asks for words.",
+    ],
     "0.34.4": [
         "CamJr Studio: the picture brief is better. It makes the image AI understand the objective first, say how it differs from the objectives next to it, ask one question if the idea is unclear, keep people and event the same while changing only one thing, let the picture do the teaching, and check the result against the objective before showing it. The plain-words text beside the topic picture is back: write it in the Pictures tab (the brief asks the image AI for it too) and it goes out with the pictures.",
     ],
