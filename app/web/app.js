@@ -201,15 +201,56 @@ async function load(screen) {
 // ------------------------------------------------------------------ overview
 const noCurriculum = () => `<div class="card empty"><b>${isStudent() ? "Get the content to begin" : "Load the curriculum to begin"}</b>` +
   (isStudent() ? `<p>Your topics arrive by themselves once a parent has signed in. Keep CamJr open and connected to the internet.</p>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
+// a second way to look at something: shut until asked for, and then it stays as the learner left it
+const opened = {};
+const moreView = (key, title, sub, body) => `<article class="card gap-bottom more" id="more-${key}"><button class="more-head" data-more="${key}" aria-expanded="${!!opened[key]}">` +
+  `<span class="grow"><strong>${title}</strong><span class="subtle block">${sub}</span></span><span class="more-word">${opened[key] ? "Hide" : "Show"}</span></button>` +
+  `<div class="more-body" ${opened[key] ? "" : "hidden"}>${body}</div></article>`;
+function openMore(key, on) {
+  opened[key] = on;
+  const card = $(`#more-${key}`); if (!card) return;
+  card.querySelector("[data-more]").setAttribute("aria-expanded", String(on));
+  card.querySelector(".more-word").textContent = on ? "Hide" : "Show";
+  card.querySelector(".more-body").hidden = !on;
+}
+const SUBJECT_NAME = { MATH: "Mathematics", ENG: "English", SCI: "Science" };
 // the latest three only: paused sessions must never take over the screen
-function pausedCard(d) {
+function pausedRows(d) {
   const rows = d.unfinished.slice(0, 3).map((u) => `<div class="task-item">${subjectIcon({ math: "MATH", eng: "ENG", sci: "SCI" }[u.subject])}` +
     `<div class="grow"><strong>${esc(u.subject_name)}</strong><p>${esc(u.codes || "")}</p></div>` +
     `<button class="btn secondary sm" data-act="resume" data-id="${u.session_id}">Resume</button>` +
     `<button class="btn secondary sm" data-menu="unfinished" data-id="${u.session_id}" aria-label="More">⋯</button></div>`).join("");
   const older = d.unfinished.length - 3;
-  return `<article class="card paused">${cardHead("Pick up where you left off", "", `<button class="link-btn" data-nav="history">All sessions</button>`)}` +
-    `<div class="task-list">${rows || `<span class="subtle">Nothing is waiting.</span>`}</div>${older > 0 ? `<div class="subtle">${older} older not shown</div>` : ""}</article>`;
+  return `<div class="task-list">${rows || `<span class="subtle">Nothing is waiting.</span>`}</div>` +
+    `${older > 0 ? `<div class="subtle">${older} older not shown</div>` : ""}<button class="link-btn" data-nav="history">All sessions</button>`;
+}
+const objectiveRows = (list, empty, action) => `<div class="task-list">` + (list.map((p) => `<div class="task-item">${subjectIcon(p.subject_code)}` +
+  `<div class="grow"><strong title="${esc(p.code)}">${esc(p.title)}</strong><p>${esc(p.subject_name)}</p></div>${chipS(p.status, p.tone)}` +
+  `<button class="btn secondary sm" data-preview="${p.lo_id}">${action}</button></div>`).join("") || `<span class="subtle">${empty}</span>`) + `</div>`;
+function progressTabs(d, o) {
+  const tabs = [["continue", "Pick up where you left off", d.unfinished.length], ["progress", "In progress", o.in_progress_total], ["passed", "Recently passed", o.passed_total]];
+  const cur = S.homeTab || (d.unfinished.length ? "continue" : o.in_progress_total || !o.passed_total ? "progress" : "passed");
+  const bodies = { continue: `<div class="paused">${pausedRows(d)}</div>`,
+    progress: objectiveRows(o.in_progress, "Nothing in progress yet.", "Continue") + `<button class="link-btn" data-nav="curriculum">Curriculum map</button>`,
+    passed: objectiveRows(o.passed, "Nothing passed yet.", "Review") };
+  return `<article class="card gap-bottom" id="homeTabs"><div class="tab-group" role="tablist">${tabs.map(([k, name, n]) => `<button class="tab-btn ${k === cur ? "active" : ""}" role="tab" aria-selected="${k === cur}" data-home-tab="${k}">${name} (${n})</button>`).join("")}</div>` +
+    tabs.map(([k]) => `<div data-home-panel="${k}" ${k === cur ? "" : "hidden"}>${bodies[k]}</div>`).join("") + `</article>`;
+}
+function nextCard(first) {
+  if (!first) return `<article class="focus-card hero next"><div class="eyebrow">Suggested next step</div><h3>All done today</h3><button class="btn secondary" data-nav="curriculum">Choose something else</button></article>`;
+  return `<article class="focus-card hero next"><div class="tag-row"><span class="eyebrow">Suggested next step</span>${chipS(SUBJECT_NAME[first.subject_code] || "")}${chipS(first.kind)}</div>` +
+    `<h3 title="${esc(first.text)}">${esc(first.title)}</h3><p>${esc(first.reason || "")}</p>` +
+    `<div class="row wrap"><button class="btn lg" data-start="${startData(first)}">Open learning session →</button><button class="link-btn" data-preview="${first.lo_id}">Preview practice</button></div>` +
+    `<details class="codes"><summary>Curriculum details</summary><p><span class="code-tag">${esc(first.code)}</span> ${esc(first.text)}</p></details></article>`;
+}
+function planList(d) {
+  const done = d.plan.filter((p) => p.done).length;
+  return `<article class="card today-plan">${cardHead("Today's plan", `${done} of ${d.plan.length} done`)}<div class="task-list">` +
+    d.plan.map((p) => `<div class="task-item ${p.done ? "is-done" : ""}"><span class="tickbox" aria-label="${p.done ? "Done" : "Not done yet"}">${p.done ? "✓" : ""}</span>` +
+      `<div class="grow"><strong class="${p.done ? "done-title" : ""}" title="${esc(p.code)}">${esc(p.title)}</strong><p>${esc(SUBJECT_NAME[p.subject_code] || "")} · ${esc(p.kind)}</p></div>` +
+      `${p.done ? "" : `<button class="btn secondary sm" data-start="${startData(p)}">Start</button>`}</div>`).join("") +
+    `</div><div class="subject-bar"><span class="subject-fill" style="width:${d.plan.length ? 100 * done / d.plan.length : 0}%;background:var(--status-success-text)"></span></div>` +
+    `<p class="subtle">Ticks itself when you finish a lesson.</p></article>`;
 }
 function renderToday(d, o) {
   const hello = `${d.greeting}${d.name ? ", " + d.name : ""}.`;
@@ -218,7 +259,7 @@ function renderToday(d, o) {
   const st = o.stats;
   const stat = (label, value, foot, key) => `<button class="stat-card pick" data-route="${key}" aria-pressed="false"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-foot">${foot}</span></button>`;
   const stats = `<div class="grid stats-grid">${stat("Objectives started", `${st.started} <small>/ ${st.total}</small>`, "Mathematics, English &amp; Science", "started")}` +
-    stat("Mastery confirmed", st.mastered, "Evidence-led, never guessed", "mastered") + stat("Revision checks due", st.due, st.due ? "Worth doing soon" : "Nothing due right now", "due") +
+    stat("Mastered", st.mastered, "Passed twice, on different days", "mastered") + stat("Revision checks due", st.due, st.due ? "Worth doing soon" : "Nothing due right now", "due") +
     stat("Open learning gaps", st.gaps, "Misconceptions worth revisiting", "gap") + `</div>`;
   const subjects = o.subjects.map((s) => `<button class="subject-row" data-subject="${s.code}">${subjectIcon(s.code)}<span class="grow"><strong>${esc(s.name)}</strong>` +
     `<span class="subtle block">${s.started} of ${s.total} objectives started${s.errors ? ` · ${s.errors} open difficulties` : ""}</span>` +
@@ -227,21 +268,13 @@ function renderToday(d, o) {
   const mins = d.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...d.week_days.map((w) => w.minutes));
   const rhythm = `<article class="card">${cardHead("Learning rhythm", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${d.streak ? d.streak + "-day streak" : "start a streak today"}`)}` +
     `<div class="rhythm-bars">${d.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div></article>`;
-  const todo = d.plan.filter((p) => !p.done), first = todo[0];
-  const next = first ? `<article class="focus-card hero"><div class="eyebrow">Suggested next step</div><h3 title="${esc(first.text)}">${esc(first.title)}</h3>` +
-      `<p>${esc(first.reason || "")}</p><div class="tag-row">${chipS(first.subject_code === "MATH" ? "Mathematics" : first.subject_code === "ENG" ? "English" : "Science")}${chipS(first.code)}${chipS(first.kind)}</div>` +
-      `<div class="row"><button class="btn" data-start="${startData(first)}">Open learning session →</button><button class="btn secondary" data-preview="${first.lo_id}">Preview practice</button></div></article>`
-    : `<article class="focus-card hero"><div class="eyebrow">Suggested next step</div><h3>All done today</h3><button class="btn secondary" data-nav="curriculum">Choose something else</button></article>`;
-  const week = o.planner && d.plan.length ? `<article class="card">${cardHead("Today's plan", `${d.plan.length - todo.length} of ${d.plan.length} done`)}<div class="task-list">` +
-    d.plan.map((p) => `<div class="task-item"><div class="grow"><strong class="${p.done ? "done-title" : ""}">${esc(p.title)}</strong><p>${esc(p.kind)}</p></div>` +
-      `${p.done ? chipS("Done", "mastered") : `<button class="btn secondary sm" data-start="${startData(p)}">Start</button>`}</div>`).join("") + `</div></article>` : "";
-  const progress = `<article class="card">${cardHead("Objectives in progress", o.in_progress_total > 5 ? `${o.in_progress_total} in all` : "", `<button class="link-btn" data-nav="curriculum">Curriculum map</button>`)}<div class="task-list">` +
-    (o.in_progress.map((p) => `<div class="task-item">${subjectIcon(p.subject_code)}<div class="grow"><strong>${esc(p.title)}</strong><p>${esc(p.code)}</p></div>${chipS(p.status, p.tone)}</div>`).join("") ||
-      `<span class="subtle">Nothing in progress yet.</span>`) + `</div></article>`;
-  const missing = d.missing_reports ? `<button class="card notice" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
-  const evidence = `<article class="card">${cardHead("Evidence first")}<p class="subtle">Coverage, mastery and revision are tracked separately. Time spent is shown for information and is not a measure of achievement.</p></article>`;
-  return head + stats + Explore.routeSlot() + `<div class="grid two-col"><div class="stack"><article class="card syllabus">${cardHead("Curriculum progress", "Objectives started, by subject", `<button class="link-btn" data-nav="curriculum">Explore curriculum ↗</button>`)}<div class="subject-list">${subjects}</div></article>${rhythm}${progress}</div>` +
-    `<div class="stack">${next}${pausedCard(d)}${week}${missing}${evidence}</div></div>`;
+  const first = d.plan.filter((p) => !p.done)[0];
+  const plan = o.planner && d.plan.length ? planList(d) : "";
+  const missing = d.missing_reports ? `<button class="card notice gap-bottom" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
+  const evidence = `<article class="card gap-top">${cardHead("Evidence first")}<p class="subtle">Coverage, mastery and revision are tracked separately. Time spent is shown for information and is not a measure of achievement.</p></article>`;
+  return head + `<div class="grid ${plan ? "two-col" : ""} gap-bottom home-top">${nextCard(first)}${plan}</div>` + missing + progressTabs(d, o) + stats +
+    moreView("route", "Your route", "The same objectives on a road you can drag. Tap a number above to show only those.", Explore.routeSlot()) +
+    `<div class="grid two-col"><article class="card syllabus">${cardHead("Curriculum progress", "Objectives started, by subject", `<button class="link-btn" data-nav="curriculum">Explore curriculum ↗</button>`)}<div class="subject-list">${subjects}</div></article>${rhythm}</div>` + evidence;
 }
 
 // ------------------------------------------------------------------ curriculum map
@@ -304,7 +337,7 @@ function topicList(d) {
   return strands.map((key) => {
     const mine = found.filter((t) => `${t.subject_code}|${t.strand}` === key), [code, name] = key.split("|");
     return `<details class="topic-group" ${q ? "open" : ""}><summary>${subjectIcon(code)}<span class="grow">${esc(name)}</span><span class="subtle">${mine.length}</span></summary><div class="task-list">` +
-      mine.map((t) => `<div class="task-item"><div class="grow"><strong title="${esc(t.text)}">${esc(t.title)}</strong><p>${esc(t.code)}</p></div><button class="btn secondary sm" data-preview="${t.lo_id}">Practise</button></div>`).join("") + `</div></details>`;
+      mine.map((t) => `<div class="task-item"><div class="grow"><strong title="${esc(t.code + " · " + t.text)}">${esc(t.title)}</strong></div><button class="btn secondary sm" data-preview="${t.lo_id}">Practise</button></div>`).join("") + `</div></details>`;
   }).join("");
 }
 function drawPractice() {
@@ -317,46 +350,82 @@ function renderPractice(all) {
   const tabs = `<div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${want === c ? "active" : ""}" role="tab" aria-selected="${want === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
   const empty = (all.subjects || []).filter((s) => !s.total && (!want || s.code === want));
   const missing = empty.length ? `<div class="card notice">No ${empty.map((s) => esc(s.name)).join(" or ")} objectives are loaded on this computer, so nothing can be suggested for ${empty.length > 1 ? "them" : "it"} yet.</div>` : "";
-  const list = d.recommended.map((r) => `<div class="task-item">${subjectIcon(r.subject_code)}<div class="grow"><strong>${esc(r.title)}</strong><p>${esc(r.subject_name)} · ${esc(r.code)} · ${esc(r.reason)}</p></div>` +
+  const list = d.recommended.map((r) => `<div class="task-item">${subjectIcon(r.subject_code)}<div class="grow"><strong title="${esc(r.code)}">${esc(r.title)}</strong><p>${esc(r.subject_name)} · ${esc(r.reason)}</p></div>` +
     `<button class="btn secondary sm" data-preview="${r.lo_id}">${esc(r.action)}</button></div>`).join("") || `<span class="subtle">Nothing to recommend yet.</span>`;
-  const mistakes = d.mistakes.map((m) => `<div class="task-item">${subjectIcon(m.subject_code)}<div class="grow"><strong>${esc(m.text)}</strong><p>${esc(m.subject_name)} · ${esc(m.code)}${m.times > 1 ? ` · seen ${m.times} times` : ""}</p></div>` +
-    `<button class="btn secondary sm" data-preview="${m.lo_id}">Revisit</button></div>`).join("") || `<span class="subtle">No misconceptions recorded.</span>`;
-  return header("Think · try · reflect", "Practice studio", "Focused activities built around Cambridge Checkpoint objectives and recorded misconceptions.") +
-    tabs + missing + Explore.traySlot() + `<div class="grid two-col"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
+  const shown = S.allMistakes ? d.mistakes : d.mistakes.slice(0, 3);
+  const mistakes = shown.map((m) => `<div class="task-item mistake">${subjectIcon(m.subject_code)}<div class="grow"><strong>${esc(m.text)}</strong><p title="${esc(m.code)}">${esc(m.subject_name)} · ${esc(m.title)}${m.times > 1 ? ` · seen ${m.times} times` : ""}</p></div>` +
+    `<button class="btn secondary sm" data-start="${esc(JSON.stringify({ subject: m.subject_code, lo_id: m.lo_id, session_type: "practice" }))}">Practise this</button></div>`).join("") || `<span class="subtle">No misconceptions recorded.</span>`;
+  const more = d.mistakes.length > 3 ? `<button class="btn secondary sm gap-top" data-act="mistakes-all">${S.allMistakes ? "Show the top 3" : `Show all ${d.mistakes.length}`}</button>` : "";
+  return header("Think · try · reflect", "Practice studio", "Focused activities built around Cambridge Checkpoint objectives and recorded misconceptions.") + tabs + missing +
+    `<article class="card gap-bottom">${cardHead("Practise any topic", "Open a strand, or search", `<input class="input-control" type="search" id="topicSearch" data-search="topics" placeholder="Search topics" value="${esc(S.practiceQuery || "")}" aria-label="Search topics">`)}<div id="topicList">${topicList(all)}</div></article>` +
+    `<article class="card gap-bottom" id="mistakes">${cardHead("Common misconceptions to revisit", d.mistakes.length > 3 && !S.allMistakes ? "The top 3 from your recorded learning evidence" : "From your recorded learning evidence")}<div class="task-list">${mistakes}</div>${more}</article>` +
+    `<div class="grid two-col gap-bottom"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
     `<div class="focus-card"><div class="eyebrow">Practice principle</div><h3>Understand it. Explain it. Use it.</h3><p>Checkpoint readiness is not just about the final answer. Build confidence by showing your method, selecting precise evidence and explaining ideas clearly.</p>` +
     `<div class="tag-row">${chipS("Worked examples")}${chipS("Hints when needed")}${chipS("Reflection prompts")}</div></div></div>` +
-    `<article class="card gap-top">${cardHead("Common misconceptions to revisit", "From your recorded learning evidence")}<div class="task-list">${mistakes}</div></article>` +
-    `<article class="card gap-top">${cardHead("Practise any topic", "Open a strand, or search", `<input class="input-control" type="search" id="topicSearch" data-search="topics" placeholder="Search topics" value="${esc(S.practiceQuery || "")}" aria-label="Search topics">`)}<div id="topicList">${topicList(all)}</div></article>`;
+    moreView("tray", "Topic tray", "Drag a suggested topic into the tray to set up practice.", Explore.traySlot());
 }
 
 // ------------------------------------------------------------------ session history
 const levelForRef = (ref) => { const r = ((S.wallet || {}).recent || []).find((x) => x.lesson === ref); return r && r.level ? tierName(levelOf(r)) : "–"; };
 function historyRows() {
   const h = S.hist, q = h.query.trim().toLowerCase();
-  return h.data.sessions.filter((s) => (!h.subject || s.subject_code === h.subject) && (!h.status || s.status === h.status) &&
+  return h.data.sessions.filter((s) => (!h.subject || s.subject_code === h.subject) && (!h.status || s.outcome === h.status) &&
     (!q || `${s.ref} ${s.codes} ${s.title}`.toLowerCase().includes(q)));
 }
-function drawHistory() { $("#histTable").innerHTML = historyTable(); Explore.timeRoad(historyRows()); }
-function historyTable() {
+function drawHistory() {
+  if (!$("#histList")) return;
+  $("#histList").innerHTML = historyList();
+  if (S.hist.view === "road") Explore.timeRoad(historyRows()); else $("#timeRoad").innerHTML = "";
+}
+// What went well, what to watch and the chat: read from the saved report only when a row is opened
+function recap(s) {
+  const d = (S.hist.detail || {})[s.session_id];
+  if (!d) return `<div class="recap"><span class="subtle">Opening…</span></div>`;
+  const part = (cls, title, text) => text ? `<div class="recap-part ${cls}"><h4>${title}</h4><p>${esc(text)}</p></div>` : "";
+  const parts = part("good", "What went well", d.well) + part("watch", "What to watch", d.watch.join("\n")) + part("", "What to practise next", d.next);
+  const chat = d.chat.length ? `<details class="codes"><summary>Chat transcript</summary><div class="chat">${d.chat.map((m) => `<p class="${m.who}"><b>${m.who === "you" ? "You" : "Tutor"}</b><span>${esc(m.text)}</span></p>`).join("")}</div></details>`
+    : `<p class="subtle">No chat is saved for this session.</p>`;
+  return `<div class="recap">${parts || `<p class="subtle">No summary is saved for this session.</p>`}` +
+    `${d.available ? `<p class="subtle">Marks counted: ${+d.awarded.toFixed(1)} of ${+d.available.toFixed(1)}</p>` : ""}${chat}` +
+    `<details class="codes"><summary>Curriculum details</summary>${d.objectives.map((o) => `<p><span class="code-tag">${esc(o.code)}</span> ${esc(o.text)}</p>`).join("")}<p>Session reference <span class="code-tag">${esc(d.ref)}</span></p></details>` +
+    `<div class="row wrap"><button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>` +
+    `<button class="btn secondary sm" data-act="session-delete" data-id="${s.session_id}" aria-label="Delete session ${esc(s.ref)}">Delete</button></div></div>`;
+}
+function historyList() {
   const h = S.hist, rows = historyRows();
-  return table(["Date &amp; time", "Subject", "Objective", "Type", "AI tutor", "Status", "Reference", ""], rows.map((s) =>
-    `<tr><td>${esc(s.when)}</td><td>${esc(s.subject_name)}</td><td>${esc(s.title)}<span class="subtle block">${esc(s.codes)}</span></td><td>${esc(s.type)}</td><td>${esc(levelForRef(s.ref))}</td>` +
-    `<td>${chipS(s.status, /missing/.test(s.status) ? "missing" : s.status === "completed" ? "mastered" : s.status === "partial" ? "provisional" : s.open ? "learning" : "")}</td><td><span class="code-tag">${esc(s.ref)}</span></td>` +
-    `<td class="actions">${s.open ? `<button class="btn sm" data-act="resume" data-id="${s.session_id}">Resume</button>` : ""}<button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>` +
-    `<button class="btn secondary sm" data-act="session-delete" data-id="${s.session_id}" aria-label="Delete session ${esc(s.ref)}">✕</button></td></tr>`).join(""),
-    h.data.sessions.length ? "No sessions match these filters." : "No sessions yet.");
+  if (!rows.length) return `<p class="subtle">${h.data.sessions.length ? "No sessions match these filters." : "No sessions yet."}</p>`;
+  return rows.map((s) => {
+    const on = h.open === s.session_id, level = levelForRef(s.ref);
+    const meta = [s.when, s.minutes ? `${s.minutes} min` : "", s.type, level === "–" ? "" : `${level} tutor`].filter(Boolean).join(" · ");
+    return `<div class="session ${on ? "open" : ""}"><div class="session-row"><button class="session-head" data-session="${s.session_id}" aria-expanded="${on}">${subjectIcon(s.subject_code)}` +
+      `<span class="grow"><strong>${esc(s.title || s.subject_name)}</strong><span class="subtle block">${esc(s.subject_name)} · ${esc(meta)}</span></span>${chipS(s.outcome, s.tone)}<span class="caret" aria-hidden="true">${on ? "▾" : "▸"}</span></button>` +
+      `${s.open ? `<button class="btn sm" data-act="resume" data-id="${s.session_id}">Resume</button>` : ""}</div>${on ? recap(s) : ""}</div>`;
+  }).join("");
+}
+async function toggleSession(id) {
+  const h = S.hist;
+  h.open = h.open === id ? null : id;
+  drawHistory();
+  if (h.open === null) return;
+  const d = await api("session_detail", { session_id: id });
+  if (d) { h.detail = Object.assign({}, h.detail, { [id]: d }); if (S.active === "history") drawHistory(); }
 }
 function renderHistory() {
   const h = S.hist;
+  h.view = h.view || "list";
   const option = (v, text, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(text)}</option>`;
-  const statuses = [...new Set(h.data.sessions.map((s) => s.status))].sort();
+  const statuses = [...new Set(h.data.sessions.map((s) => s.outcome))].sort();
+  const tab = (attr, v, cur, text) => `<button class="tab-btn ${cur === v ? "active" : ""}" ${attr}="${v}" aria-pressed="${cur === v}">${text}</button>`;
   put(header("Your learning trail", "Session history", "Review earlier practice and tutoring sessions. Missing reports are shown as missing.") +
     `<div class="filter-bar"><select class="input-control" data-change="hist-subject" aria-label="Subject">${SUBJECT_TABS.map(([c, n]) => option(c, n, h.subject)).join("")}</select>` +
     `<select class="input-control" data-change="hist-status" aria-label="Status">${option("", "Any status", h.status)}${statuses.map((s) => option(s, s, h.status)).join("")}</select>` +
     `<input class="input-control grow" type="search" data-search="hist" placeholder="Search objective or session reference" value="${esc(h.query)}" aria-label="Search sessions"></div>` +
-    `<article class="card gap-bottom">${cardHead("Your time road", "Oldest on the left")}<div id="timeRoad"></div></article>` +
-    `<article class="card">${cardHead("Sessions", "Newest first")}<div id="histTable">${historyTable()}</div></article>`);
-  Explore.timeRoad(historyRows());
+    `<div class="tab-group" aria-label="View">${tab("data-hist-view", "list", h.view, "List")}${tab("data-hist-view", "road", h.view, "Time road")}</div>` +
+    `<article class="card gap-bottom" id="roadCard" ${h.view === "road" ? "" : "hidden"}>${cardHead("Your time road", "Oldest on the left")}<div id="timeRoad"></div></article>` +
+    `<article class="card" id="listCard" ${h.view === "list" ? "" : "hidden"}>${cardHead("Sessions", "Newest first")}<div id="histList">${historyList()}</div></article>`);
+  if (h.view === "road") Explore.timeRoad(historyRows());
+  // the records may have changed since the row was opened
+  if (h.open) { const id = h.open; h.open = null; if (h.data.sessions.some((x) => x.session_id === id)) toggleSession(id); }
 }
 
 // ------------------------------------------------------------------ family & teacher
@@ -516,11 +585,20 @@ function renderSettings() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-home-tab],[data-more],[data-session],[data-hist-view]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
-  if (ds.route) { Explore.routeFilter(ds.route); return; }
+  if (ds.route) { openMore("route", true); Explore.routeFilter(ds.route); return; }
+  if (ds.more) { openMore(ds.more, !opened[ds.more]); return; }
+  if (ds.homeTab) {
+    S.homeTab = ds.homeTab;
+    document.querySelectorAll("[data-home-tab]").forEach((b) => { const on = b === t; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
+    document.querySelectorAll("[data-home-panel]").forEach((p) => { p.hidden = p.dataset.homePanel !== ds.homeTab; });
+    return;
+  }
+  if (ds.session) { toggleSession(Number(ds.session)); return; }
+  if (ds.histView) { S.hist.view = ds.histView; keepScroll(renderHistory); return; }
   if (ds.rhythm !== undefined) { toast(`${t.querySelector("span").textContent}: ${ds.rhythm} minutes of learning`); return; }
   if (ds.legacy) { api("open_legacy", { page: ds.legacy }); return; }
   if (ds.menu === "mode") { modeMenu(t); return; }
@@ -532,7 +610,7 @@ document.addEventListener("click", async (e) => {
   if (ds.preview) { preview(Number(ds.preview)); return; }
   if (ds.subject) { go("curriculum", { subject: ds.subject }); return; }
   if (ds.mapSubject !== undefined) { S.map.subject = ds.mapSubject; keepScroll(renderMap); return; }
-  if (ds.practiceSubject !== undefined) { S.practiceSubject = ds.practiceSubject; keepScroll(drawPractice); return; }
+  if (ds.practiceSubject !== undefined) { S.practiceSubject = ds.practiceSubject; S.allMistakes = false; keepScroll(drawPractice); return; }
   if (ds.planMove !== undefined) {
     const i = Number(ds.planMove), j = i + Number(ds.dir), rows = S.plan.rows;
     if (j >= 0 && j < rows.length) { [rows[i], rows[j]] = [rows[j], rows[i]]; keepScroll(renderSettings); }
@@ -561,6 +639,7 @@ document.addEventListener("click", async (e) => {
     case "session-open": await api("session_open", { session_id: Number(ds.id) }); break;
     case "session-delete": await api("session_delete", { session_id: Number(ds.id) }); break;
     case "objective-open": await api("objective_open", { lo_id: Number(ds.id) }); break;
+    case "mistakes-all": S.allMistakes = !S.allMistakes; keepScroll(drawPractice); break;
     case "family-all": S.familyAll = !S.familyAll; keepScroll(renderFamily); break;
     case "update": go("settings"); break;
     case "update-install": S.updating = { text: "Starting...", pct: null, busy: true, error: false }; showUpdateBox(); api("install_update"); break;

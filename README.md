@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.36.0** - Overview, Practice studio and Session history redesigned (nothing removed: route, topic tray and time road are second views); plain progress words; a session opens in the list with what went well, mistakes to watch and the lesson chat, which is now kept on the learner's computer after the report is saved. Learner app only; no server change.
 - **0.35.0** - Quick reference (one-page infographic per objective) in the lesson help tools, switchable in Settings; Studio Lesson visuals tab (pictures, infographic, plain words, filters); session plan total time with independent parts and Close and report done by the software; High contrast and Classic layout removed. Learners need this version; no server change.
 - **0.34.5** - CamJr Studio: the plain words beside the topic picture have their own brief covering the whole objective (not one picture). Studio only, no server change.
 - **0.34.4** - CamJr Studio: a better picture brief (understand first, separate from neighbouring objectives, show cause and effect, keep everything constant but one thing, ask when unclear, check against the objective), and the plain-words text beside the topic picture is back (written per objective in the Pictures tab, published with the pictures). Learners need this version to see the words; no server change.

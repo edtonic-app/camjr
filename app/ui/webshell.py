@@ -150,6 +150,10 @@ class Bridge(QObject):
         from app.ui import web_pages
         return web_pages.family(self.ctx)
 
+    def api_session_detail(self, session_id):
+        from app.ui import web_pages
+        return web_pages.session_detail(self.ctx, int(session_id))
+
     def api_session_open(self, session_id):
         from app.ui.pages_progress import SessionDialog
         SessionDialog(self.window, self.ctx, int(session_id)).exec()

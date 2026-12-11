@@ -132,7 +132,7 @@ shot("01-overview-dark")
 for screen, ready, name in (
         ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 3", "02-curriculum"),
         ("practice", "!!document.querySelector('.focus-card')", "03-practice"),
-        ("history", "!!document.querySelector('#histTable table')", "04-history"),
+        ("history", "!!document.querySelector('#histList')", "04-history"),
         ("family", "document.querySelector('#page').textContent.includes('Readiness to move on')", "05-family")):
     js(f"document.querySelector('#side [data-nav={screen}]').click()")
     check(until(lambda: js(ready)), f"{screen} is shown")
@@ -143,6 +143,29 @@ for screen, ready, name in (
     check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
+
+# 0.36.0: the Overview tabs and second views, "Show all" mistakes, and a session opened in the list
+js("go('today')")
+until(lambda: js("!!document.querySelector('#homeTabs')"))
+js("document.querySelector('[data-home-tab=passed]').click()")
+check(js("!document.querySelector('[data-home-panel=passed]').hidden && document.querySelector('[data-home-panel=progress]').hidden"),
+      "the Overview tabs change what is shown")
+check(js("document.querySelector('#more-route .more-body').hidden"), "the route waits until asked for")
+js("document.querySelector('[data-route=started]').click()")
+check(until(lambda: js("!document.querySelector('#more-route .more-body').hidden && !!document.getElementById('routeRoad').textContent")),
+      "a number opens the route")
+from test_recount import _lesson  # noqa: E402 - a finished lesson, so there is a session to open
+
+_lesson(db, settings)
+js("go('history')")
+until(lambda: js("!!document.querySelector('[data-session]')"))
+js("document.querySelector('[data-session]').click()")
+check(until(lambda: js("!!document.querySelector('.recap [data-act=session-open]')")), "a session opens in the list")
+shot("04b-history-open")
+js("document.querySelector('[data-hist-view=road]').click()")
+check(until(lambda: js("!!document.querySelector('#timeRoad .ex-road') && document.querySelector('#listCard').hidden")),
+      "the time road is the second view")
+js("document.querySelector('[data-hist-view=list]').click()")
 
 js("go('curriculum')")
 until(lambda: js("!!document.querySelector('#mapSearch')"))
