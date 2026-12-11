@@ -4,7 +4,7 @@
 const Explore = (() => {
   const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], pick: null, hover: null, open: 1, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
   const TONE = { mastered: "#4fe0c0", provisional: "#9bdcff", learning: "#ffbd5c", missing: "#ff7fae", "": "#8496bd" };
-  const WORDS = [["mastered", "Mastery confirmed"], ["provisional", "Provisional / demonstrated"], ["learning", "Learning"], ["missing", "Needs review"], ["", "Not started"]];
+  const WORDS = [["mastered", "Mastered"], ["provisional", "Passed once"], ["learning", "In progress"], ["missing", "Needs review"], ["", "Not started"]];
 
   /* ---------------------------------------------------------------- what an objective means */
   // the first word of the wording says what kind of answer is expected
@@ -313,11 +313,11 @@ const Explore = (() => {
     `<button class="ex-stop ${i % 2 ? "low" : ""}" data-stop="${i}"><i style="background:${s.colour}"></i><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></button>`).join("")}</div></div>` : `<p class="subtle">${empty}</p>`;
 
   /* ---------------------------------------------------------------- Overview: your route */
-  const routeSlot = () => `<article class="card gap-bottom" id="route">${cardHead("Your route", "Drag sideways · tap a stop · tap a number above to show only those")}<div id="routeRoad"></div><div class="ex-picked" id="routePick" aria-live="polite"></div></article>`;
+  const routeSlot = () => `<div id="route"><p class="subtle">Drag sideways · tap a stop</p><div id="routeRoad"></div><div class="ex-picked" id="routePick" aria-live="polite"></div></div>`;
   function route(o) {
     const box = document.getElementById("routeRoad"); if (!box) return;
     const all = o.route || [];
-    const names = { started: "started", mastered: "mastery confirmed", due: "revision due", gap: "with an open gap" };
+    const names = { started: "started", mastered: "mastered", due: "revision due", gap: "with an open gap" };
     document.querySelectorAll("[data-route]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.route === state.route)));
     const shown = all.filter((s) => !state.route || s.tags.includes(state.route));
     box.innerHTML = road(shown.map((s) => ({ name: s.title, sub: `${s.subject_name} · ${s.status}`, colour: TONE[s.tone] || TONE[""] })),
@@ -338,8 +338,7 @@ const Explore = (() => {
   function timeRoad(rows) {
     const box = document.getElementById("timeRoad"); if (!box) return;
     const order = rows.slice().reverse().slice(-80);              // oldest on the left
-    box.innerHTML = road(order.map((s) => ({ name: s.title || s.subject_name, sub: `${s.when} · ${s.status}`,
-      colour: /missing/.test(s.status) ? TONE.missing : s.status === "completed" ? TONE.mastered : s.status === "partial" ? TONE.provisional : s.open ? TONE.learning : TONE[""] })), "No sessions to show.") +
+    box.innerHTML = road(order.map((s) => ({ name: s.title || s.subject_name, sub: `${s.when} · ${s.outcome}`, colour: TONE[s.tone] || TONE[""] })), "No sessions to show.") +
       `<div class="ex-picked" id="timePick" aria-live="polite">${order.length ? `<span class="subtle">Drag back in time. Tap a session to open it.</span>` : ""}</div>`;
     const el = box.querySelector(".ex-road"); if (!el) return;
     slide(el); el.scrollLeft = el.scrollWidth;
@@ -347,7 +346,7 @@ const Explore = (() => {
       const b = e.target.closest("[data-stop]"); if (!b) return;
       const s = order[Number(b.dataset.stop)];
       el.querySelectorAll(".ex-stop").forEach((x) => x.classList.toggle("on", x === b));
-      document.getElementById("timePick").innerHTML = `<span class="grow"><strong>${esc(s.title || s.subject_name)}</strong><span class="subtle block">${esc(s.when)} · ${esc(s.subject_name)} · ${esc(s.type)} · ${esc(s.status)} · ${s.minutes} min</span></span>` +
+      document.getElementById("timePick").innerHTML = `<span class="grow"><strong>${esc(s.title || s.subject_name)}</strong><span class="subtle block">${esc(s.when)} · ${esc(s.subject_name)} · ${esc(s.type)} · ${esc(s.outcome)} · ${s.minutes} min</span></span>` +
         `${s.open ? `<button class="btn sm" data-act="resume" data-id="${s.session_id}">Resume</button>` : ""}<button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>`;
     });
   }
@@ -410,7 +409,7 @@ const Explore = (() => {
   }
 
   /* ---------------------------------------------------------------- Practice studio: drag a topic to start */
-  const traySlot = () => `<article class="card gap-bottom" id="trayCard">${cardHead("Pick a topic and drag it into the tray", "Or tap it")}<div class="ex-orbs" id="orbs"></div><div class="ex-tray" id="tray" aria-live="polite"></div></article>`;
+  const traySlot = () => `<div id="trayCard"><p class="subtle">Pick a topic and drag it into the tray, or tap it.</p><div class="ex-orbs" id="orbs"></div><div class="ex-tray" id="tray" aria-live="polite"></div></div>`;
   function tray(d) {
     const orbs = document.getElementById("orbs"); if (!orbs) return;
     const seen = new Set();

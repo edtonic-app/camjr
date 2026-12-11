@@ -10,24 +10,27 @@ from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
 from app.core import chapters, curriculum, lesson_tools, pathway, planner, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
+from app.premium import notebook
+from app.premium.ending import _for_student
 from app.premium.client import client_for
-from app.premium.lesson import lesson_mode
+from app.premium.lesson import END_TEXT, START_TEXT, lesson_mode
 from app.ui.web_api import SUBJECT_KEYS, TYPE_WORD, lesson_title, short_title
 
 NAMES = {"MATH": "Mathematics", "ENG": "English", "SCI": "Science"}
 DATE_FORMATS = (("03 Nov 2026", "%d %b %Y"), ("03/11/2026", "%d/%m/%Y"), ("11/03/2026", "%m/%d/%Y"),
                 ("2026-11-03", "%Y-%m-%d"))
-STATUS_WORD = {"not_started": "Not started", "introduced": "Introduced", "practising": "Practising",
-               "demonstrated_understanding": "Demonstrated", "needs_review": "Needs review"}
+# 0.36.0 plain words. "Mastered" is only ever a confirmed mastery (passed twice, on different days).
+STATUS_WORD = {"not_started": "Not started", "introduced": "In progress", "practising": "In progress",
+               "demonstrated_understanding": "Passed once", "needs_review": "Needs review"}
 STATUS_TONE = {"introduced": "learning", "practising": "learning", "demonstrated_understanding": "provisional",
                "needs_review": "missing"}
 
 
 def _status(o: dict) -> tuple[str, str]:
     if o.get("mastery_stage") == "confirmed":
-        return "Mastery confirmed", "mastered"
+        return "Mastered", "mastered"
     if o.get("mastery_stage") == "provisional":
-        return "Provisional", "provisional"
+        return "Passed once", "provisional"
     key = o.get("status") or "not_started"
     return STATUS_WORD.get(key, key.replace("_", " ").capitalize()), STATUS_TONE.get(key, "")
 
@@ -52,7 +55,7 @@ def overview(ctx) -> dict:
     for e in errors:
         code = _subject_of(db, e["lo_id"])
         per_subject_errors[code] = per_subject_errors.get(code, 0) + 1
-    subjects, in_progress, due = [], [], 0
+    subjects, in_progress, passed, due = [], [], [], 0
     total = started = mastered = 0
     for code, _, _ in SUBJECTS:
         objs = curriculum.objectives(db, code)
@@ -65,13 +68,20 @@ def overview(ctx) -> dict:
                          "started": s, "pct": round(100 * s / len(objs), 1) if objs else 0,
                          "errors": per_subject_errors.get(code, 0)})
         for o in objs:
-            if chapters.bucket(o) not in ("not_started", "mastered"):
-                word, tone = _status(o)
-                in_progress.append({"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
-                                    "subject_code": code, "subject_name": NAMES[code], "status": word, "tone": tone})
+            bucket = chapters.bucket(o)
+            if bucket == "not_started":
+                continue
+            word, tone = _status(o)
+            row = {"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
+                   "subject_code": code, "subject_name": NAMES[code], "status": word, "tone": tone}
+            if bucket in ("mastered", "provisional"):
+                passed.append((o.get("confirmed_at") or o.get("provisional_at") or "", row))
+            else:
+                in_progress.append(row)
     return {"route": _route(db, errors),
             "stats": {"started": started, "total": total, "mastered": mastered, "due": due, "gaps": len(errors)},
             "subjects": subjects, "in_progress": in_progress[:5], "in_progress_total": len(in_progress),
+            "passed": [r for _, r in sorted(passed, key=lambda p: p[0], reverse=True)[:5]], "passed_total": len(passed),
             "planner": bool(planner.config(ctx.settings).get("enabled", True))}
 
 
@@ -135,9 +145,11 @@ def practice(ctx) -> dict:
                                     "subject_code": code, "subject_name": NAMES[code], "reason": r["reason"],
                                     "session_type": r["session_type"], "action": r["action"]})
     mistakes = [{"lo_id": e["lo_id"], "code": e["lo_code"], "subject_code": _subject_of(db, e["lo_id"]),
-                 "text": e["description"], "times": e["recurrence_count"]} for e in _open_errors(db)[:8]]
+                 "text": e["description"], "times": e["recurrence_count"]} for e in _open_errors(db)]
+    titles = {t["lo_id"]: t["title"] for t in topics}
     for m in mistakes:
         m["subject_name"] = NAMES.get(m["subject_code"], m["subject_code"])
+        m["title"] = titles.get(m["lo_id"], m["code"])
     return {"recommended": recommended, "mistakes": mistakes, "subjects": subjects, "topics": topics}
 
 
@@ -145,6 +157,50 @@ def _status_label(r: dict) -> str:
     if r.get("ended_without_report") and r["status"] == "awaiting_report":
         return "ended - report missing"
     return r["status"].replace("_", " ")
+
+
+OUTCOME = {"completed": ("Completed", "mastered"), "partial": ("Partly done", "provisional"),
+           "awaiting_report": ("Waiting for report", "learning"), "in_progress": ("Not finished", "learning"),
+           "prepared": ("Not finished", "learning"), "abandoned": ("Abandoned", "")}
+
+
+def _outcome(r: dict) -> tuple[str, str]:
+    if r.get("ended_without_report") and r["status"] == "awaiting_report":
+        return "Report missing", "missing"
+    return OUTCOME.get(r["status"], (r["status"].replace("_", " ").capitalize(), ""))
+
+
+def _transcript(db, session_id: int) -> list[dict]:
+    """The lesson chat in plain words: no report, no instructions the app sent for itself."""
+    out = []
+    for m in sessions.kept_chat(db, session_id):
+        if m["role"] == "user":
+            text = m["content"].strip()
+            if text in (START_TEXT, END_TEXT) or text.startswith("<correction_request"):
+                continue
+            out.append({"who": "you", "text": text})
+        else:
+            text = notebook.as_text(m["content"])
+            if text:
+                out.append({"who": "tutor", "text": text})
+    return out
+
+
+def session_detail(ctx, session_id: int) -> dict:
+    """What opening a row of Session history shows. Only what the report and the records hold."""
+    db = ctx.db
+    s = sessions.get_session(db, session_id)
+    summ = sessions.session_summary(db, session_id)
+    marks = [o for o in summ["objectives"] if o["available"]]
+    # never "strengths"/"gaps" here: those are notes about the learner, written for the adult (see ending.done)
+    mistakes = [r[0] for r in db.student.execute(
+        "SELECT DISTINCT description FROM student_error_log WHERE session_id=? ORDER BY rowid", (session_id,))]
+    return {"session_id": session_id, "ref": summ["session_ref"],
+            "well": _for_student(summ["student_well"]), "watch": [_for_student(m) for m in mistakes if m],
+            "next": _for_student(summ["student_next"]),
+            "awarded": sum(o["awarded"] for o in marks), "available": sum(o["available"] for o in marks),
+            "objectives": [{"code": o["lo_code"], "text": o["lo_text"] or ""} for o in s["objectives"]],
+            "chat": _transcript(db, session_id)}
 
 
 def history(ctx) -> dict:
@@ -157,6 +213,7 @@ def history(ctx) -> dict:
                     "when": ctx.fmt_date(r["created_at"], True), "subject_code": r["subject_code"],
                     "subject_name": r["subject_name"], "codes": r["lo_codes"] or "", "title": title,
                     "type": TYPE_WORD.get(r["session_type"], r["session_type"]), "status": _status_label(r),
+                    "outcome": _outcome(r)[0], "tone": _outcome(r)[1],
                     "open": r["status"] in sessions.OPEN_STATUSES,
                     "minutes": round((r["total_time_seconds"] or 0) / 60)})
     return {"sessions": out}

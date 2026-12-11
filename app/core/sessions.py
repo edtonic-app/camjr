@@ -286,6 +286,28 @@ def save_draft(db: Database, session_id: int, state: dict | None = None, report_
         (session_id, json.dumps(state) if state is not None else None, report_text, now_iso()))
 
 
+def kept_chat(db: Database, session_id: int) -> list[dict]:
+    """The chat of a lesson inside CamJr, as saved on this computer ([] when there is none)."""
+    d = get_draft(db, session_id)
+    try:
+        chat = json.loads(d["state_json"]).get("chat") if d and d.get("state_json") else None
+    except (TypeError, ValueError, AttributeError):
+        chat = None
+    return [m for m in chat or [] if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+            and isinstance(m.get("content"), str)]
+
+
+def _keep_chat_only(db: Database, session_id: int) -> None:
+    """0.36.0: once the report is accepted the working draft goes, but a lesson's chat stays so that Session history
+    can show it. It never leaves this computer, and deleting the session deletes it."""
+    chat = kept_chat(db, session_id)
+    if chat:
+        db.student.execute("UPDATE session_drafts SET state_json=?, report_text=NULL WHERE session_id=?",
+                           (json.dumps({"chat": chat, "lesson": True}), session_id))
+    else:
+        db.student.execute("DELETE FROM session_drafts WHERE session_id=?", (session_id,))
+
+
 def get_draft(db: Database, session_id: int) -> dict | None:
     r = db.student.execute("SELECT * FROM session_drafts WHERE session_id=?", (session_id,)).fetchone()
     return dict(r) if r else None
@@ -726,7 +748,7 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
                 desc += f" Items not saved: {', '.join(str(x) for x in skipped_err)}."
             db.student.execute("INSERT INTO report_issues(session_id, submission_id, description, created_at) VALUES (?,?,?,?)",
                                (session_id, submission_id, desc, ts))
-        db.student.execute("DELETE FROM session_drafts WHERE session_id=?", (session_id,))
+        _keep_chat_only(db, session_id)
         for lo in affected:
             scoring.recompute_lo(db, student["student_id"], lo)
     return session_summary(db, session_id)

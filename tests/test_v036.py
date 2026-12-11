@@ -1,0 +1,50 @@
+"""0.36.0 - Overview, Practice studio and Session history."""
+import json
+
+from app.core import sessions
+from app.ui import web_pages
+from app.ui.widgets import AppContext
+from test_recount import _lesson
+
+
+def _ctx(env):
+    db, paths, settings = env
+    return AppContext(paths, settings, db)
+
+
+def test_a_finished_lesson_keeps_its_chat_and_shows_it_without_the_report(env):
+    db, _, settings = env
+    sid = _lesson(db, settings)
+    assert sessions.kept_chat(db, sid) and not sessions.get_draft(db, sid)["report_text"]
+    d = web_pages.session_detail(_ctx(env), sid)
+    shown = json.dumps(d["chat"])
+    assert d["chat"] and "session_report" not in shown and "tutor_mark_scheme" not in shown
+    assert "END SESSION" not in shown and "Hello, I am ready to start." not in shown
+    assert d["ref"] and d["objectives"]
+    sessions.delete_session(db, sid)
+    assert sessions.get_draft(db, sid) is None
+
+
+def test_notes_written_for_the_adult_are_not_shown_to_the_learner(env):
+    db, _, settings = env
+    sid = _lesson(db, settings)
+    db.student.execute("UPDATE learning_sessions SET summary_json=? WHERE session_id=?",
+                       (json.dumps({"strengths": "ADULT-ONLY", "gaps": "ADULT-ONLY", "student_well": "You set it out well (T2)."}), sid))
+    d = web_pages.session_detail(_ctx(env), sid)
+    assert "ADULT-ONLY" not in json.dumps(d) and d["well"] == "You set it out well."
+
+
+def test_only_a_confirmed_mastery_is_called_mastered():
+    assert web_pages._status({"mastery_stage": "confirmed"}) == ("Mastered", "mastered")
+    assert web_pages._status({"mastery_stage": "provisional"}) == ("Passed once", "provisional")
+    assert web_pages._status({"status": "demonstrated_understanding"})[0] == "Passed once"
+
+
+def test_overview_and_practice_data(env):
+    ctx = _ctx(env)
+    o = web_pages.overview(ctx)
+    assert len(o["passed"]) <= 5 and o["passed_total"] >= len(o["passed"])
+    assert not {r["lo_id"] for r in o["passed"]} & {r["lo_id"] for r in o["in_progress"]}
+    p = web_pages.practice(ctx)
+    assert len(p["mistakes"]) == len(web_pages._open_errors(ctx.db)) and all(m["title"] for m in p["mistakes"])
+    json.dumps([o, p, web_pages.history(ctx)])

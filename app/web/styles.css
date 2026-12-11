@@ -539,3 +539,32 @@ button.stat-card.pick[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #63a4ff
 .ex-actions { display: grid; gap: 8px; justify-items: center; min-width: 240px; }
 .ex-actions .btn.lg { width: 100%; justify-content: center; }
 @media (max-width: 760px) { .ex-card.has-art { grid-template-columns: 1fr; } }
+
+/* 0.36.0: Overview, Practice studio, Session history */
+[hidden] { display: none !important; }
+.home-top { align-items: stretch; }
+.focus-card.next h3 { font-size: 24px; margin: 8px 0; }
+.focus-card.next .tag-row { align-items: center; margin: 0; } .focus-card.next .tag-row .eyebrow { margin: 0; }
+.today-plan .tickbox { flex: 0 0 22px; width: 22px; height: 22px; border: 2px solid var(--border-strong); border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.today-plan .is-done .tickbox { background: var(--status-success-bg); color: var(--status-success-text); border-color: var(--status-success-border); }
+.today-plan .subject-bar { display: block; margin: 12px 0 6px; }
+details.codes { margin-top: 12px; font-size: 13px; color: var(--text-muted); } details.codes summary { cursor: pointer; }
+.more-head { display: flex; gap: 12px; align-items: center; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.more-word { color: var(--accent); font-weight: 600; font-size: 13px; }
+.more-body { margin-top: 14px; }
+.session { border-bottom: 1px solid var(--border-subtle); } .session:last-child { border-bottom: 0; }
+.session-row { display: flex; align-items: center; gap: 10px; }
+.session-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 4px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.session-head:hover { background: var(--bg-hover); }
+.session-head strong { display: block; font-size: 15px; }
+.session-head .caret { color: var(--text-muted); width: 12px; }
+.recap { padding: 4px 4px 16px 46px; }
+.recap-part { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 10px 14px; margin-bottom: 8px; }
+.recap-part h4 { margin: 0 0 4px; font-size: 13px; } .recap-part p { margin: 0; font-size: 14px; white-space: pre-wrap; }
+.recap-part.good { background: var(--status-success-bg); border-color: var(--status-success-border); }
+.recap-part.watch { background: var(--status-warning-bg); border-color: var(--status-warning-border); }
+.chat { max-height: 360px; overflow: auto; margin-top: 8px; color: var(--text-primary); }
+.chat p { margin: 0 0 8px; padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); white-space: pre-wrap; }
+.chat p.you { background: var(--accent-soft); margin-left: 40px; } .chat b { display: block; font-size: 12px; color: var(--text-muted); }
+.recap > .row { margin-top: 12px; }
+#topicList { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 0 20px; align-items: start; }
