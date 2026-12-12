@@ -105,6 +105,8 @@ before(async () => {
         }
         const m = req.url.match(/^\/rzp\/payment_links\/(\w+)$/);
         if (m && rzp.links[m[1]]) return json(200, rzp.links[m[1]]);
+        const pm = req.url.match(/^\/rzp\/payments\/(\w+)$/);
+        if (pm && rzp.vpa && pm[1] in rzp.vpa) return json(200, { id: pm[1], vpa: rzp.vpa[pm[1]] });
         return json(400, { error: { description: 'not found' } });
       }
       const body = JSON.parse(raw);
@@ -1019,12 +1021,25 @@ test('lessons: a learner going round in circles is sent to a smaller step, and o
   await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 3, messages: [{ role: 'user', content: 'Give me a different question.' }] });
   await lessonMsg(a.data.token, { screen: 'notebook1', stuck: 4 });
   const [first, old, stuck, junk, dropped, older] = ai.calls.map((c) => c.body.messages[0].content);
-  assert.ok(first.includes('CHANGING THE QUESTION') && first.includes('<heard>attempt</heard>') && !first.includes('NOW SENT'));
+  assert.ok(first.includes('CHANGING THE QUESTION') && first.includes('<heard>wrong</heard>') && !first.includes('NOW SENT'));
   assert.ok(!old.includes('<heard>') && old.includes('CHANGING THE QUESTION'));              // an older app is never sent a part it would show
   assert.ok(stuck.includes('THE LEARNER HAS NOW SENT 2 MESSAGES ON THE SAME QUESTION') && stuck.includes('action next'));
   assert.ok(!junk.includes('NOW SENT'));                                                       // only a whole number from 2 up counts
   assert.ok(dropped.includes('THE LEARNER HAS JUST DROPPED') && !dropped.includes('NOW SENT'));
   assert.ok(older.includes('NOW SENT 4 MESSAGES'));                                           // the older notebook screens have next too
+});
+
+test('lessons: the Hint and "I don\'t know this" buttons get their own instructions, and are not counted as going round in circles (0.38.0)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-LS13'), hex('board-LS13'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  ai.calls.length = 0;
+  await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 3, messages: [{ role: 'user', content: 'Give me a hint.' }] });
+  await lessonMsg(a.data.token, { screen: 'notebook3', stuck: 3, messages: [{ role: 'user', content: "I don't know this." }] });
+  const [hint, dunno] = ai.calls.map((c) => c.body.messages[0].content);
+  assert.ok(hint.includes('HAS ASKED FOR A HINT') && !hint.includes('NOW SENT'));
+  assert.ok(dunno.includes('SAID THEY DO NOT KNOW THIS') && !dunno.includes('NOW SENT'));
 });
 
 test("lessons: the learner's session plan sets the minutes and the order (0.28.0)", async () => {
@@ -1232,4 +1247,47 @@ test('studio: the owner connects Drive once and listed people share files throug
 
   assert.equal((await connectDrive()).poll.status, 'done');    // connecting again keeps the same folder
   assert.equal((await studio('me', { admin: ADMIN })).data.drive.folder, status.folder);
+});
+
+
+test('welcome offer (0.38.0): off until switched on; then ₹50 in total, once per parent, UPI ID and computer', async () => {
+  const base = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  assert.equal(base.offer_enabled, false);
+  assert.equal((await call('/v1/consent-notice')).data.version, NOTICE);
+  rzp.vpa = {};
+  // one family: pay the consent amount, then link a computer
+  const family = async (email, payId, vpa, pc, version) => {
+    const parent = (await signIn(email)).poll.parent_token;
+    const account = (await call('/v1/parent/students', { method: 'POST', token: parent, body: { first_name: 'Kid', birth_year: YEAR - 14 } })).data.students.at(-1).account;
+    const c = (await call('/v1/parent/consent', { method: 'POST', token: parent, body: { student: account, agree: true, notice_version: version } })).data;
+    rzp.vpa[payId] = vpa;
+    pay(rzp.links[c.id], payId);
+    await webhook('payment_link.paid', rzp.links[c.id], payId);
+    const link = await call('/v1/parent/link', { method: 'POST', token: parent, body: { student: account, win: hex(`win-${pc}`), board: hex(`board-${pc}`) } });
+    return { account, parent, data: link.data };
+  };
+  const off = await family('offer0@example.com', 'pay_O0', 'zero@upi', 'O0', NOTICE);
+  assert.equal(off.data.offer, null);
+  await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...base, offer_enabled: true, offer_month_limit: 2 } });
+  try {
+    const n = (await call('/v1/consent-notice')).data;
+    assert.equal(n.version, '2026-12-d');
+    assert.equal(n.offer.offer_paise, 5000);
+    assert.ok(n.points.some((x) => x.includes('scrambled')));
+    const a = await family('offer1@example.com', 'pay_O1', 'One@UPI', 'O1', n.version);
+    assert.deepEqual(a.data.offer, { paise: 4000 });                              // ₹10 paid + ₹40 = ₹50
+    assert.equal(a.data.balance_paise, 10000 + 5000);                            // the tests' starter credit is ₹100
+    assert.equal((await family('offer2@example.com', 'pay_O2', 'one@upi', 'O2', n.version)).data.offer.refused, 'used');   // same UPI ID
+    assert.equal((await family('offer3@example.com', 'pay_O3', 'three@upi', 'O1', n.version)).data.offer.refused, 'used'); // same computer
+    assert.equal((await family('offer4@example.com', 'pay_O4', '', 'O4', n.version)).data.offer.refused, 'not_upi');
+    assert.equal((await family('offer1@example.com', 'pay_O5', 'five@upi', 'O5', n.version)).data.offer.refused, 'used');  // same parent
+    assert.ok((await family('offer6@example.com', 'pay_O6', 'six@upi', 'O6', n.version)).data.offer.paise);
+    assert.equal((await family('offer7@example.com', 'pay_O7', 'seven@upi', 'O7', n.version)).data.offer.refused, 'limit');
+    // refunded: the unused welcome credit comes back, once
+    const before = (await call('/v1/parent/me', { token: a.parent })).data.students[0].balance_paise;
+    for (let i = 0; i < 2; i++) await webhook('refund.processed', { id: 'plink_none' }, 'pay_O1');
+    assert.equal((await call('/v1/parent/me', { token: a.parent })).data.students[0].balance_paise, before - 4000);
+  } finally {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
+  }
 });

@@ -259,17 +259,18 @@ const Subjects = (() => {
     document.querySelectorAll("[data-tool]").forEach((b) => { b.hidden = !have.has(b.dataset.tool); });
     let drawing = false;
     document.querySelectorAll("[data-geo]").forEach((b) => { b.hidden = !have.has(b.dataset.geo); drawing = drawing || have.has(b.dataset.geo); });
-    $("paper").hidden = !have.has("paper"); $("exam").hidden = !have.has("exam");
+    $("papers").hidden = !have.has("paper"); $("exam").hidden = !have.has("exam");
     $("addTable").hidden = !have.has("table");
-    // one rail holds every tool: it shows when any of them does (0.32.4)
-    const anyTool = [...$("geoTools").querySelectorAll(":scope > button")].some((b) => !b.hidden);
-    $("geoTools").hidden = !anyTool;
-    if (!drawing) Geometry.release();
-    // with nothing to write or draw with, Undo, Redo, Convert and Clear have nothing to do either
-    ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !anyTool; });
-    const bar = $("shell").querySelector(".tools");
-    bar.hidden = ![...bar.querySelectorAll("button, select")].some((b) => !b.hidden);
     document.querySelectorAll("[data-drawer]").forEach((b) => { const k = b.dataset.drawer; b.hidden = !have.has(k) || (k === "explore" && !explorer()) || (k === "quick" && !(quickOn && quickUrl)); });
+    // one rail holds every tool (0.32.4). With nothing to write or draw with, Undo, Redo, Convert and Clear have
+    // nothing to do either; the helps stay. 0.38.0: what is not used every lesson sits behind More tools.
+    const writes = [...document.querySelectorAll("[data-tool], [data-geo], #addTable")].some((b) => !b.hidden);
+    ["convert", "undo", "redo", "clear"].forEach((id) => { $(id).hidden = !writes; });
+    const extras = [...$("moreTools").children].some((b) => !b.hidden);
+    $("moreBtn").hidden = !extras;
+    if (!extras) { $("moreTools").hidden = true; $("moreBtn").setAttribute("aria-expanded", "false"); }
+    $("geoTools").hidden = !(writes || extras);
+    if (!drawing) Geometry.release();
     if (open === "quick" && !(quickOn && quickUrl)) show("quick");
     $("symbolsBtn").hidden = !have.has("keys");
     if (!have.has("keys")) $("symbols").hidden = true;

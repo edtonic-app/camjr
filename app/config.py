@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.37.0"
+APP_VERSION = "0.38.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,15 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.38.0": [
+        "A new lesson screen with more room to work: tools in one narrow row with their names on hover, the less used ones under More tools, and the paper choices on the page itself.",
+        "New buttons in a lesson: Hint for a small clue, and I don't know this to be shown how. Your answers are marked Correct or Not yet, and the question you are on stands out.",
+        "A new welcome window for parents. After paying, a parent with one child is linked to this computer without pressing anything else.",
+        "A short video tour for students, an optional one for parents, and a new Help screen.",
+        "In the left menu the tutor level and Light or Dark are one press each, and Insights & account has moved to the bottom.",
+        "A new computer now says it is getting its topics, instead of asking you to load them.",
+        "For the person who runs CamJr: a welcome offer (pay ₹1, get ₹50) is built in and switched off until you turn it on in the Studio.",
+    ],
     "0.37.0": [
         "A new look for the name: CamJr has a new logo and app icon, shown on the opening screen, in the sidebar and on your desktop. Nothing about how lessons or progress work has changed.",
     ],

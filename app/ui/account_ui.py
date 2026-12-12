@@ -5,7 +5,8 @@ the child, reads and agrees to the consent notice, pays a small UPI amount (it b
 this computer to the child. The law (India's DPDP Act) needs a parent's consent for anyone under 18.
 
   AccountDialog(gate=True)   the first start, or after a computer was removed: CamJr stays closed until a computer is
-                             linked. The only other way out is Quit.
+                             linked. The only other way out is Quit. It is the welcome window: the brand on the left, the
+                             steps on the right, and after paying a parent with one child is linked by itself (0.38.0).
   AccountDialog(gate=False)  Settings > Account: add a child, link this computer, remove computers, take consent back.
   ensure_linked(win, ctx)    called once after the window opens (learner edition only).
 
@@ -19,12 +20,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from app.config import resource_path
 from app.premium import rupees
 from app.premium.client import PremiumError, client_for
+from app.ui import intro_ui, webshell
 from app.ui.premium_learner_ui import qr_pixmap
 from app.ui.widgets import ask, button, hrow, info, label, run_responsive, warn
 
@@ -32,6 +35,47 @@ POLL_MS = 2000
 SIGN_IN_GIVE_UP = 10 * 60 * 1000 // POLL_MS         # the server forgets a sign-in after ten minutes
 PAY_POLL_MS = 5000
 PAY_GIVE_UP = 12 * 60                               # an hour of 5-second checks (the link lasts an hour)
+
+NAVY, TEAL, LIGHT_TEAL, YELLOW, MIST = "#14305C", "#1B7A74", "#4FC3B8", "#FFD95A", "#EEF4F7"
+# 0.38.0: the welcome window in the brand's colours (the first start only; Settings > Account keeps the app's theme)
+_WELCOME_STYLE = f"""
+QWidget#brandPanel {{ background: {NAVY}; }}
+QWidget#brandPanel QLabel {{ color: #FFFFFF; background: transparent; }}
+QWidget#setupPanel {{ background: #FFFFFF; }}
+QWidget#setupPanel QLabel, QWidget#setupPanel QCheckBox {{ color: {NAVY}; background: transparent; }}
+QWidget#setupPanel QLabel#Small {{ color: #5B6577; }}
+QWidget#setupPanel QScrollArea, QWidget#setupPanel QScrollArea > QWidget > QWidget {{ background: #FFFFFF; }}
+QWidget#setupPanel QLineEdit, QWidget#setupPanel QSpinBox {{ background: #FFFFFF; color: {NAVY}; border: 1px solid #C5D2DC; border-radius: 8px; padding: 7px 10px; }}
+QWidget#setupPanel QFrame#Card {{ background: {MIST}; border: 1px solid #DBE3EA; border-radius: 12px; }}
+QWidget#setupPanel QPushButton {{ background: #FFFFFF; color: {NAVY}; border: 1px solid #C5D2DC; border-radius: 10px; padding: 9px 18px; }}
+QWidget#setupPanel QPushButton#Primary {{ background: {TEAL}; color: #FFFFFF; border: 1px solid {TEAL}; font-weight: 600; }}
+QWidget#setupPanel QPushButton#Primary:disabled {{ background: #B9D3D1; border-color: #B9D3D1; }}
+QWidget#setupPanel QPushButton#Link {{ border: 0; color: {TEAL}; padding: 6px 4px; font-weight: 600; }}
+QWidget#setupPanel QCheckBox::indicator {{ width: 16px; height: 16px; border: 2px solid #5B6577; border-radius: 4px; background: #FFFFFF; }}
+QWidget#setupPanel QCheckBox::indicator:checked {{ background: {TEAL}; border-color: {TEAL}; image: url(TICK); }}
+QWidget#setupPanel QLabel#offerBox {{ background: {MIST}; border-radius: 10px; padding: 12px 14px; }}
+"""
+_STEPS = ("Sign in", "Add child", "Agree", "Pay", "Ready")
+
+
+def _short(paise) -> str:
+    p = int(paise or 0)
+    return f"₹{p // 100:,}" if p % 100 == 0 else rupees(p)
+
+
+def offer_line(offer: dict | None) -> str:
+    """What to tell the parent about the welcome offer after linking ('' when there is nothing to say)."""
+    if not offer:
+        return ""
+    if offer.get("paise"):
+        return f"Welcome offer: {_short(offer['paise'])} of extra credit was added."
+    return {
+        "used": "The welcome credit is given once for each parent, UPI ID and computer. It has been given before, so it is not added again.",
+        "not_upi": "The welcome credit needs a payment by UPI, so it is not added.",
+        "limit": "This month's welcome offer is full, so it is not added.",
+        "unchecked": "The welcome credit could not be checked just now. Write to privacy@edtonic.com if you think it should be added.",
+    }.get(str(offer.get("refused") or ""), "")
+
 
 _CONSENT_TEXT = {
     "none": "Consent not given yet",
@@ -73,22 +117,129 @@ class AccountDialog(QDialog):
         self.pay: dict | None = None
         self.quit_requested = False
         self.setWindowTitle("Welcome to CamJr" if gate else "Account")
-        self.resize(640, 640)
+        self.notice_future = None
+        self.auto_link: str | None = None       # the account just paid for: this computer is linked to it by itself
         self.setModal(True)
-        v = QVBoxLayout(self)
         self.stack = QStackedWidget()
-        v.addWidget(self.stack)
+        self.steps: list[QLabel] = []
+        if gate:
+            self._build_welcome_frame()
+        else:
+            self.resize(640, 640)
+            QVBoxLayout(self).addWidget(self.stack)
         self.p_sign = self._build_sign()
         self.p_kids = self._build_kids()
         self.p_add = self._build_add()
         self.p_consent = self._build_consent()
         self.p_pay = self._build_pay()
-        for w in (self.p_sign, self.p_kids, self.p_add, self.p_consent, self.p_pay):
+        self.p_ready = self._build_ready()
+        for w in (self.p_sign, self.p_kids, self.p_add, self.p_consent, self.p_pay, self.p_ready):
             self.stack.addWidget(w)
+        self.stack.currentChanged.connect(self._mark_step)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.mode = ""                            # which poll is running: "signin" or "pay"
         self.show_sign()
+        if gate:
+            self._mark_step()
+            self._fetch_notice()
+
+    # ------------------------------------------------------------ the welcome window (first start)
+    def _build_welcome_frame(self) -> None:
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        self.resize(min(1040, area.width() - 40), min(680, area.height() - 60))
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        left = QWidget()
+        left.setObjectName("brandPanel")
+        left.setAttribute(Qt.WA_StyledBackground)
+        left.setFixedWidth(min(400, self.width() * 2 // 5))
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(36, 34, 36, 26)
+        lv.setSpacing(16)
+        mark = QLabel()
+        icon = QPixmap(str(resource_path("data/icon.png")))
+        if not icon.isNull():
+            mark.setPixmap(icon.scaled(44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        word = QLabel(f"<span style='font-size:24pt; font-weight:800'>Cam<span style='color:{YELLOW}'>Jr</span></span>")
+        lv.addLayout(hrow(mark, word, None, spacing=12))
+        head = label("<span style='font-size:19pt; font-weight:700'>A patient tutor for Cambridge Checkpoint</span>")
+        lv.addSpacing(10)
+        lv.addWidget(head)
+        lv.addWidget(label(f"<span style='color:{LIGHT_TEAL}; font-weight:600'>Year 9 · Mathematics · English · Science</span>"))
+        lv.addSpacing(8)
+        for title, text in (("Learns by doing", "The tutor asks, listens and gives hints, and works it through in a notebook."),
+                            ("Shows what to practise", "After each lesson you see what went well and what to work on next."),
+                            ("Parents stay in charge", "You set it up once, and you can take your consent back.")):
+            lv.addWidget(label(f"<span style='color:{LIGHT_TEAL}'>✓</span>&nbsp; <b>{title}</b><br>"
+                               f"<span style='color:#C3CDE0'>{text}</span>"))
+        lv.addStretch(1)
+        lv.addWidget(label("<span style='color:#97A6C4'>by Edtonic</span>"))
+        row.addWidget(left)
+        right = QWidget()
+        right.setObjectName("setupPanel")
+        right.setAttribute(Qt.WA_StyledBackground)
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(44, 20, 44, 20)
+        rv.setSpacing(10)
+        self.video_btn = button("▶  Parent video (optional)", "Link", self._parent_video)
+        self.video_btn.setVisible(webshell.usable())
+        rv.addLayout(hrow(None, self.video_btn))
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        for name in _STEPS:
+            lab = QLabel(name)
+            lab.setAlignment(Qt.AlignCenter)
+            self.steps.append(lab)
+            bar.addWidget(lab, 1)
+        rv.addLayout(bar)
+        rv.addSpacing(6)
+        rv.addWidget(self.stack, 1)
+        row.addWidget(right, 1)
+        style = _WELCOME_STYLE.replace("TICK", resource_path("data/tick.svg").as_posix())
+        left.setStyleSheet(style)
+        right.setStyleSheet(style)
+
+    def _mark_step(self, *_args) -> None:
+        if not self.steps:
+            return
+        pages = {self.p_sign: 0, self.p_kids: 1, self.p_add: 1, self.p_consent: 2, self.p_pay: 3, self.p_ready: 4}
+        at = pages.get(self.stack.currentWidget(), 0)
+        for i, lab in enumerate(self.steps):
+            line, colour = (TEAL, NAVY) if i == at else ("#9CC9C5", "#5B6577") if i < at else ("#DBE3EA", "#5B6577")
+            lab.setStyleSheet(f"border-bottom: 3px solid {line}; color: {colour}; padding: 4px 0; font-weight: {700 if i == at else 500};")
+
+    def _fetch_notice(self) -> None:
+        """The amount and the offer come from the server: asked quietly while the welcome page is read."""
+        self.notice_future = self.pool.submit(self.client.notice)
+        QTimer.singleShot(300, self._notice_arrived)
+
+    def _notice_arrived(self) -> None:
+        fut = self.notice_future
+        if fut is None:
+            return
+        if not fut.done():
+            QTimer.singleShot(300, self._notice_arrived)
+            return
+        self.notice_future = None
+        try:
+            self.notice = fut.result()
+        except PremiumError:
+            return                                  # offline: asked again on the consent page
+        amount = self.notice.get("consent_paise")
+        if amount and self.steps:
+            self.steps[3].setText(f"Pay {_short(amount)}")
+        offer = self.notice.get("offer") or {}
+        if offer.get("offer_paise") and hasattr(self, "offer_box"):
+            self.offer_box.setText(f"<b>Pay {_short(amount)}, get {_short(offer['offer_paise'])} credit.</b><br>"
+                                   "The payment confirms that an adult is giving consent. The welcome offer is given once per parent.")
+            self.offer_box.setVisible(True)
+
+    def _parent_video(self) -> None:
+        n = self.notice or {}
+        intro_ui.play(self, self.ctx.settings, "parent", offer=1 if n.get("offer") else None,
+                      pay=_short(n["consent_paise"]) if n.get("consent_paise") else None)
 
     # ------------------------------------------------------------ helpers
     def _call(self, fn, *args, busy="Please wait..."):
@@ -120,9 +271,12 @@ class AccountDialog(QDialog):
 
     # ------------------------------------------------------------ page 1: sign in with Google
     def _build_sign(self) -> QWidget:
-        w, lay = self._page("Welcome to CamJr" if self.gate else "Parent sign-in")
+        w, lay = self._page("Set up CamJr" if self.gate else "Parent sign-in")
         self.sign_intro = label("", "Small")
         lay.addWidget(self.sign_intro)
+        self.offer_box = label("", "offerBox")
+        self.offer_box.setVisible(False)
+        lay.addWidget(self.offer_box)
         self.sign_status = label("")
         lay.addWidget(self.sign_status)
         self.sign_btn = button("Sign in with Google", "Primary", self.start_sign_in)
@@ -130,6 +284,12 @@ class AccountDialog(QDialog):
         self.sign_cancel = button("Cancel", None, self._cancel_sign_in)
         self.quit_btn = button("Quit CamJr" if self.gate else "Close", None, self._quit_or_close)
         lay.addStretch(1)
+        if self.gate:
+            links = label(f"Sign-in opens in your web browser. <a href='https://edtonic.com/privacy' style='color:{TEAL}'>Privacy</a>"
+                          f" · <a href='https://edtonic.com/terms' style='color:{TEAL}'>Terms</a><br>"
+                          "Are you the student? Ask a parent to set this up.", "Small")
+            links.setOpenExternalLinks(True)
+            lay.addWidget(links)
         lay.addLayout(hrow(self.quit_btn, None, self.sign_again, self.sign_cancel, self.sign_btn))
         return w
 
@@ -137,9 +297,8 @@ class AccountDialog(QDialog):
         self.timer.stop()
         self.signin = None
         self.sign_intro.setText(
-            "CamJr is a study app for school children. A <b>parent or guardian</b> needs to set it up once: sign in with "
-            "Google, agree to how CamJr looks after your child's information, and link this computer to your child. "
-            "Your child does not need a Google account." if self.gate else
+            "A <b>parent or guardian</b> does this once: sign in with Google, agree to how CamJr looks after your child's "
+            "information, and pay to confirm. Your child does not need a Google account." if self.gate else
             "Sign in with Google to add a child, link or remove computers, or take your consent back.")
         self.sign_status.setText(note)
         for b in (self.sign_again, self.sign_cancel):
@@ -295,6 +454,17 @@ class AccountDialog(QDialog):
         lay.addLayout(hrow(None, button("Take back consent and delete...", None, lambda _=False, kid=k: self.withdraw(kid))))
         return f
 
+    def _link_paid_child(self) -> None:
+        """0.38.0: after paying, a parent with one child has nothing more to press."""
+        account, self.auto_link = self.auto_link, None
+        kids = self.me.get("students") or []
+        if not account or len(kids) != 1 or self.client.is_linked():
+            return
+        kid = kids[0]
+        if kid.get("account") == account and kid.get("consent") == "active" \
+                and len(kid.get("computers") or []) < int(self.me.get("max_computers") or 3):
+            self.link_here(kid)
+
     def link_here(self, k: dict) -> None:
         name = (platform.node() or "").strip()[:40] or "A computer"
         claim = self.legacy_paise > 0
@@ -304,11 +474,14 @@ class AccountDialog(QDialog):
         msg = f"This computer is now linked to {k['first_name']}."
         if h.moved_paise:
             msg += f"\n\nThe {rupees(h.moved_paise)} of credit this computer had moved to {k['first_name']}'s account."
-        info(self, "CamJr", msg)
+        extra = offer_line(h.offer)
+        if extra:
+            msg += f"\n\n{extra}"
         self.legacy_paise = 0
         if self.gate:
-            self.accept()
+            self.show_ready(k, h, msg)
         else:
+            info(self, "CamJr", msg)
             self.load_kids()
 
     def unlink(self, k: dict, comp: dict) -> None:
@@ -356,6 +529,8 @@ class AccountDialog(QDialog):
         self.year_spin = QSpinBox()
         self.year_spin.setRange(year - 60, year - 8)
         self.year_spin.setValue(year - 14)
+        if self.gate:                        # typed in; the welcome window's style has no room for the arrows
+            self.year_spin.setButtonSymbols(QSpinBox.NoButtons)
         lay.addWidget(label("Year of birth"))
         lay.addWidget(self.year_spin)
         self.adult_box = QCheckBox("This learner is 18 or older and is their own guardian")
@@ -464,15 +639,23 @@ class AccountDialog(QDialog):
         else:
             self.qr.setText(f"<a href='{d.get('url', '')}'>{d.get('url', '')}</a>")
             self.qr.setOpenExternalLinks(True)
+        offer = (self.notice or {}).get("offer") or {}
+        more = f" With the welcome offer, {name} gets {_short(offer['offer_paise'])} of credit in total." if offer.get("offer_paise") else ""
         self.pay_how.setText(
             f"Pay <b>{rupees(d.get('amount_paise'))}</b> to confirm that a parent or guardian is giving consent for {name}. "
             "Scan the code with your phone's camera, or click <b>Open payment page</b> - it shows a UPI QR code for GPay, "
-            f"PhonePe, Paytm or BHIM. The amount is added to {name}'s credit for the tutor. The link works for one hour.")
+            f"PhonePe, Paytm or BHIM. The amount is added to {name}'s credit for the tutor.{more} The link works for one hour.")
         self.pay_status.setText("Waiting for the payment...")
         self.ticks = 0
         self.mode = "pay"
         self.timer.start(PAY_POLL_MS)
         self.stack.setCurrentWidget(self.p_pay)
+
+    def _after_payment(self) -> None:
+        if self.stack.currentWidget() is not self.p_pay:
+            return                              # already moved on
+        self.load_kids()
+        self._link_paid_child()
 
     def _open_pay(self) -> None:
         if self.pay:
@@ -487,6 +670,8 @@ class AccountDialog(QDialog):
             self.pending = self.pool.submit(self.client.parent_consent_status, self.ptoken, self.child["account"])
 
     def _pay_poll(self) -> None:
+        if self.mode != "pay":
+            return
         if self.pending is not None:
             if not self.pending.done():
                 return
@@ -503,13 +688,31 @@ class AccountDialog(QDialog):
                 return
             if st.get("status") == "active":
                 self.timer.stop()
+                self.mode = ""                      # acted on once
                 self.pay_status.setText("<b>Paid - thank you.</b> Consent is recorded.")
-                QTimer.singleShot(900, self.load_kids)
+                self.auto_link = (self.child or {}).get("account")
+                QTimer.singleShot(900, self._after_payment)
             elif st.get("payment") in ("expired", "cancelled"):
                 self.timer.stop()
                 self.pay_status.setText("This payment link has expired. Go back and choose Agree and pay again for a new one.")
             return
         self._pay_check_now()
+
+    # ------------------------------------------------------------ page 6: ready (first start)
+    def _build_ready(self) -> QWidget:
+        w, lay = self._page("All set")
+        self.ready_text = label("")
+        lay.addWidget(self.ready_text)
+        lay.addStretch(1)
+        self.ready_btn = button("Start CamJr", "Primary", self.accept)
+        lay.addLayout(hrow(None, self.ready_btn))
+        return w
+
+    def show_ready(self, kid: dict, h, msg: str) -> None:
+        self.ready_text.setText(f"{msg}\n\nCredit for lessons: {rupees(h.balance_paise)}.\n\nNow hand the computer to {kid['first_name']}.")
+        self.ready_text.setTextFormat(Qt.PlainText)
+        self.stack.setCurrentWidget(self.p_ready)
+        self.ready_btn.setFocus()
 
     # ------------------------------------------------------------ timers and closing
     def _tick(self) -> None:

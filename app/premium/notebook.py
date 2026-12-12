@@ -22,7 +22,7 @@ LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.
 HEARD = re.compile(r"<heard>\s*(\w*)\s*(?:</heard>)?", re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
-HEARD_WORDS = ("attempt", "other")
+HEARD_WORDS = ("attempt", "other", "right", "wrong")      # 0.38.0: right / wrong say how the try went
 CUE = "Look at the question on the right and answer it."
 # sentences a model writes in the notebook that are really the tutor talking
 TALK = re.compile(r"^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)", re.I)
@@ -168,7 +168,8 @@ def parse(content: str, cue: bool = True) -> dict:
 
 
 # what the app itself sends for its buttons: these are not answers, so nothing can have been learned from them
-COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.")
+HINT, DUNNO = "Give me a hint.", "I don't know this."      # the server knows these words (0.38.0)
+COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.", HINT, DUNNO)
 
 
 def is_answer(text: str) -> bool:
@@ -198,6 +199,12 @@ def screen(messages: list[dict]) -> dict:
         if answered and p.get("heard") == "other" and board and board[-1]["type"] == "answer":
             board = board[:-1] + [{"type": "said", "text": board[-1]["text"]}]
             answered = False
+        # 0.38.0: mark the answer on the page. Only what is certain: the tutor said right or wrong, or the state does.
+        if answered and board and board[-1]["type"] == "answer":
+            verdict = True if p.get("heard") == "right" or p["state"] == "solved" else \
+                False if p.get("heard") == "wrong" else None
+            if verdict is not None:
+                board = board[:-1] + [{**board[-1], "right": verdict}]
         noted = learned(m.get("content", ""))
         if not p["say"] and not p["blocks"] and not p["state"]:
             continue                                  # only the report

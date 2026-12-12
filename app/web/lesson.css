@@ -361,3 +361,82 @@ body::before { display: none; }
 @media (prefers-reduced-motion: reduce) { .load-dots i, .end-steps li::before { animation: none !important; } }
 body.light .b-question, body.light .box-btn.next { border-color: var(--line2); }
 body.light .notebook::before { display: none; }
+
+/* 0.38.0: more room for the work. Icons with their names on hover; one row each for the answer and the choices. */
+.topbar { flex-basis: 44px; }
+.stage { padding: 10px 16px; gap: 12px; }
+.app:not(.opening) .voice-column { flex: 0 0 240px; padding: 14px; }
+.tutor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.app.opening .tutor-head { justify-content: center; }
+.app.opening .tutor-actions { display: none; }
+.tutor-actions { display: flex; gap: 6px; }
+.ring-label { margin: 4px 0 10px; }
+.side { flex-basis: 200px; }
+.side:has(#calc:not([hidden])) { flex-basis: 256px; }
+.icon-btn { position: relative; width: 44px; height: 40px; flex: none; display: grid; place-items: center; border: 1px solid var(--line2); border-radius: 10px; color: var(--text); }
+.icon-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn.on, .icon-btn[aria-pressed="true"] { border-color: var(--cyan); background: var(--tint); color: var(--cyan); }
+/* names of icon buttons */
+.icon-btn::after, .box-btn[data-tip]::after, .papers button::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 30; width: max-content; max-width: 220px; padding: 5px 9px; border-radius: 7px; background: var(--text); color: var(--bg); font: 500 13px/1.3 var(--sans); letter-spacing: 0; text-transform: none; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tutor-actions .icon-btn::after { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; transform: none; }
+.papers button::after { left: auto; right: 0; transform: none; }
+.icon-btn:hover::after, .icon-btn:focus-visible::after, .box-btn[data-tip]:hover::after, .box-btn[data-tip]:focus-visible::after,
+.papers button:hover::after, .papers button:focus-visible::after, .tip-on::after { opacity: 1 !important; }
+.box-btn { position: relative; }
+/* the tool rail: one column, and More tools beside it */
+.tools.rail { width: auto; display: flex; grid-template-columns: none; align-items: flex-start; gap: 6px; padding: 6px; }
+.tools.rail[hidden] { display: none; }
+.rail-main { display: flex; flex-direction: column; flex-wrap: wrap; gap: 4px; max-height: 100%; align-content: flex-start; }
+.rail-more { display: grid; grid-template-columns: repeat(3, 38px); grid-auto-rows: 38px; gap: 4px; max-height: 100%; overflow: visible; }
+.rail-more[hidden] { display: none; }
+.rail-main > button, .rail-more > button { position: relative; min-width: 0; min-height: 0; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; flex: none; }
+.tools.rail button svg { display: block; margin: 0; width: 22px; height: 22px; }
+.rail-main > button::after, .rail-more > button::after { content: attr(data-tip); position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); z-index: 30; width: max-content; max-width: 220px; padding: 5px 9px; border-radius: 7px;
+  background: var(--text); color: var(--bg); font-size: 13px; font-weight: 500; line-height: 1.3; text-align: left; white-space: normal; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.rail-main > button:hover::after, .rail-main > button:focus-visible::after, .rail-more > button:hover::after, .rail-more > button:focus-visible::after { opacity: 1; }
+.rail-more > [data-geo="polygon"][aria-pressed="true"]::after { display: none; }
+#moreBtn { border-style: dashed; color: var(--cyan); }
+#moreBtn[aria-expanded="true"] { background: var(--tint); }
+.work { flex: 1 1 auto; }
+.tools.rail { min-height: 0; }
+/* paper: one press, on the page it changes */
+.papers { position: absolute; right: 12px; bottom: 10px; z-index: 7; display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.papers[hidden] { display: none; }
+.papers button { position: relative; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+.papers button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
+.papers button path.dots { stroke-width: 3; }
+.papers button[aria-pressed="true"] { border-color: var(--cyan); background: var(--cyan); color: var(--bg); }
+.papers select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* what was asked, and how each try went */
+.b-question h3 { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--cyan); margin-bottom: 3px; }
+.b-question.now { border: 2px solid var(--cyan); border-radius: 12px; font-size: 18px; font-weight: 600; }
+.b-question.past { border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); font-size: 14px; }
+.b-question.past h3 { color: var(--muted); }
+.b-answer { position: relative; }
+.b-answer.right, .b-answer.wrong { border-width: 2px; padding-right: 110px; }
+.b-answer.right { border-color: var(--good); }
+.b-answer.wrong { border-color: var(--amber); }
+.b-answer .verdict { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-weight: 700; font-size: 14px; }
+.b-answer.right .verdict { color: var(--good); }
+.b-answer.wrong .verdict { color: var(--amber); }
+/* the answer and the choices */
+.dock { padding: 8px 16px 10px; }
+.composer { border: 0; padding: 0; background: transparent; gap: 8px; }
+.answer-row { display: flex; align-items: flex-end; gap: 8px; }
+.answer-row #answer { flex: 1; min-width: 0; min-height: 46px; max-height: 30vh; border: 1px solid var(--line2); border-radius: 12px; background: var(--panel); padding: 5px 14px; font-size: 17px; line-height: 2; position: relative; }
+.answer-row #answer:focus { border-color: var(--cyan); }
+.answer.empty::before { left: 14px; top: 9px; line-height: 1.5; }
+.answer-row .box-btn { height: 46px; min-width: 96px; flex: none; }
+.composer-row .box-btn { height: 46px; padding: 0 14px; }
+.composer-row .icon-btn { height: 40px; }
+.composer-row .divider { display: block; width: 2px; height: 34px; background: var(--line2); margin: 0 2px; }
+.exit-btn { height: 46px; padding: 0 14px; border: 2px solid var(--cyan); border-radius: 10px; color: var(--cyan); display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; line-height: 1.25; }
+.exit-btn b { font-size: 13px; }
+.exit-btn small { font-size: 11px; }
+.exit-btn.main { background: var(--cyan); color: var(--bg); }
+.exit-btn.done { box-shadow: 0 0 0 4px var(--tint); }
+@media (max-width: 1050px) { .app:not(.opening) .voice-column { flex-basis: 200px; } .side { flex-basis: 180px; } .exit-btn small { display: none; } }
+@media (max-width: 860px) { .app:not(.opening) .voice-column { flex: 0 0 auto; } }
+@media (max-width: 760px) { .tutor-head { display: none; } .composer-row .divider { display: none; } }
+@media (max-height: 680px) { .rail-main > button, .rail-more > button { width: 34px; height: 34px; } .rail-more { grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; } .answer-row #answer { min-height: 40px; line-height: 1.7; } }
+.app:not(.opening) .notebook-scroll { padding-bottom: 60px; }

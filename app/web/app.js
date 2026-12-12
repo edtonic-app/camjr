@@ -51,9 +51,9 @@ const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", 
 // ------------------------------------------------------------------ frame
 const SCREENS = {
   today: "Overview", curriculum: "Curriculum map", practice: "Practice studio", history: "Session history",
-  family: "Family & teacher", credits: "Credit usage", settings: "Settings", review: "Review", library: "Library",
+  family: "Family & teacher", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
-const GLYPH = { today: "◫", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", settings: "⚙", review: "✓", library: "▤" };
+const GLYPH = { today: "◫", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
 const LEGACY = ["review", "library"];
 const DIAMOND = '<svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><rect x="5" y="1" width="5.6" height="5.6" transform="rotate(45 5 1)" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
@@ -75,7 +75,7 @@ function renderSide() {
     `<span class="nav-icon" aria-hidden="true">${GLYPH[k]}</span>${SCREENS[k]}` +
     `${k === (studioApp ? "library" : "review") && sh.review ? `<span class="count">${sh.review}</span>` : ""}</button>`;
   const learning = ["today", "curriculum", "practice", "history"];
-  const account = ["family", "credits", "settings"];
+  const account = ["family", "credits", "help", "settings"];
   const extraNav = [sh.show_review ? "review" : null, isStudent() ? null : "library"].filter(Boolean);
   const extra = [];
   if (sh.update) extra.push(`<button class="pill-btn" data-act="update">Update ${esc(sh.update)}</button>`);
@@ -84,21 +84,24 @@ function renderSide() {
   const mode = sh.role_fixed ? "" : `<button class="mode" data-menu="mode" title="Data and how this computer shares content">` +
     `<b>${sh.demo ? "Demo data" : ({ standalone: "Standalone", studio: "Studio", student: "Student" }[sh.role] || "Standalone")}</b></button>`;
   const name = sh.name || "Learner";
-  const groups = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
-    : `<div class="nav-group-label">Learning space</div><nav class="nav-list">${learning.map(nav).join("")}</nav>` +
-      `<div class="nav-group-label">Insights &amp; account</div><nav class="nav-list">${account.concat(extraNav).map(nav).join("")}</nav>`;
+  const group = (label, keys) => `<div class="nav-group-label">${label}</div><nav class="nav-list">${keys.map(nav).join("")}</nav>`;
+  const top = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
+    : group("Learning space", learning) + sideTutor() + sideTheme();
+  const bottom = studioApp ? "" : sideCredits() + group("Insights &amp; account", account.concat(extraNav)) +
+    `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Year 9 · Checkpoint</small></div></div>`;
   $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong><small>CHECKPOINT ${DIAMOND} YEAR 9</small></div></div>` +
-    groups + `<div class="side-gap"></div>${extra.join("")}${mode}${studioApp ? "" : sideTutor() + sideCredits()}` +
-    (studioApp ? "" : `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Year 9 · Checkpoint</small></div></div>`);
+    top + `<div class="side-gap"></div>${extra.join("")}${mode}` + bottom;
 }
 function sideTutor() {
   const sh = S.shell || {};
   if (sh.role === "studio") return "";
   const level = sh.tutor_level || "lite";
-  return `<div class="widget-card"><div class="widget-label">AI tutor</div><div class="tutor-header"><div class="tutor-badge">${tierName(level).slice(0, 1)}</div>` +
-    `<div><strong>${tierName(level)}</strong><small>Selected tutor tier</small></div></div>` +
-    `<select class="select-control" data-change="level" aria-label="Tutor level">${TIERS.map(([id, n]) => `<option value="${id}" ${id === level ? "selected" : ""}>${n}</option>`).join("")}</select></div>`;
+  return `<div class="widget-card"><div class="widget-label">AI tutor</div><div class="seg" role="group" aria-label="Tutor level">` +
+    TIERS.map(([id, n]) => `<button type="button" data-level="${id}" aria-pressed="${id === level}">${n}</button>`).join("") + `</div></div>`;
 }
+const sideTheme = () => `<div class="seg theme-seg" role="group" aria-label="Light or dark">` +
+  `<button type="button" data-theme-pick="light" aria-pressed="${isLight()}">☀ Light</button>` +
+  `<button type="button" data-theme-pick="dark" aria-pressed="${!isLight()}">☾ Dark</button></div>`;
 const usedThisMonth = (w) => {
   const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
   const used = (w.recent || []).filter((r) => r.amount < 0 && USED(r) && r.at * 1000 >= month.getTime()).reduce((a, r) => a - r.amount, 0);
@@ -118,8 +121,7 @@ function renderTop() {
   if (sh.role === "studio") { $("#topbar").innerHTML = ""; return; }
   $("#topbar").innerHTML = `<div class="crumb">CamJr / <strong>${esc(SCREENS[S.active] || "")}</strong></div><div class="topbar-actions">` +
     `${sh.demo ? `<span class="pill demo-pill">Demo data</span>` : ""}<span class="pill">Year 9 · Checkpoint</span>` +
-    `<button class="btn secondary sm" data-act="theme">${isLight() ? "☾ Dark mode" : "☀ Light mode"}</button>` +
-    `<button class="btn sm" data-act="suggested">Open learning session</button></div>`;
+    `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button></div>`;
 }
 function put(html) { $("#page").innerHTML = html; }
 function modeMenu(anchor) {
@@ -176,7 +178,7 @@ async function load(screen) {
   const token = ++S.token, stale = () => token !== S.token || S.active !== screen;
   if (screen === "today") {
     const d = await api("today"), o = d && d.curriculum ? await api("overview") : null;
-    if (d && !stale()) { S.today = d; S.over = o; put(renderToday(d, o)); if (o) Explore.route(o); }
+    if (d && !stale()) { S.today = d; S.over = o; renderTop(); put(renderToday(d, o)); if (o) Explore.route(o); }
   } else if (screen === "curriculum") {
     const d = await api("curriculum_map");
     if (d && !stale()) { S.map.data = d; renderMap(); }
@@ -191,6 +193,8 @@ async function load(screen) {
     if (d && !stale()) { S.family = d; S.tree = tree; renderFamily(); }
   } else if (screen === "credits") {
     renderCredits(); loadWallet();
+  } else if (screen === "help") {
+    renderHelp();
   } else if (screen === "settings") {
     const d = await api("settings");
     const p = d && d.lessons && !S.plan ? await api("plan", {}) : S.plan;
@@ -199,7 +203,9 @@ async function load(screen) {
 }
 
 // ------------------------------------------------------------------ overview
-const noCurriculum = () => `<div class="card empty"><b>${isStudent() ? "Get the content to begin" : "Load the curriculum to begin"}</b>` +
+/* 0.38.0: a learner's computer gets its topics by itself, so there is nothing for them to press */
+const waitingForTopics = () => isStudent() && !!S.today && !S.today.curriculum;
+const noCurriculum = () => isStudent() ? `<div class="card empty topics-wait" role="status"><b>Getting your topics</b><p>This happens by itself. Keep CamJr open and connected to the internet.</p><div class="busy-bar" aria-hidden="true"><i></i></div></div>` : `<div class="card empty"><b>Load the curriculum to begin</b>` +
   (isStudent() ? `<p>Your topics arrive by themselves once a parent has signed in. Keep CamJr open and connected to the internet.</p>` : `<button class="btn" data-legacy="curriculum">Load curriculum</button>`) + `</div>`;
 // a second way to look at something: shut until asked for, and then it stays as the learner left it
 const opened = {};
@@ -583,12 +589,35 @@ function renderSettings() {
   Explore.blocks();
 }
 
+// ------------------------------------------------------------------ help (0.38.0)
+const helpCard = (title, body, video = "") => `<article class="card help-card">${cardHead(title)}<p class="subtle">${body}</p>` +
+  (video ? `<div class="modal-actions"><button class="btn" data-video="${video}">▶ Play</button></div>` : "") + `</article>`;
+function renderHelp() {
+  put(header("Help", "How can we help?", "Short answers for students and parents.") + `<div class="grid two-col">` +
+    helpCard("Student video", "A short tour of your tutor. You can pause or skip it.", "student") +
+    helpCard("Parent video", "What your child gets, what you can see and what it costs.", "parent") +
+    helpCard("How a lesson works", "Read the question and answer in your own words or with maths. Press <b>Hint</b> for a small clue, <b>I don't know this</b> to be shown how, or <b>New question</b> for a different one. <b>Leave for later</b> keeps your place. <b>Finish lesson</b> gives you your report.") +
+    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account.") +
+    helpCard("Credits and payments", "Lessons use credit. A stronger tutor uses more for each answer. Credits never expire and cannot be cashed out.") +
+    helpCard("Privacy and complaints", "Write to privacy@edtonic.com.") + `</div>`);
+}
+
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-home-tab],[data-more],[data-session],[data-hist-view]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-home-tab],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
+  if (ds.level) { await api("set_level", { level: ds.level }); return; }
+  if (ds.video) { api("play_video", { kind: ds.video }); return; }
+  if (ds.themePick) {
+    if ((ds.themePick === "light") !== isLight()) {
+      await api("set_theme", { theme: ds.themePick });
+      S.shell = Object.assign(S.shell || {}, { theme: ds.themePick });
+      applyTheme(ds.themePick, S.shell.high_contrast); renderSide(); renderTop();
+    }
+    return;
+  }
   if (ds.route) { openMore("route", true); Explore.routeFilter(ds.route); return; }
   if (ds.more) { openMore(ds.more, !opened[ds.more]); return; }
   if (ds.homeTab) {
@@ -622,12 +651,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   switch (ds.act) {
-    case "theme": {
-      const theme = isLight() ? "dark" : "light";
-      await api("set_theme", { theme });
-      S.shell = Object.assign(S.shell || {}, { theme });
-      applyTheme(theme, S.shell.high_contrast); renderSide(); renderTop(); break;
-    }
     case "suggested": t.disabled = true; await api("suggested"); t.disabled = false; break;
     case "close": closeModal(); break;
     case "data": closeMenus(); await api("set_data", { demo: ds.v === "1" }); break;
@@ -693,7 +716,6 @@ document.addEventListener("change", async (e) => {
   const ds = e.target.dataset, v = e.target.value;
   if (e.target.id === "planTotal") { planFit(Number(v) || planTotal()); keepScroll(renderSettings); return; }     // a new total scales the parts; editing a part never touches another
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
-  else if (ds.change === "level") await api("set_level", { level: v });
   else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }
   else if (ds.change === "hist-status") { S.hist.status = v; drawHistory(); }
   else if (ds.change === "plan-subject" || ds.change === "plan-type") {
