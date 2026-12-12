@@ -248,7 +248,7 @@ button { cursor: pointer; }
   padding: 10px 28px; min-height: var(--topbar-h); background: var(--bg-app); border-bottom: 1px solid var(--border-subtle); }
 #topbar:empty { display: none; }
 .crumb { font-size: 14px; color: var(--text-muted); } .crumb strong { color: var(--text-primary); }
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pill { display: inline-flex; padding: 5px 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); font-size: 12px; }
 .pill.demo-pill { background: var(--status-info-bg); color: var(--status-info-text); border-color: var(--status-info-border); }
 #page { padding: 24px 28px 48px; max-width: var(--content-max); margin: 0 auto; }
@@ -642,3 +642,12 @@ details.codes { margin-top: 12px; font-size: 13px; color: var(--text-muted); } d
 .meaning-row { display: grid; grid-template-columns: 20px 160px 1fr; gap: 10px; align-items: start; margin-bottom: 8px; font-size: 14px; }
 .side-credits .credit-ask { display: block; }
 @media (max-width: 1150px) { .progress-cols, .map-cols { grid-template-columns: 1fr; } }
+
+/* the menu's two switches: a soft pill track, the chosen one lifted out of it */
+.tutor-pick { padding: 0 2px; } .tutor-pick .widget-label { margin: 0 8px 6px; font-size: 11px; }
+#side .seg { border: 0; border-radius: 999px; padding: 3px; background: var(--bg-active); }
+#side .seg button { border-radius: 999px; padding: 6px 2px; font-weight: 500; display: flex; align-items: center; justify-content: center; transition: background .15s, color .15s; }
+#side .seg button:hover { color: var(--text-primary); }
+#side .seg button[aria-pressed="true"] { background: var(--bg-surface); color: var(--accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+#side .theme-seg { align-self: flex-start; margin-left: 2px; }
+#side .theme-seg button { flex: none; width: 34px; height: 28px; padding: 0; }

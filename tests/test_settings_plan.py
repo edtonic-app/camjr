@@ -52,3 +52,11 @@ def test_old_contrast_and_classic_choices_no_longer_stay_on(tmp_path):
     path.write_text(json.dumps({"high_contrast": True, "classic_ui": True}), encoding="utf-8")
     s = Settings(path)
     assert s.get("high_contrast") is False and s.get("classic_ui") is False
+
+
+def test_a_list_saved_before_the_quick_reference_existed_gets_it_switched_on():
+    old = Mem()
+    old.set("lesson_tools", {"MATH": ["pen", "ruler"]})
+    assert "quick" in lesson_tools.chosen(old, "MATH")
+    lesson_tools.save(old, {"MATH": ["pen", "ruler"]})            # switched off by hand afterwards: stays off
+    assert "quick" not in lesson_tools.chosen(old, "MATH")

@@ -234,7 +234,7 @@ body::before { display: none; }
 .g-read { fill: var(--cyan); font-size: 13px; pointer-events: none; user-select: none; }
 .g-read.big { font-size: 18px; font-weight: 700; }
 .notebook { position: relative; }
-.drawer { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(340px, 90%); z-index: 6; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.4); }
+.drawer { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(340px, 90%); z-index: 8; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.4); }
 .d-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .d-top h2 { font-size: 14px; }
 .d-top button, .d-btn, .d-tabs button { border: 1px solid var(--line2); border-radius: 8px; color: var(--text); font-size: 13px; padding: 5px 10px; }
@@ -253,7 +253,6 @@ body::before { display: none; }
 .unit { display: flex; justify-content: space-between; gap: 10px; }
 .ptable { display: grid; grid-template-columns: repeat(18, minmax(0, 1fr)); gap: 1px; min-width: 470px; }
 .ptable button { border: 1px solid var(--line2); color: var(--text); font-size: 12px; padding: 3px 0; }
-.drawer:has(.ptable) { width: min(520px, 96%); }
 .plot { width: 100%; height: auto; max-height: 300px; display: block; margin-bottom: 8px; }
 .g-grid { stroke: var(--line); stroke-width: .7; } .g-axis { stroke: var(--text2); stroke-width: 1.3; }
 .g-curve { fill: none; stroke: var(--cyan); stroke-width: 2; } .g-dot { fill: var(--amber); }
@@ -441,3 +440,18 @@ body.light .notebook::before { display: none; }
 @media (max-width: 760px) { .tutor-head { display: none; } .composer-row .divider { display: none; } }
 @media (max-height: 680px) { .rail-main > button, .rail-more > button { width: 34px; height: 34px; } .rail-more { grid-template-columns: repeat(3, 34px); grid-auto-rows: 34px; } .answer-row #answer { min-height: 40px; line-height: 1.7; } }
 .app:not(.opening) .notebook-scroll { padding-bottom: 60px; }
+
+/* the reference panel: beside the work, or floating; dragged by its title, resized by its edge or corner */
+.d-top { cursor: move; user-select: none; touch-action: none; }
+.d-icons { display: flex; gap: 4px; }
+.d-icons button { width: 30px; height: 28px; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.d-icons button[hidden] { display: none; }
+.d-icons svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.d-icons button[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+.d-edge { position: absolute; left: -5px; top: 14px; bottom: 14px; width: 10px; cursor: ew-resize; touch-action: none; }
+.d-edge::after { content: ""; position: absolute; left: 3px; top: 45%; width: 4px; height: 44px; border-radius: 2px; background: var(--line2); }
+.d-corner { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; display: none; border-right: 3px solid var(--line2); border-bottom: 3px solid var(--line2); border-bottom-right-radius: 10px; }
+.drawer.float { position: fixed; z-index: 25; }
+.drawer.float .d-corner { display: block; }
+.drawer.float .d-edge, .drawer.full .d-edge, .drawer.full .d-corner { display: none; }
+.d-quick { border-radius: 8px; display: block; height: auto; cursor: zoom-in; }

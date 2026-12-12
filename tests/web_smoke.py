@@ -125,7 +125,7 @@ navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).
 check(navs.startswith("today,curriculum,practice,preparation,family,help,settings"), f"the seven destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
-check(until(lambda: js("!!document.querySelector('.home-head') && !document.querySelector('.stat-card')")),
+check(until(lambda: js("S.active === 'today' && !!document.querySelector('#page .card') && !document.querySelector('.stat-card') && !document.querySelector('.crumb, #page h1')")),
       "Home shows what to do, with no number boxes")
 shot("01-home-dark")
 
@@ -295,7 +295,7 @@ check(win.current == "credits", "the app knows Credit usage is on show")
 # Many paused sessions on a short window (seen on a learner's computer): the screen and sidebar must stay in view
 win.resize(1313, 650)
 js("go('today')")
-check(until(lambda: js("!!document.querySelector('.home-head')")), "Home is back")
+check(until(lambda: js("S.active === 'today' && !!document.querySelector('#page .card')")), "Home is back")
 js("S.over.started=true; S.over.lessons = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_code: 'MATH', subject_name: 'Mathematics', title: 'Angles ' + i})); put(renderToday(S.today, S.over))")
 check(until(lambda: js("document.querySelectorAll('.lesson-row [data-act=resume]').length === 3 && !!document.querySelector('[data-act=home-all]')")), "Home lists three lessons and offers the rest")
 check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the whole sidebar fits")
@@ -528,6 +528,40 @@ check(run_js("Tools.setPaper('graph'); document.getElementById('addTable').click
       "graph paper and a table")
 check(str(run_js("Picture.make().slice(0, 22)")).startswith("data:image/"), "the notebook becomes a picture")
 check(run_js("Picture.make().length") > 3000, "the picture is not empty")
+# 0.41.0: the quick reference sits beside the work, and can be floated, moved, resized and filled out
+from urllib.parse import quote as _quote  # noqa: E402
+
+view.set_quick("data:image/svg+xml," + _quote('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900"><rect width="600" height="900" fill="#dbe9ff"/><text x="40" y="90" font-size="44">Quick reference</text></svg>'))
+view.show_chat(solved)
+check(until(lambda: run_js("!document.querySelector('[data-drawer=quick]').hidden")), "the quick reference is offered")
+run_js("localStorage.removeItem('camjr.panel'); document.querySelector('[data-drawer=quick]').click()")
+rects = "var d=document.getElementById('drawer').getBoundingClientRect(), w=document.querySelector('.work').getBoundingClientRect(); "
+check(until(lambda: run_js(rects + "d.width > 300 && w.right <= d.left + 1")), "it sits beside the work, covering nothing")
+check(not run_js("document.getElementById('drawerBody').innerText.trim()"), "no words above the sheet")
+lesson_shot("17-quick-docked")
+drag = ("var t=document.getElementById('%s'); t.setPointerCapture=()=>{}; var r=t.getBoundingClientRect(), x=r.left+5, y=r.top+5; "
+        "var o=(k,dx,dy)=>t.dispatchEvent(new PointerEvent(k,{clientX:x+dx,clientY:y+dy,button:0,pointerId:1,bubbles:true})); "
+        "o('pointerdown',0,0); o('pointermove',%d,%d); o('pointerup',%d,%d); 1")
+wide = run_js(rects + "d.width")
+run_js(drag % ("dEdge", -60, 0, -60, 0))
+check(abs(run_js(rects + "d.width") - wide - 60) < 8, "dragging its edge makes it wider")
+run_js(drag % ("drawerTop", -200, 40, -200, 40))
+check(run_js("document.getElementById('drawer').classList.contains('float')"), "dragging the title floats it")
+left = run_js(rects + "d.left")
+run_js(drag % ("drawerTop", -50, 0, -50, 0))
+check(abs(run_js(rects + "d.left") - (left - 50)) < 3, "it moves where it is dragged")
+size = run_js(rects + "d.width")
+run_js(drag % ("dCorner", 40, 0, 40, 0))
+check(abs(run_js(rects + "d.width") - size - 40) < 3, "the corner resizes it")
+lesson_shot("18-quick-floating")
+run_js("document.getElementById('dIn').click()")
+check(run_js("document.querySelector('.d-quick').style.width") == "140%", "zoom in")
+run_js("document.getElementById('dFull').click()")
+check(run_js(rects + "d.width") > 600, "full screen")
+run_js("document.getElementById('dFull').click(); document.getElementById('dFloat').click()")
+check(run_js("!document.getElementById('drawer').classList.contains('float')"), "it goes back beside the work")
+run_js("document.getElementById('drawerClose').click()")
+check(run_js("document.getElementById('drawer').hidden && !document.getElementById('shell').style.paddingRight"), "closing gives the room back")
 view.subject = "ENG"
 view.show_chat(solved)
 check(until(lambda: run_js("!document.querySelector('[data-drawer=terms]').hidden && document.querySelector('[data-geo=compass]').hidden && !document.querySelector('[data-tool=pen]').hidden")),
