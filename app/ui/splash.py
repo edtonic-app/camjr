@@ -70,12 +70,34 @@ class Splash(QWidget):
 
         # 0.28.0: the wordmark and descriptor from the design package (the Studio keeps its own subtitle)
         left, width = card.left() + 36, card.width() - 72
+        # 0.37.0: the app icon and the CamJr wordmark ("Jr" in light teal), as in docs/brand/BRAND.md
+        ic = QRectF(left, card.top() + 28, 44, 44)
+        ip = QPainterPath()
+        ip.addRoundedRect(ic, 10, 10)
+        p.fillPath(ip, QColor("#1b7a74"))
+        k = ic.width() / 160.0
+        cpen = QPen(QColor("#ffffff"), 22 * k)
+        cpen.setCapStyle(Qt.RoundCap)
+        p.setPen(cpen)
+        p.drawArc(QRectF(ic.left() + 36 * k, ic.top() + 36 * k, 88 * k, 88 * k), 33 * 16, 294 * 16)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffd95a"))
+        p.drawEllipse(QRectF(ic.left() + 110 * k, ic.top() + 68 * k, 24 * k, 24 * k))
+        p.setBrush(Qt.NoBrush)
         f = QFont()
         f.setPixelSize(38)
         f.setBold(True)
         p.setFont(f)
+        fm = p.fontMetrics()
+        x = left + 58
+        rest = self.title
+        for part, col in ((("Cam", c["text"]), ("Jr", "#4fc3b8")) if self.title.startswith("CamJr") else ()):
+            p.setPen(QColor(col))
+            p.drawText(QRectF(x, card.top() + 26, width, 48), Qt.AlignLeft | Qt.AlignVCenter, part)
+            x += fm.horizontalAdvance(part)
+            rest = rest[len(part):]
         p.setPen(QColor(c["text"]))
-        p.drawText(QRectF(left, card.top() + 26, width, 48), Qt.AlignLeft | Qt.AlignVCenter, self.title)
+        p.drawText(QRectF(x, card.top() + 26, width, 48), Qt.AlignLeft | Qt.AlignVCenter, rest)
         f = QFont()
         f.setPixelSize(11)
         f.setBold(True)

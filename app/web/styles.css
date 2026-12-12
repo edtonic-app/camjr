@@ -46,6 +46,11 @@
 
   /* Semantic Colours — DARK THEME (Default) */
   color-scheme: dark;
+  /* brand (docs/brand/BRAND.md): logo and icon colours only, not subject colours */
+  --brand-navy: #14305c;
+  --brand-teal: #2e9c94;
+  --brand-teal-light: #4fc3b8;
+  --brand-teal-deep: #1b7a74;
   --bg-app: #090e1a;
   --bg-sidebar: #0c1322;
   --bg-surface: #111a2c;
@@ -193,8 +198,7 @@ button { cursor: pointer; }
   border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px; }
 #side > * { flex-shrink: 0; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px 8px; }
-.mark { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent);
-  display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.mark { flex: 0 0 34px; width: 34px; height: 34px; display: block; }
 .brand strong { display: block; font-size: 16px; }
 .brand small { display: flex; align-items: center; gap: 5px; font-size: 12px; letter-spacing: .12em; color: var(--text-muted); }
 .nav-group-label, .widget-label { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); }

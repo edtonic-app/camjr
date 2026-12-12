@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.37.0** - New brand: CamJr logo and app icon (teal rounded square, white C, yellow dot) on the splash, sidebar, window, installer and shortcuts; brand colours as CSS variables; brand manual and logo files in `docs/brand` (`tools/brand_assets.py` regenerates them). Studio installer published too (shared icon). No server change.
 - **0.36.0** - Overview, Practice studio and Session history redesigned (nothing removed: route, topic tray and time road are second views); plain progress words; a session opens in the list with what went well, mistakes to watch and the lesson chat, which is now kept on the learner's computer after the report is saved. Learner app only; no server change.
 - **0.35.0** - Quick reference (one-page infographic per objective) in the lesson help tools, switchable in Settings; Studio Lesson visuals tab (pictures, infographic, plain words, filters); session plan total time with independent parts and Close and report done by the software; High contrast and Classic layout removed. Learners need this version; no server change.
 - **0.34.5** - CamJr Studio: the plain words beside the topic picture have their own brief covering the whole objective (not one picture). Studio only, no server change.

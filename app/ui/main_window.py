@@ -182,6 +182,16 @@ class MainWindow(QMainWindow):
         pal = theme.palette(bool(ctx.settings.get("high_contrast")))
         mark.setStyleSheet(f"background:{pal['highlight']}; color:{pal['highlight_text']}; border-radius:9px; "
                            "font-weight:700; font-size:13pt;")
+        try:                                    # 0.37.0: the CamJr app icon (docs/brand/BRAND.md) instead of a plain letter
+            from PySide6.QtGui import QPixmap
+            from app.config import resource_path
+            pm = QPixmap(str(resource_path("data/icon.png")))
+            if not pm.isNull():
+                mark.setText("")
+                mark.setStyleSheet("")
+                mark.setPixmap(pm.scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        except Exception:
+            pass
         bl.addWidget(mark)
         names = QVBoxLayout()
         names.setSpacing(0)
