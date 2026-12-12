@@ -26,7 +26,7 @@ PRIVACY = (
     "Nothing is synchronised or sent anywhere - except that, if you turn on <i>Shared content</i>, books, questions, mark "
     "schemes and the curriculum (never learning records) are written to or read from the master folder you choose.<br>"
     "&bull; There are no separate logins. Anyone who can use this Windows account can open the app and see or change the "
-    "same student records, including the parent/teacher view.<br>"
+    "same student records, including the parent view.<br>"
     "&bull; The database files and backups are <b>not encrypted</b>. Windows account protection is not encryption. Turning on "
     "Windows device encryption (BitLocker / Device encryption) is recommended, and backups should be kept somewhere private.<br>"
     "&bull; Anything you copy into ChatGPT, Claude or Gemini is then covered by that provider's terms, age rules and privacy "

@@ -122,49 +122,60 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).join()")
-check(navs.startswith("today,preparation,curriculum,practice,history,family,credits,help,settings"), f"the nine destinations, once each ({navs})")
+check(navs.startswith("today,curriculum,practice,preparation,family,help,settings"), f"the seven destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
-check(until(lambda: js("document.querySelectorAll('.subject-row').length === 3 && document.querySelectorAll('.stat-card').length === 4")),
-      "Overview shows four numbers and three subjects")
-shot("01-overview-dark")
+check(until(lambda: js("!!document.querySelector('.home-head') && !document.querySelector('.stat-card')")),
+      "Home shows what to do, with no number boxes")
+shot("01-home-dark")
 
-# 0.39.0: the preparation map and the update offer, from made-up records
-js("S.over.waiting=[{session_id:1,new_answers:6,title:'Adding fractions',suggest:true}]; put(renderToday(S.today,S.over))")
-check(js("!!document.querySelector('[data-act=update-progress]')"), "Overview offers Update my progress")
-win.web.page().runJavaScript("""S.active='preparation'; S.prep={lesson:true,words:{new:'Not tried',starting:'Starting',help:'With help',own:'On my own',strong:'Still strong'},
- topics:[{name:'Fractions',subject_name:'Mathematics',new_answers:6,suggest:true,session_id:1,updated:'',try_next:'explain why the bottom numbers must match before you add.',
- rows:[{lo_id:1,title:'Same bottom numbers',text:'',know:'strong',use:'own',explain:'help',tried:9},{lo_id:2,title:'Mixed numbers',text:'',know:'starting',use:'new',explain:'new',tried:1}]}]}; renderPreparation(); 1""")
-check(until(lambda: js("document.querySelectorAll('.prep-cell').length === 11")), "the preparation map draws its squares")
-shot("01b-preparation-dark")
-js("document.body.className='t-light'"); shot("01c-preparation-light")
+# 0.40.0: the one update line, then My progress
+js("S.over.started=true; S.over.update={answers:7,auto:15}; S.over.lesson=true; put(renderToday(S.today,S.over))")
+check(js("document.querySelectorAll('[data-act=update-progress]').length === 1"), "Home offers one Update now")
+js("applyTheme('light', false)"); shot("01-home-light"); js("applyTheme('dark', false)")
+js("go('preparation')")
+check(until(lambda: js("document.querySelectorAll('.subject-card').length === 3 && document.querySelectorAll('.sq').length > 10")),
+      "My progress shows three subjects and a square for each topic")
+check(js("document.querySelectorAll('.prep-cell').length >= 4"), "the opened unit shows its levels")
+check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), "My progress does not scroll sideways")
+shot("01b-progress-dark")
+js("applyTheme('light', false)"); shot("01c-progress-light")
+js("document.querySelector('[data-act=meanings]').click()")
+check(until(lambda: js("document.querySelectorAll('.meaning-row').length === 7")), "the colours are explained")
+shot("01e-meanings"); js("closeModal()")
 js("showProgress({state:'busy'})"); shot("01d-updating"); js("showProgress({state:'failed',message:'x'}); applyTheme('dark', false)")
 
 for screen, ready, name in (
-        ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 3", "02-curriculum"),
+        ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 0", "02-curriculum"),
         ("practice", "!!document.querySelector('.focus-card')", "03-practice"),
         ("history", "!!document.querySelector('#histList')", "04-history"),
         ("family", "document.querySelector('#page').textContent.includes('Readiness to move on')", "05-family")):
-    js(f"document.querySelector('#side [data-nav={screen}]').click()")
+    js(f"go('{screen}')" if screen == "history" else f"document.querySelector('#side [data-nav={screen}]').click()")
     check(until(lambda: js(ready)), f"{screen} is shown")
     check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
-    moves = {"curriculum": "!!document.getElementById('map3d') && Explore.seen().drawn.length > 5",
+    moves = {"curriculum": "document.querySelectorAll('[data-map-unit]').length > 3",
              "practice": "document.querySelectorAll('[data-orb]').length > 0", "history": "!!document.getElementById('timeRoad')",
              "family": "document.querySelectorAll('#zoomTiles button').length === 3"}
     check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
 
-# 0.36.0: the Overview tabs and second views, "Show all" mistakes, and a session opened in the list
-js("go('today')")
-until(lambda: js("!!document.querySelector('#homeTabs')"))
-js("document.querySelector('[data-home-tab=passed]').click()")
-check(js("!document.querySelector('[data-home-panel=passed]').hidden && document.querySelector('[data-home-panel=progress]').hidden"),
-      "the Overview tabs change what is shown")
+js("go('preparation')")
+until(lambda: js("!!document.querySelector('[data-psubject=SCI]')"))
+js("document.querySelector('[data-psubject=SCI]').click()")
+check(until(lambda: js("document.querySelector('[data-psubject=SCI]').getAttribute('aria-pressed') === 'true'")), "a subject card opens that subject")
+js("document.querySelectorAll('[data-punit]')[1].click()")
+check(until(lambda: js("document.querySelectorAll('[data-punit]')[1].getAttribute('aria-pressed') === 'true'")), "a unit opens its topics")
+
+# 0.40.0: the second views of My progress
+js("go('preparation')")
+until(lambda: js("!!document.querySelector('#more-route')"))
 check(js("document.querySelector('#more-route .more-body').hidden"), "the route waits until asked for")
-js("document.querySelector('[data-route=started]').click()")
+js("document.querySelector('#more-route [data-more]').click()")
 check(until(lambda: js("!document.querySelector('#more-route .more-body').hidden && !!document.getElementById('routeRoad').textContent")),
-      "a number opens the route")
+      "the route opens")
+check(js("!!document.querySelector('#more-week') && !!document.querySelector('#more-lists') && !!document.querySelector('[data-nav=history]')"),
+      "this week, the topic lists and past lessons are there")
 from test_recount import _lesson  # noqa: E402 - a finished lesson, so there is a session to open
 
 _lesson(db, settings)
@@ -182,7 +193,7 @@ js("go('curriculum')")
 until(lambda: js("!!document.querySelector('#mapSearch')"))
 total = js("document.querySelectorAll('#mapTable tbody tr').length")
 js("var f=document.querySelector('#mapSearch'); f.value='zzzz'; f.dispatchEvent(new Event('input', {bubbles: true}))")
-check(js("document.querySelector('#mapTable').textContent.includes('No objectives match')"), "the search filters objectives")
+check(js("document.querySelector('#mapTable').textContent.includes('No topic matches')"), "the search filters objectives")
 js("var f=document.querySelector('#mapSearch'); f.value=''; f.dispatchEvent(new Event('input', {bubbles: true}))")
 check(js("document.querySelectorAll('#mapTable tbody tr').length") == total, "clearing the search brings them back")
 js("document.querySelector('#mapTable [data-preview]').click()")
@@ -192,6 +203,8 @@ js("document.querySelector('.modal-card [data-act=close]').click()")
 
 # Curriculum map: names can be clicked, the faded background cannot, and tapping what is open closes it
 js("go('curriculum')")
+until(lambda: js("!!document.querySelector('[data-map-view=map]')"))
+js("document.querySelector('[data-map-view=map]').click()")
 until(lambda: js("!!document.getElementById('map3d')"))
 js("document.querySelector('[data-map-subject=MATH]').click()")
 until(lambda: js("Explore.seen().nodes.some((n) => n.kind === 'strand') && Explore.seen().drawn.length > 5"))
@@ -282,9 +295,9 @@ check(win.current == "credits", "the app knows Credit usage is on show")
 # Many paused sessions on a short window (seen on a learner's computer): the screen and sidebar must stay in view
 win.resize(1313, 650)
 js("go('today')")
-check(until(lambda: js("!!document.querySelector('.subject-row')")), "Overview is back")
-js("S.today.unfinished = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject: 'math', subject_name: 'Mathematics', codes: '9Gg.10'})); put(renderToday(S.today, S.over))")
-check(until(lambda: js("document.querySelectorAll('.paused [data-act=resume]').length === 3")), "only three paused sessions are listed")
+check(until(lambda: js("!!document.querySelector('.home-head')")), "Home is back")
+js("S.over.started=true; S.over.lessons = Array.from({length: 8}, (_, i) => ({session_id: 9000 + i, subject_code: 'MATH', subject_name: 'Mathematics', title: 'Angles ' + i})); put(renderToday(S.today, S.over))")
+check(until(lambda: js("document.querySelectorAll('.lesson-row [data-act=resume]').length === 3 && !!document.querySelector('[data-act=home-all]')")), "Home lists three lessons and offers the rest")
 check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the whole sidebar fits")
 shot("10-short-window")
 win.resize(1440, 920)
@@ -295,7 +308,7 @@ check(until(lambda: js("document.querySelectorAll('.help-card').length === 6 && 
 shot("08a-help")
 win.resize(1366, 700)
 js("S.shell.role='student'; S.today={curriculum:false, greeting:'Good morning', name:'Aarav', date:'12 Dec'}; S.active='today'; renderSide(); renderTop(); put(renderToday(S.today, null))")
-check(js("!!document.querySelector('.topics-wait') && document.querySelector('#topbar [data-act=suggested]').disabled"), "waiting for topics: nothing to press")
+check(js("!!document.querySelector('.topics-wait') && !document.querySelector('#topbar [data-act=suggested]')"), "waiting for topics: nothing to press")
 check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the menu fits at 700 high")
 shot("08b-topics")
 win.resize(1440, 920)
@@ -318,7 +331,7 @@ check(until(lambda: js("document.body.classList.contains('t-light')")), "page sw
 shot("11-overview-light")
 
 # Starting from the Curriculum map opens the session page
-js("go('curriculum')")
+js("S.map.view='list'; S.map.query=''; go('curriculum')")
 until(lambda: js("!!document.querySelector('#mapTable [data-preview]')"))
 js("document.querySelector('#mapTable [data-preview]').click()")
 until(lambda: js("!!document.querySelector('.modal-card [data-start]')"))

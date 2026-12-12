@@ -50,8 +50,8 @@ const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", 
 
 // ------------------------------------------------------------------ frame
 const SCREENS = {
-  today: "Overview", preparation: "My preparation", curriculum: "Curriculum map", practice: "Practice studio", history: "Session history",
-  family: "Family & teacher", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
+  today: "Home", preparation: "My progress", curriculum: "Curriculum map", practice: "Practise", history: "Session history",
+  family: "For parents", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
 const GLYPH = { today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
@@ -74,8 +74,8 @@ function renderSide() {
   const nav = (k) => `<button class="nav ${S.active === k ? "on" : ""}" data-nav="${k}" ${S.active === k ? 'aria-current="page"' : ""}>` +
     `<span class="nav-icon" aria-hidden="true">${GLYPH[k]}</span>${SCREENS[k]}` +
     `${k === (studioApp ? "library" : "review") && sh.review ? `<span class="count">${sh.review}</span>` : ""}</button>`;
-  const learning = ["today", "preparation", "curriculum", "practice", "history"];
-  const account = ["family", "credits", "help", "settings"];
+  const learning = ["today", "curriculum", "practice", "preparation"];
+  const account = ["family", "help", "settings"];       // credit usage and session history are reached from there
   const extraNav = [sh.show_review ? "review" : null, isStudent() ? null : "library"].filter(Boolean);
   const extra = [];
   if (sh.update) extra.push(`<button class="pill-btn" data-act="update">Update ${esc(sh.update)}</button>`);
@@ -84,10 +84,10 @@ function renderSide() {
   const mode = sh.role_fixed ? "" : `<button class="mode" data-menu="mode" title="Data and how this computer shares content">` +
     `<b>${sh.demo ? "Demo data" : ({ standalone: "Standalone", studio: "Studio", student: "Student" }[sh.role] || "Standalone")}</b></button>`;
   const name = sh.name || "Learner";
-  const group = (label, keys) => `<div class="nav-group-label">${label}</div><nav class="nav-list">${keys.map(nav).join("")}</nav>`;
+  const group = (label, keys) => `${label ? `<div class="nav-group-label">${label}</div>` : ""}<nav class="nav-list">${keys.map(nav).join("")}</nav>`;
   const top = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
     : group("Learning space", learning) + sideTutor() + sideTheme();
-  const bottom = studioApp ? "" : sideCredits() + group("Insights &amp; account", account.concat(extraNav)) +
+  const bottom = studioApp ? "" : sideCredits() + group("", account.concat(extraNav)) +
     `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Year 9 · Checkpoint</small></div></div>`;
   $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong><small>CHECKPOINT ${DIAMOND} YEAR 9</small></div></div>` +
     top + `<div class="side-gap"></div>${extra.join("")}${mode}` + bottom;
@@ -113,6 +113,7 @@ function sideCredits() {
   if (w.state !== "ok") return "";
   return `<div class="widget-card side-credits ${isLow(w) ? "low" : ""}"><div class="widget-label">My credits</div>` +
     `<div class="credit-row"><strong>${credits(w.balance_paise)}</strong><span>${isLow(w) ? "Low balance" : "available"}</span></div>` +
+    (isLow(w) ? `<div class="credit-ask">${w.balance_paise <= 0 ? "Ask a parent to recharge." : "Tell a parent to recharge."}</div>` : "") +
     `<div class="credit-foot"><span>${usedThisMonth(w)} used this month</span><button class="link-btn" data-nav="credits">View usage ↗</button></div></div>`;
 }
 const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
@@ -121,7 +122,7 @@ function renderTop() {
   if (sh.role === "studio") { $("#topbar").innerHTML = ""; return; }
   $("#topbar").innerHTML = `<div class="crumb">CamJr / <strong>${esc(SCREENS[S.active] || "")}</strong></div><div class="topbar-actions">` +
     `${sh.demo ? `<span class="pill demo-pill">Demo data</span>` : ""}<span class="pill">Year 9 · Checkpoint</span>` +
-    `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button></div>`;
+    (S.active === "today" ? "" : `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button>`) + `</div>`;
 }
 function put(html) { $("#page").innerHTML = html; }
 function modeMenu(anchor) {
@@ -157,7 +158,9 @@ async function loadWallet() {
   if (w) showWallet(w);
 }
 function showWallet(w) {
+  const was = isLow(S.wallet || {});
   S.wallet = w; renderSide();
+  if (S.active === "today" && S.over && was !== isLow(w)) put(renderToday(S.today, S.over));
   if (S.active === "credits") keepScroll(renderCredits);
 }
 function keepScroll(draw) { const top = $("#view").scrollTop; draw(); $("#view").scrollTop = top; }
@@ -178,10 +181,10 @@ async function load(screen) {
   const token = ++S.token, stale = () => token !== S.token || S.active !== screen;
   if (screen === "today") {
     const d = await api("today"), o = d && d.curriculum ? await api("overview") : null;
-    if (d && !stale()) { S.today = d; S.over = o; renderTop(); put(renderToday(d, o)); if (o) Explore.route(o); }
+    if (d && !stale()) { S.today = d; S.over = o; renderTop(); put(renderToday(d, o)); }
   } else if (screen === "preparation") {
-    const d = await api("preparation");
-    if (d && !stale()) { S.prep = d; renderPreparation(); }
+    const d = await api("preparation"), t = d ? await api("today") : null, o = t && t.curriculum ? await api("overview") : null;
+    if (d && !stale()) { S.prep = d; S.today = t; S.over = o; renderPreparation(); }
   } else if (screen === "curriculum") {
     const d = await api("curriculum_map");
     if (d && !stale()) { S.map.data = d; renderMap(); }
@@ -223,35 +226,6 @@ function openMore(key, on) {
   card.querySelector(".more-body").hidden = !on;
 }
 const SUBJECT_NAME = { MATH: "Mathematics", ENG: "English", SCI: "Science" };
-// the latest three only: paused sessions must never take over the screen
-function pausedRows(d) {
-  const rows = d.unfinished.slice(0, 3).map((u) => `<div class="task-item">${subjectIcon({ math: "MATH", eng: "ENG", sci: "SCI" }[u.subject])}` +
-    `<div class="grow"><strong>${esc(u.subject_name)}</strong><p>${esc(u.codes || "")}</p></div>` +
-    `<button class="btn secondary sm" data-act="resume" data-id="${u.session_id}">Resume</button>` +
-    `<button class="btn secondary sm" data-menu="unfinished" data-id="${u.session_id}" aria-label="More">⋯</button></div>`).join("");
-  const older = d.unfinished.length - 3;
-  return `<div class="task-list">${rows || `<span class="subtle">Nothing is waiting.</span>`}</div>` +
-    `${older > 0 ? `<div class="subtle">${older} older not shown</div>` : ""}<button class="link-btn" data-nav="history">All sessions</button>`;
-}
-const objectiveRows = (list, empty, action) => `<div class="task-list">` + (list.map((p) => `<div class="task-item">${subjectIcon(p.subject_code)}` +
-  `<div class="grow"><strong title="${esc(p.code)}">${esc(p.title)}</strong><p>${esc(p.subject_name)}</p></div>${chipS(p.status, p.tone)}` +
-  `<button class="btn secondary sm" data-preview="${p.lo_id}">${action}</button></div>`).join("") || `<span class="subtle">${empty}</span>`) + `</div>`;
-function progressTabs(d, o) {
-  const tabs = [["continue", "Pick up where you left off", d.unfinished.length], ["progress", "In progress", o.in_progress_total], ["passed", "Going well", o.passed_total]];
-  const cur = S.homeTab || (d.unfinished.length ? "continue" : o.in_progress_total || !o.passed_total ? "progress" : "passed");
-  const bodies = { continue: `<div class="paused">${pausedRows(d)}</div>`,
-    progress: objectiveRows(o.in_progress, "Nothing in progress yet.", "Continue") + `<button class="link-btn" data-nav="curriculum">Curriculum map</button>`,
-    passed: objectiveRows(o.passed, "Nothing here yet.", "Review") };
-  return `<article class="card gap-bottom" id="homeTabs"><div class="tab-group" role="tablist">${tabs.map(([k, name, n]) => `<button class="tab-btn ${k === cur ? "active" : ""}" role="tab" aria-selected="${k === cur}" data-home-tab="${k}">${name} (${n})</button>`).join("")}</div>` +
-    tabs.map(([k]) => `<div data-home-panel="${k}" ${k === cur ? "" : "hidden"}>${bodies[k]}</div>`).join("") + `</article>`;
-}
-function nextCard(first) {
-  if (!first) return `<article class="focus-card hero next"><div class="eyebrow">Suggested next step</div><h3>All done today</h3><button class="btn secondary" data-nav="curriculum">Choose something else</button></article>`;
-  return `<article class="focus-card hero next"><div class="tag-row"><span class="eyebrow">Suggested next step</span>${chipS(SUBJECT_NAME[first.subject_code] || "")}${chipS(first.kind)}</div>` +
-    `<h3 title="${esc(first.text)}">${esc(first.title)}</h3><p>${esc(first.reason || "")}</p>` +
-    `<div class="row wrap"><button class="btn lg" data-start="${startData(first)}">Open learning session →</button><button class="link-btn" data-preview="${first.lo_id}">Preview practice</button></div>` +
-    `<details class="codes"><summary>Curriculum details</summary><p><span class="code-tag">${esc(first.code)}</span> ${esc(first.text)}</p></details></article>`;
-}
 function planList(d) {
   const done = d.plan.filter((p) => p.done).length;
   return `<article class="card today-plan">${cardHead("Today's plan", `${done} of ${d.plan.length} done`)}<div class="task-list">` +
@@ -261,96 +235,156 @@ function planList(d) {
     `</div><div class="subject-bar"><span class="subject-fill" style="width:${d.plan.length ? 100 * done / d.plan.length : 0}%;background:var(--status-success-text)"></span></div>` +
     `<p class="subtle">Ticks itself when your progress is updated.</p></article>`;
 }
+// ------------------------------------------------------------------ 0.40.0 Home
+const answersWord = (n) => `${n} new answer${n === 1 ? "" : "s"}`;
+/* the line for answers no update has counted yet; nothing to say when there are none */
+function updateLine(u, lesson) {
+  if (!lesson || !u || !u.answers) return "";
+  return `<article class="card gap-bottom line-card"><div class="grow"><strong>${u.auto ? `Your progress updates by itself after ${u.auto} answers` : answersWord(u.answers)}</strong>` +
+    `<span class="subtle block">${u.answers} so far</span></div><button class="btn secondary" data-act="update-progress" title="Your tutor marks your new answers, then your levels are worked out. Uses a little credit.">Update now</button></article>`;
+}
+function creditBanner() {
+  const w = S.wallet || {};
+  if (!isLow(w)) return "";
+  return `<div class="card credit-banner gap-bottom" role="status"><b>${w.balance_paise <= 0 ? "No credits left." : "Your credits are running low."}</b> ` +
+    `${w.balance_paise <= 0 ? "Ask a parent to recharge to carry on. Your work is saved." : "Tell a parent to recharge."}</div>`;
+}
+const lessonRow = (u, first) => `<div class="lesson-row ${first ? "first" : ""}">${subjectIcon(u.subject_code)}<div class="grow"><strong>${esc(u.title)}</strong><span class="subtle block">${esc(u.subject_name)}</span></div>` +
+  `<button class="btn ${first ? "" : "secondary sm"}" data-act="resume" data-id="${u.session_id}">Continue</button>` +
+  `<button class="btn secondary sm" data-menu="unfinished" data-id="${u.session_id}" aria-label="More for ${esc(u.title)}">⋯</button></div>`;
 function renderToday(d, o) {
   const hello = `${d.greeting}${d.name ? ", " + d.name : ""}.`;
-  const head = header("Your learning, in focus", hello, "A clear view of what you know, what you are building, and what comes next.", `<span class="pill">${esc(d.date)}</span>`);
+  const head = `<div class="home-head"><h1>${esc(hello)}</h1><span class="pill">${esc(d.date)}</span></div>`;
   if (!d.curriculum || !o) return head + noCurriculum();
-  const st = o.stats;
-  const stat = (label, value, foot, key) => `<button class="stat-card pick" data-route="${key}" aria-pressed="false"><span class="stat-label">${label}</span><span class="stat-value">${value}</span><span class="stat-foot">${foot}</span></button>`;
-  const stats = `<div class="grid stats-grid">${stat("Objectives started", `${st.started} <small>/ ${st.total}</small>`, "Mathematics, English &amp; Science", "started")}` +
-    stat("Still strong", st.mastered, "On your own, on different days", "mastered") + stat("Revision checks due", st.due, st.due ? "Worth doing soon" : "Nothing due right now", "due") +
-    stat("Open learning gaps", st.gaps, "Misconceptions worth revisiting", "gap") + `</div>`;
-  const subjects = o.subjects.map((s) => `<button class="subject-row" data-subject="${s.code}">${subjectIcon(s.code)}<span class="grow"><strong>${esc(s.name)}</strong>` +
-    `<span class="subtle block">${s.started} of ${s.total} objectives started${s.errors ? ` · ${s.errors} open difficulties` : ""}</span>` +
-    `<span class="subject-bar"><span class="subject-fill s-${s.code}" style="width:${s.pct}%"></span></span></span>` +
-    `<span class="right"><strong>${s.pct}%</strong><span class="subtle block">${s.started ? "Started" : "Not started"}</span></span></button>`).join("");
-  const mins = d.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...d.week_days.map((w) => w.minutes));
-  const rhythm = `<article class="card">${cardHead("Learning rhythm", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${d.streak ? d.streak + "-day streak" : "start a streak today"}`)}` +
-    `<div class="rhythm-bars">${d.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div></article>`;
-  const first = d.plan.filter((p) => !p.done)[0];
-  const plan = o.planner && d.plan.length ? planList(d) : "";
   const missing = d.missing_reports ? `<button class="card notice gap-bottom" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
-  const evidence = `<article class="card gap-top">${cardHead("Evidence first")}<p class="subtle">Coverage, mastery and revision are tracked separately. Time spent is shown for information and is not a measure of achievement.</p></article>`;
-  return head + progressCards(o) + `<div class="grid ${plan ? "two-col" : ""} gap-bottom home-top">${nextCard(first)}${plan}</div>` + missing + progressTabs(d, o) + stats +
-    moreView("route", "Your route", "The same objectives on a road you can drag. Tap a number above to show only those.", Explore.routeSlot()) +
-    `<div class="grid two-col"><article class="card syllabus">${cardHead("Curriculum progress", "Objectives started, by subject", `<button class="link-btn" data-nav="curriculum">Explore curriculum ↗</button>`)}<div class="subject-list">${subjects}</div></article>${rhythm}</div>` + evidence;
+  if (!o.started) {
+    return head + creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
+      Object.entries(SUBJECT_NAME).map(([code, n]) => `<button class="btn secondary" data-subject="${code}">${subjectIcon(code)} ${n}</button>`).join("") + `</div></article>`;
+  }
+  const all = o.lessons, shown = S.homeAll ? all : all.slice(0, 3);
+  const next = d.plan.find((p) => !p.done);
+  const carry = all.length
+    ? `<article class="card gap-bottom"><div class="eyebrow">Carry on</div>${shown.map((u, i) => lessonRow(u, !i)).join("")}` +
+      (all.length > 3 ? `<button class="link-btn" data-act="home-all">${S.homeAll ? "Show less" : `All ${all.length} lessons`}</button>` : "") + `</article>`
+    : next
+      ? `<article class="card gap-bottom"><div class="eyebrow">Try this next</div><div class="lesson-row first"><div class="grow"><strong title="${esc(next.code)}">${esc(next.title)}</strong>` +
+        `<span class="subtle block">${esc(SUBJECT_NAME[next.subject_code] || "")} · ${esc(next.kind)}</span></div><button class="btn" data-start="${startData(next)}">Start</button></div></article>`
+      : "";
+  const go = [o.mistakes ? `${o.mistakes} mistake${o.mistakes === 1 ? "" : "s"}` : "", o.due ? `${o.due} topic${o.due === 1 ? "" : "s"} due again` : ""].filter(Boolean).join(" · ");
+  const two = `<div class="grid ${go ? "two-col" : ""} gap-bottom"><article class="card line-card"><div class="grow"><strong>Something else</strong><span class="subtle block">School topic, or a test coming</span></div>` +
+    `<button class="btn secondary" data-nav="curriculum">Choose a topic</button></article>` +
+    (go ? `<article class="card line-card"><div class="grow"><strong>Go over my mistakes</strong><span class="subtle block">${go}</span></div><button class="btn secondary" data-act="go-over" data-where="${o.mistakes ? "practice" : "preparation"}">Go over</button></article>` : "") + `</div>`;
+  return head + creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
 }
 
-// ------------------------------------------------------------------ 0.39.0 my preparation, and Update my progress
-const answersWord = (n) => `${n} new answer${n === 1 ? "" : "s"}`;
-function renderPreparation() {
-  const d = S.prep, head = header("Your preparation", "My preparation",
-    "Each square is how you do now, never “finished”. A strong square fades if you have not used it for a while.");
-  if (!d.topics.length) return put(head + `<div class="card empty">Your map fills in once you have answered some questions and pressed <b>Update my progress</b>.</div>`);
-  const key = `<div class="prep-key">${Object.entries(d.words).map(([k, w]) => `<span class="prep-cell s-${k}">${w}</span>`).join("")}</div>`;
-  const cell = (v, kind, r) => `<span class="prep-cell s-${v}" role="cell" aria-label="${esc(r.title)}, ${kind}: ${d.words[v]}">${d.words[v]}</span>`;
-  const cards = d.topics.map((t) => {
-    const note = t.new_answers ? `<b>${answersWord(t.new_answers)}.</b> ${t.suggest ? "A good time to update." : "An update tells you more after a few."}` :
-      t.updated ? `Updated ${esc(t.updated)}` : "";
-    const buttons = !d.lesson || !t.session_id ? "" :
-      (t.new_answers ? `<button class="btn sm ${t.suggest ? "" : "secondary"}" data-act="update-progress" data-id="${t.session_id}" title="Checks your new answers. Uses a little credit.">Update my progress</button>` : "") +
-      `<button class="btn sm secondary" data-act="resume" data-id="${t.session_id}">Continue</button>` +
-      `<button class="btn sm secondary" data-act="start-again" data-id="${t.session_id}" title="A fresh lesson on this topic">Start again</button>`;
-    return `<article class="card gap-bottom prep-card"><div class="prep-head"><div class="grow"><h2>${esc(t.name)}</h2><span class="subtle">${esc(t.subject_name)}${note ? " · " : ""}${note}</span></div>` +
-      `<div class="row wrap">${buttons}</div></div><div class="prep-grid" role="table" aria-label="${esc(t.name)}">` +
-      `<span></span><span class="prep-col">Know it</span><span class="prep-col">Use it</span><span class="prep-col">Explain it</span><span class="prep-col">Tried</span>` +
-      t.rows.map((r) => `<button class="prep-name" data-preview="${r.lo_id}" title="${esc(r.text)}">${esc(r.title)}</button>${cell(r.know, "know it", r)}${cell(r.use, "use it", r)}${cell(r.explain, "explain it", r)}<span class="prep-n">${r.tried}</span>`).join("") +
-      `</div>${t.try_next ? `<p class="prep-next"><b>Try next:</b> ${esc(t.try_next)}</p>` : ""}</article>`;
-  }).join("");
-  put(head + key + cards);
+// ------------------------------------------------------------------ 0.40.0 My progress
+const stateWord = (d, t) => d.words[t.state] + (t.early ? " (early)" : "");
+const square = (d, t) => `<span class="sq s-${t.state}${t.early ? " early" : ""}" role="img" aria-label="${esc(t.title)}: ${stateWord(d, t)}" title="${esc(t.title)}: ${stateWord(d, t)}. ${esc(d.meaning[t.state])}"></span>`;
+function levelCell(d, t, key) {
+  const v = t.levels[key];
+  const word = { new: "Not tried", begun: `${v.answers} of ${d.need}`, working: "Not yet", early: "Yes, early", reached: "Yes", again: "Check again" }[v.state];
+  const tone = v.state === "reached" || v.state === "early" ? { recall: "basic", explain: "basic", use: "use", work: "strong", make: "strong" }[key] + (v.state === "early" ? " early" : "") : v.state;
+  const why = v.answers ? `${v.good} of ${v.answers} right on your own. This is your practice here, not an exam grade.` : d.meaning.new;
+  return `<span class="prep-cell s-${tone}" role="cell" title="${why}" aria-label="${esc(t.title)}, ${d.names[key]}: ${word}">${word}</span>`;
 }
-function progressCards(o) {
-  return (o.waiting || []).map((w) => `<article class="card gap-bottom prep-head"><div class="grow"><strong>${answersWord(w.new_answers)} in ${esc(w.title)}</strong>` +
-    `<span class="subtle block">${w.suggest ? "A good time to see what has changed." : "See what has changed, whenever you like."}</span></div>` +
-    `<button class="btn ${w.suggest ? "" : "secondary"}" data-act="update-progress" data-id="${w.session_id}" title="Checks your new answers. Uses a little credit.">Update my progress</button>` +
-    `<button class="btn secondary" data-act="resume" data-id="${w.session_id}">Continue</button></article>`).join("");
+function meanings() {
+  const d = S.prep; if (!d) return;
+  closeModal();
+  const m = document.createElement("div"); m.className = "modal-backdrop";
+  m.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="modal-head"><h2 id="mTitle">What do these mean?</h2><button class="icon-btn" data-act="close" aria-label="Close">×</button></div>` +
+    Object.entries(d.words).map(([k, w]) => `<div class="meaning-row"><span class="sq s-${k}" aria-hidden="true"></span><strong>${w}</strong><span>${esc(d.meaning[k])}</span></div>`).join("") +
+    `<p class="subtle"><b>Recall:</b> remember a fact or method. <b>Explain:</b> say what it means. <b>Use:</b> solve a problem with it. <b>Work it out:</b> handle new or harder problems.<br>A paler square is an early result: good on one day so far.<br>This is your practice here, not an exam grade.</p></div>`;
+  document.body.appendChild(m);
+  m.querySelector("button").focus();
+}
+const WEAK = ["working", "again", "begun", "new", "basic", "use"];       // weakest first
+function renderPreparation() {
+  const d = S.prep, t = S.today, o = S.over, head = `<div class="home-head"><h1>My progress</h1></div>`;
+  if (!d.subjects.length) return put(head + noCurriculum());
+  const subject = d.subjects.find((s) => s.code === S.pSubject) || d.subjects[0];
+  const unit = subject.units.find((u) => u.name === S.pUnit) || subject.units.find((u) => u.topics.some((x) => x.tried)) || subject.units[0];
+  const cards = d.subjects.map((s) => {
+    const topics = s.units.flatMap((u) => u.topics), total = topics.length;
+    const seg = Object.keys(d.words).reverse().filter((k) => k !== "new").map((k) => {
+      const n = topics.filter((x) => x.state === k).length;
+      return n ? `<i class="s-${k}" style="width:${(100 * n / total).toFixed(2)}%" title="${d.words[k]}: ${n}"></i>` : "";
+    }).join("");
+    return `<button class="card subject-card ${s.code === subject.code ? "on" : ""}" data-psubject="${s.code}" aria-pressed="${s.code === subject.code}"><span class="row-between"><strong>${esc(s.name)}</strong><span class="subtle">${topics.filter((x) => x.tried).length} of ${total} tried</span></span><span class="seg-bar">${seg}</span></button>`;
+  }).join("");
+  const key = `<div class="prep-key">${Object.entries(d.words).map(([k, w]) => `<span class="key-item" title="${esc(d.meaning[k])}"><span class="sq s-${k}" aria-hidden="true"></span>${w}</span>`).join("")}<button class="link-btn" data-act="meanings">What do these mean?</button></div>`;
+  const units = `<article class="card units"><div class="eyebrow">${esc(subject.name)} by unit · one square is one topic</div>` + subject.units.map((u) =>
+    `<button class="unit-row ${u === unit ? "on" : ""}" data-punit="${esc(u.name)}" aria-pressed="${u === unit}"><span>${esc(u.name)}</span><span class="squares">${u.topics.map((x) => square(d, x)).join("")}</span></button>`).join("") + `</article>`;
+  const levels = ["recall", "explain", "use", "work"].concat(unit.topics.some((x) => x.levels.make.answers) ? ["make"] : []);
+  const rows = unit.topics.map((x) => `<button class="prep-name" data-preview="${x.lo_id}" title="${esc(x.text)}">${esc(x.title)}</button>` +
+    levels.map((k) => levelCell(d, x, k)).join("") +
+    `<span class="row">${d.lesson && x.session_id ? `<button class="btn sm secondary" data-act="resume" data-id="${x.session_id}">Continue</button><button class="btn sm secondary" data-act="start-again" data-id="${x.session_id}" title="A fresh lesson on this topic">Start again</button>` : ""}</span>`).join("");
+  const detail = `<article class="card gap-bottom"><h2>${esc(unit.name)}</h2><div class="prep-grid" style="grid-template-columns: minmax(130px, 1.5fr) repeat(${levels.length}, minmax(64px, 1fr)) auto" role="table" aria-label="${esc(unit.name)}"><span></span>` +
+    levels.map((k) => `<span class="prep-col">${d.names[k]}</span>`).join("") + `<span></span>${rows}</div>${unit.try_next ? `<p class="prep-next"><b>Try next:</b> ${esc(unit.try_next)}</p>` : ""}</article>`;
+  const nextUp = unit.topics.filter((x) => WEAK.includes(x.state)).sort((a, b) => WEAK.indexOf(a.state) - WEAK.indexOf(b.state)).slice(0, 2);
+  const next = nextUp.length ? `<article class="card gap-bottom"><div class="eyebrow">Next in this unit</div>` + nextUp.map((x) =>
+    `<div class="lesson-row"><div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${d.words[x.state]}</span></div><button class="btn sm secondary" data-preview="${x.lo_id}">Practise</button></div>`).join("") + `</article>` : "";
+  const every = d.subjects.flatMap((s) => s.units.flatMap((u) => u.topics.map((x) => ({ ...x, subject: s.code, subjectName: s.name }))));
+  const list = (title, rows, empty) => `<div><div class="eyebrow">${title} (${rows.length})</div>` + (rows.map((x) =>
+    `<div class="lesson-row">${subjectIcon(x.subject)}<div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${esc(x.subjectName)} · ${stateWord(d, x)}</span></div>` +
+    `<button class="btn sm secondary" data-preview="${x.lo_id}">Open</button></div>`).join("") || `<p class="subtle">${empty}</p>`) + `</div>`;
+  const under = every.filter((x) => ["begun", "working", "again"].includes(x.state) || (x.session_id && x.state === "new"));
+  const well = every.filter((x) => ["basic", "use", "strong"].includes(x.state));
+  let more = moreView("lists", "In progress and going well", `${under.length} in progress · ${well.length} going well`,
+    `<div class="grid two-col">${list("In progress", under, "Nothing in progress yet.")}${list("Going well", well, "Nothing here yet.")}</div>`);
+  if (t && t.curriculum && o) {
+    const mins = t.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...t.week_days.map((w) => w.minutes));
+    const week = `<div class="rhythm-bars">${t.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div>`;
+    const chips = `<div class="tab-group">${[["started", "Started"], ["mastered", "Can work it out"], ["due", "Revision due"], ["gap", "Mistakes"]].map(([k, n]) => `<button class="tab-btn" data-route="${k}" aria-pressed="false">${n}</button>`).join("")}</div>`;
+    more += (o.planner && t.plan.length ? moreView("plan", "Today's plan", `${t.plan.filter((p) => p.done).length} of ${t.plan.length} done`, planList(t)) : "") +
+      moreView("week", "This week", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${t.streak ? t.streak + "-day streak" : "start a streak today"}`, week) +
+      moreView("route", "My route", "Your topics on a road you can drag.", chips + Explore.routeSlot());
+  }
+  put(head + updateLine(d.update, d.lesson) + `<div class="grid subject-cards gap-bottom">${cards}</div>` + key +
+    `<div class="progress-cols">${units}<div>${detail}${next}</div></div>` + more +
+    `<button class="btn secondary" data-nav="history">Past lessons</button>`);
+  if (o) Explore.route(o);
 }
 function showProgress(p) {
   document.querySelectorAll(".progress-busy").forEach((m) => m.remove());
   if (p.state === "busy") {
     const m = document.createElement("div"); m.className = "progress-busy"; m.setAttribute("role", "status");
-    m.innerHTML = `<div class="card"><b>Updating your progress…</b><p class="subtle">Your tutor is checking your new answers. This takes a moment.</p><div class="busy-bar" aria-hidden="true"><i></i></div></div>`;
+    m.innerHTML = `<div class="card"><b>Updating your progress…</b><p class="subtle">Your tutor is marking your new answers. This takes a moment.</p><div class="busy-bar" aria-hidden="true"><i></i></div></div>`;
     document.body.appendChild(m);
     return;
   }
-  if (p.state === "failed") toast(p.message);
+  if (p.state === "failed" || (p.message && !p.quiet)) toast(p.message);
   else if (p.quiet) toast("Your progress is up to date.");
   if (p.state === "done" && !p.quiet) go("preparation"); else if (["today", "preparation"].includes(S.active)) load(S.active);
 }
 
 // ------------------------------------------------------------------ curriculum map
 const SUBJECT_TABS = [["", "All subjects"], ["MATH", "Mathematics"], ["ENG", "English"], ["SCI", "Science"]];
+/* the units of the subject on screen, and the topics of the one opened; a search looks through them all */
+function mapUnits() {
+  const m = S.map, rows = m.data.rows.filter((r) => !m.subject || r.subject_code === m.subject), units = new Map();
+  rows.forEach((r) => { const k = `${r.subject_code}|${r.unit}`; if (!units.has(k)) units.set(k, []); units.get(k).push(r); });
+  return units;
+}
 function mapRows() {
-  const m = S.map, q = m.query.trim().toLowerCase();
-  return m.data.rows.filter((r) => (!m.subject || r.subject_code === m.subject) && (!q || `${r.code} ${r.title} ${r.text} ${r.strand}`.toLowerCase().includes(q)));
+  const m = S.map, q = m.query.trim().toLowerCase(), units = mapUnits();
+  if (q) return m.data.rows.filter((r) => (!m.subject || r.subject_code === m.subject) && `${r.code} ${r.title} ${r.text} ${r.unit} ${r.strand}`.toLowerCase().includes(q));
+  return units.get(units.has(m.unit) ? m.unit : units.keys().next().value) || [];
 }
 function mapTable() {
-  return table(["Code", "Learning objective", "Subject", "Strand", "Status", "Action"], mapRows().map((r) =>
-    `<tr><td><span class="code-tag">${esc(r.code)}</span></td><td title="${esc(r.text)}">${esc(r.title)}</td><td>${esc(r.subject_name)}</td><td>${esc(r.strand)}</td>` +
-    `<td>${chipS(r.status, r.tone)}</td><td><button class="btn secondary sm" data-preview="${r.lo_id}">Practise</button></td></tr>`).join(""),
-    S.map.data.rows.length ? "No objectives match." : "No objectives yet.");
+  return table(["Topic", "Code", "Where you are", ""], mapRows().map((r) =>
+    `<tr><td title="${esc(r.text)}">${esc(r.title)}</td><td><span class="code-tag">${esc(r.code)}</span></td>` +
+    `<td>${chipS(r.status, r.tone)}</td><td><button class="btn secondary sm" data-preview="${r.lo_id}">Open</button></td></tr>`).join(""),
+    S.map.data.rows.length ? "No topic matches." : "No topics yet.");
 }
 function renderMap() {
-  const m = S.map;
-  const strands = m.data.strands.filter((s) => m.subject && s.subject_code === m.subject).map((s) =>
-    `<div class="stat-card"><div class="stat-label">${esc(s.name)}</div><div class="stat-value">${s.started} <small>/ ${s.total}</small></div>` +
-    `<span class="subject-bar"><span class="subject-fill s-${s.subject_code}" style="width:${s.total ? 100 * s.started / s.total : 0}%"></span></span></div>`).join("");
-  put(header("Cambridge Checkpoint pathway", "Curriculum map", "Explore Year 9 objectives by subject and strand. Status reflects accepted learning evidence, not time spent.") +
-    `<div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${m.subject === c ? "active" : ""}" role="tab" aria-selected="${m.subject === c}" data-map-subject="${c}">${n}</button>`).join("")}</div>` +
-    (strands ? `<div class="grid strand-grid">${strands}</div>` : "") +
-    (m.data.rows.length ? Explore.mapSlot() : noCurriculum()) +
-    `<article class="card">${cardHead("Objective explorer", "Search by objective code or description", `<input class="input-control" type="search" id="mapSearch" data-search="map" placeholder="Search objectives" value="${esc(m.query)}" aria-label="Search objectives">`)}<div id="mapTable">${mapTable()}</div></article>`);
-  Explore.map(m.data);
+  const m = S.map, view = m.view || "list", units = mapUnits(), open = units.has(m.unit) ? m.unit : units.keys().next().value;
+  const head = `<div class="home-head"><h1>Curriculum map</h1><input class="input-control" type="search" id="mapSearch" data-search="map" placeholder="Search a topic" value="${esc(m.query)}" aria-label="Search topics"></div>`;
+  const tabs = `<div class="row-between gap-bottom"><div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${m.subject === c ? "active" : ""}" role="tab" aria-selected="${m.subject === c}" data-map-subject="${c}">${n}</button>`).join("")}</div>` +
+    `<div class="tab-group" role="group" aria-label="View">${[["list", "List"], ["map", "Map"]].map(([k, n]) => `<button class="tab-btn ${view === k ? "active" : ""}" aria-pressed="${view === k}" data-map-view="${k}">${n}</button>`).join("")}</div></div>`;
+  if (!m.data.rows.length) return put(head + tabs + noCurriculum());
+  if (view === "map") { put(head + tabs + Explore.mapSlot() + `<div id="mapTable">${m.query ? mapTable() : ""}</div>`); Explore.map(m.data); return; }
+  const list = [...units].map(([k, rows]) => `<button class="unit-row ${k === open && !m.query ? "on" : ""}" data-map-unit="${esc(k)}"><span>${esc(rows[0].unit)}${m.subject ? "" : `<small class="subtle block">${esc(rows[0].subject_name)}</small>`}</span><span class="subtle">${rows.length}</span></button>`).join("");
+  put(head + tabs + `<div class="map-cols"><article class="card units"><div class="eyebrow">Units</div>${list}</article><article class="card"><div id="mapTable">${mapTable()}</div></article></div>`);
 }
 
 // ------------------------------------------------------------------ practise window
@@ -479,16 +513,22 @@ function renderHistory() {
   if (h.open) { const id = h.open; h.open = null; if (h.data.sessions.some((x) => x.session_id === id)) toggleSession(id); }
 }
 
-// ------------------------------------------------------------------ family & teacher
+// ------------------------------------------------------------------ for parents
+function weekLine(w) {
+  if (!w || !w.answers) return "No marked answers in the last seven days.";
+  return `${w.answers} marked answer${w.answers === 1 ? "" : "s"} on ${w.topics} topic${w.topics === 1 ? "" : "s"}.` +
+    (w.strongest.length ? ` <b>Strongest:</b> ${w.strongest.map(esc).join(", ")}.` : "") + (w.needs.length ? ` <b>Needs work:</b> ${w.needs.map(esc).join(", ")}.` : "");
+}
 function renderFamily() {
   const d = S.family;
   const li = (items, empty) => items.length ? `<ul class="bullets">${items.join("")}</ul>` : `<p class="subtle">${empty}</p>`;
   const rows = (S.familyAll ? d.readiness : d.readiness.slice(0, 12)).map((r) => `<tr><td><button class="link-btn code-tag" data-act="objective-open" data-id="${r.lo_id}" title="${esc(r.title)}">${esc(r.code)}</button></td>` +
     `<td>${chipS(r.status, r.tone)}</td><td>${esc(r.evidence)}</td><td>${esc(r.independent)}</td><td>${r.gaps}</td><td>${esc(r.next)}</td></tr>`).join("");
-  put(header("A shared view of progress", "Family & teacher", "Strengths, priority learning gaps and practical support, from the same records the learner sees.") +
+  put(header("A shared view of progress", "For parents", "Practice here, from the same records the learner sees. It is not an exam grade.") +
+    `<article class="card gap-bottom"><h2>The last seven days</h2><p>${weekLine(d.week)}</p><div class="row wrap"><button class="btn secondary sm" data-nav="credits">Credit usage</button><button class="btn secondary sm" data-nav="history">Session history</button></div></article>` +
     `<article class="card">${cardHead(`Learning overview · Last ${d.days} days`, "", chipS(`${d.sessions} completed or partial session${d.sessions === 1 ? "" : "s"}`))}<p class="subtle">` +
     `${Object.entries(d.minutes).map(([k, v]) => `${esc(k)}: ${v} minutes`).join(" · ")}. <b>Time spent is descriptive only and is not a measure of achievement.</b></p></article>` +
-    `<div class="grid three-col gap-top"><article class="card">${cardHead("Strengths")}${li(d.strengths.map((s) => `<li><b>${esc(s.subject_name)} · ${esc(s.code)}:</b> ${esc(s.title)} (${esc(s.status)})</li>`), "No objective has reached 80% on a qualifying assessment yet.")}</article>` +
+    `<div class="grid three-col gap-top"><article class="card">${cardHead("Strengths")}${li(d.strengths.map((s) => `<li><b>${esc(s.subject_name)} · ${esc(s.code)}:</b> ${esc(s.title)} (${esc(s.status)})</li>`), "No topic has a level yet.")}</article>` +
     `<article class="card">${cardHead("Priority learning gaps")}${li(d.gaps.map((g) => `<li><b>${esc(g.subject_name)} · ${esc(g.code)}:</b> ${esc(g.text)}</li>`), "No evidence-supported gaps recorded.")}</article>` +
     `<article class="card">${cardHead("Recommended support")}${li(d.support.map((s) => `<li><b>${esc(s.subject_name)}:</b> ${esc(s.text)}</li>`), "Nothing to suggest yet.")}</article></div>` +
     (S.tree ? Explore.familySlot() : "") +
@@ -624,7 +664,7 @@ function renderSettings() {
     `<article class="card">${cardHead("Consent")}<p>${d.consent ? `Consent given for <b>${esc(d.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google under Account."}</p>${action("account", "Account… ↗")}</article>` +
     planCard() +
     toolsCard(d) +
-    `<article class="card">${cardHead("Revision planner")}<div class="task-list">${toggle("plOn", "Show a weekly plan on Overview that mixes new objectives with due revision", "", d.planner)}` +
+    `<article class="card">${cardHead("Revision planner")}<div class="task-list">${toggle("plOn", "Show a weekly plan in My progress that mixes new objectives with due revision", "", d.planner)}` +
     `<div class="field"><label for="plN">Sessions per study day</label><input class="input-control" id="plN" type="number" min="1" max="4" value="${d.per_day}"></div></div>` +
     `<p class="subtle">Revision checks are placed on the day they fall due; the rest is filled from the recommended next objectives.</p><div class="modal-actions"><button class="btn" data-act="planner-save">Save</button></div></article>` +
     `<article class="card">${cardHead("Diagnostics and deletion")}<div class="row wrap">${action("log_folder", "Open log folder")}${action("export_logs", "Export logs…")}</div>` +
@@ -641,15 +681,15 @@ function renderHelp() {
   put(header("Help", "How can we help?", "Short answers for students and parents.") + `<div class="grid two-col">` +
     helpCard("Student video", "A short tour of your tutor. You can pause or skip it.", "student") +
     helpCard("Parent video", "What your child gets, what you can see and what it costs.", "parent") +
-    helpCard("How a lesson works", "Read the question and answer in your own words or with maths. Press <b>Hint</b> for a small clue, <b>I don't know this</b> to be shown how, or <b>New question</b> for a different one. <b>Exit</b> saves your work, and you can carry on later. <b>Update my progress</b> checks your new answers and fills in <b>My preparation</b>.") +
-    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account.") +
+    helpCard("How a lesson works", "Read the question and answer in your own words or with maths. Press <b>Hint</b> for a small clue, <b>I don't know this</b> to be shown how, or <b>New question</b> for a different one. <b>Exit</b> saves your work, and you can carry on later. Your new answers are counted by themselves, or when you press <b>Update now</b>. See how you are doing in <b>My progress</b>.") +
+    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account. <b>For parents</b> shows the last seven days.") +
     helpCard("Credits and payments", "Lessons use credit. A stronger tutor uses more for each answer. Credits never expire and cannot be cashed out.") +
     helpCard("Privacy and complaints", "Write to privacy@edtonic.com.") + `</div>`);
 }
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-home-tab],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { go(ds.nav); return; }
@@ -665,12 +705,10 @@ document.addEventListener("click", async (e) => {
   }
   if (ds.route) { openMore("route", true); Explore.routeFilter(ds.route); return; }
   if (ds.more) { openMore(ds.more, !opened[ds.more]); return; }
-  if (ds.homeTab) {
-    S.homeTab = ds.homeTab;
-    document.querySelectorAll("[data-home-tab]").forEach((b) => { const on = b === t; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
-    document.querySelectorAll("[data-home-panel]").forEach((p) => { p.hidden = p.dataset.homePanel !== ds.homeTab; });
-    return;
-  }
+  if (ds.psubject) { S.pSubject = ds.psubject; S.pUnit = ""; keepScroll(renderPreparation); return; }
+  if (ds.punit !== undefined) { S.pUnit = ds.punit; keepScroll(renderPreparation); return; }
+  if (ds.mapUnit !== undefined) { S.map.unit = ds.mapUnit; S.map.query = ""; keepScroll(renderMap); return; }
+  if (ds.mapView) { S.map.view = ds.mapView; keepScroll(renderMap); return; }
   if (ds.session) { toggleSession(Number(ds.session)); return; }
   if (ds.histView) { S.hist.view = ds.histView; keepScroll(renderHistory); return; }
   if (ds.rhythm !== undefined) { toast(`${t.querySelector("span").textContent}: ${ds.rhythm} minutes of learning`); return; }
@@ -702,7 +740,10 @@ document.addEventListener("click", async (e) => {
     case "role": closeMenus(); await api("set_role", { role: ds.v }); break;
     case "sharing": closeMenus(); S.active = "settings"; renderSide(); api("open_legacy", { page: "settings", card: "content" }); break;
     case "resume": api("resume", { session_id: Number(ds.id) }); break;
-    case "update-progress": await api("update_progress", { session_id: Number(ds.id) }); break;
+    case "update-progress": await api("update_progress"); break;
+    case "meanings": meanings(); break;
+    case "go-over": await go(ds.where); { const el = $("#mistakes"); if (el) el.scrollIntoView(); } break;
+    case "home-all": S.homeAll = !S.homeAll; put(renderToday(S.today, S.over)); break;
     case "start-again": t.disabled = true; await api("start_again", { session_id: Number(ds.id) }); t.disabled = false; break;
     case "end-later": closeMenus(); await api("end_later", { session_id: Number(ds.id) }); break;
     case "abandon": closeMenus(); await api("abandon", { session_id: Number(ds.id) }); break;
@@ -751,7 +792,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => {
   const ds = e.target.dataset;
-  if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); Explore.paint(); }
+  if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); if (S.map.view === "map") Explore.paint(); }
   else if (ds.search === "hist") { S.hist.query = e.target.value; drawHistory(); }
   else if (ds.search === "topics") { S.practiceQuery = e.target.value; $("#topicList").innerHTML = topicList(S.practice); }
   else if (ds.planMin !== undefined) {

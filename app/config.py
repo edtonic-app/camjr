@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.39.0"
+APP_VERSION = "0.40.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,14 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.40.0": [
+        "A new Home: carry on with a lesson, choose a topic, or go over your mistakes.",
+        "A shorter menu. My progress shows every topic by unit, with the levels Recall, Explain, Use and Work it out.",
+        "Your levels are worked out by a fixed rule from your marked answers, not by the tutor's opinion.",
+        "One Update now button for all your lessons.",
+        "Curriculum map opens as a list of units. The turning map is behind the Map button.",
+        "For parents: a short summary of the last seven days.",
+    ],
     "0.39.0": [
         "One Exit button in a lesson. It saves your work and goes to Overview, with no questions. The lesson stays open.",
         "Update my progress: your new answers are checked when you ask, and after many of them it happens by itself. It uses a little credit.",

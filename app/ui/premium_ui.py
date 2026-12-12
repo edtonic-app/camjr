@@ -485,6 +485,14 @@ class LevelsDialog(QDialog):
         self.prog_auto = QSpinBox(); self.prog_auto.setRange(0, 200); self.prog_auto.setValue(int(settings.get("progress_auto", 15)))
         tf.addRow("Suggest Update my progress after (new answers)", self.prog_suggest)
         tf.addRow("Update by itself after (new answers, 0 = never)", self.prog_auto)
+        self.rule_boxes = {}
+        for key, text, low, high, value in (
+                ("level_min", "Level: answers without help needed", 1, 10, 3),
+                ("level_pass", "Level: score to reach it (%)", 50, 95, 70),
+                ("level_keep", "Level: score to keep it (%)", 30, 95, 60),
+                ("level_half_days", "Level: an answer counts half after (days)", 14, 365, 90)):
+            box = self.rule_boxes[key] = QSpinBox(); box.setRange(low, high); box.setValue(int(settings.get(key, value)))
+            tf.addRow(text, box)
         v.addLayout(tf)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
@@ -542,7 +550,7 @@ class LevelsDialog(QDialog):
                 "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "levels": levels,
                 "consent_paise": round(self.consent_pay.value() * 100), "offer_enabled": self.offer_on.isChecked(),
                 "offer_paise": round(self.offer_total.value() * 100), "offer_month_limit": self.offer_limit.value(), "progress_suggest": self.prog_suggest.value(),
-                "progress_auto": self.prog_auto.value(), "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
+                "progress_auto": self.prog_auto.value(), **{k: b.value() for k, b in self.rule_boxes.items()}, "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
                 "starter_paise": round(self.starter.value() * 100), "test_price_paise": round(self.test.value() * 100),
                 "rate_per_minute": self.rate.value()}
 

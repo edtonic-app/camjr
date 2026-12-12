@@ -34,7 +34,7 @@ GROUPS = [
     ("home", "Home", [("home", "Home")]),
     ("learn", "Learn", [("session", "Session"), ("objectives", "Objectives")]),
     ("progress", "Progress", [("progress", "Progress report"), ("history", "Session history"),
-                              ("parent", "Parent / teacher")]),
+                              ("parent", "Parent")]),
     ("review", "Review", [("evidence", "Evidence"), ("issues", "Report issues")]),
     # v0.16.1: checking content (Verification, All items) lives with the content, in Library; Overview first
     ("library", "Library", [("overview", "Overview"), ("repository", "Repository"), ("verification", "Verification"),
