@@ -50,9 +50,10 @@ def test_an_update_counts_the_answers_and_the_lesson_carries_on(env, qapp, monke
     assert not any("<session_report>" in m["content"] for m in again.messages)
     cells = preparation.cells(db)
     assert cells and any(c["tried"] for c in cells.values())
-    topics = web_pages.preparation_map(ctx)["topics"]
-    assert topics and topics[0]["session_id"] == new and topics[0]["new_answers"] == 2
-    assert web_pages.overview(ctx)["waiting"][0]["session_id"] == new
+    mine = [t for s in web_pages.preparation_map(ctx)["subjects"] for u in s["units"] for t in u["topics"] if t["session_id"]]
+    assert mine and mine[0]["session_id"] == new
+    home = web_pages.overview(ctx)
+    assert home["update"] == {"answers": 2, "auto": 15} and home["lessons"][0]["session_id"] == new
 
 
 def test_reports_and_their_requests_are_removed():
@@ -61,20 +62,46 @@ def test_reports_and_their_requests_are_removed():
     assert strip_reports(chat) == chat[:2]
 
 
-def test_a_square_needs_two_days_alone_and_fades():
-    today = date(2026, 12, 12)
+TODAY = date(2026, 12, 12)
 
-    def row(days_ago, marks=2, support="independent"):
-        return {"awarded": marks, "available": 2, "support_level": support,
-                "session_date": (today - timedelta(days=days_ago)).isoformat()}
 
-    state = lambda *rows: preparation.state_of(list(rows), today)
-    assert state() == "new" and state(row(1, 0)) == "starting" and state(row(1, 2, "hinted")) == "help"
-    assert state(row(1)) == "own" and state(row(5), row(1)) == "strong"
-    assert state(row(90), row(60)) == "own"                 # faded
-    assert state(row(5), row(1, 0)) == "starting"
-    assert preparation.kind_of({"proposed_bloom": "understand"}) == "know"
-    assert preparation.kind_of({"bloom_level": "analyse", "proposed_bloom": "remember"}) == "explain"
+def _row(days_ago=0, marks=2, support="independent", bloom="apply", **more):
+    return {"awarded": marks, "available": 2, "support_level": support, "bloom_level": bloom,
+            "session_date": (TODAY - timedelta(days=days_ago)).isoformat(), **more}
+
+
+def _use(*rows, **rules):
+    return preparation.topic_state(list(rows), TODAY, rules or None)["levels"]["use"]["state"]
+
+
+def test_a_level_needs_enough_answers_without_help():
+    assert _use() == "new" and _use(_row()) == "begun" and _use(_row(), _row()) == "begun"
+    assert _use(_row(), _row(), _row()) == "early"                       # three on one day: shown, marked early
+    assert _use(_row(5), _row(1), _row(1)) == "reached"                  # good on two days
+    assert _use(_row(), _row(), _row(marks=0)) == "working"              # 3 of 5 is under the pass score
+    assert _use(*[_row(support="scaffold") for _ in range(8)]) == "working"   # help alone never reaches a level
+    assert _use(_row(), _row(), level_min=2) == "early"
+
+
+def test_a_level_is_kept_until_the_score_falls_and_age_counts():
+    good = [_row(10), _row(10), _row(10), _row(2)]
+    assert _use(*good, _row(marks=0)) == "reached"                       # one slip changes nothing
+    assert _use(*good, *[_row(marks=0) for _ in range(3)]) == "again"
+    assert _use(_row(95), _row(92), _row(90)) == "reached"               # still counts after three months
+    assert _use(_row(300), _row(298), _row(297)) == "again"              # not after ten
+
+
+def test_a_higher_level_counts_below_and_a_question_counts_once():
+    cell = preparation.topic_state([_row(5, bloom="analyse"), _row(bloom="analyse"), _row(bloom="evaluate")], TODAY)
+    assert cell["state"] == "strong" and not cell["early"]
+    assert all(cell["levels"][k]["state"] == "reached" for k in ("recall", "explain", "use", "work"))
+    assert cell["levels"]["make"]["state"] == "new"
+    same = [_row(qid="q1", question_text="2+2") for _ in range(4)]
+    assert preparation.topic_state(same, TODAY)["tried"] == 1
+    made = preparation.topic_state([_row(bloom="create")], TODAY)
+    assert made["levels"]["make"]["state"] == "early" and made["state"] == "strong"
+    assert preparation.kind_of({"proposed_bloom": "understand"}) == "explain"
+    assert preparation.kind_of({"bloom_level": "analyse", "proposed_bloom": "remember"}) == "work"
     assert preparation.kind_of({}) == "use"
 
 
@@ -86,9 +113,9 @@ def test_an_exam_tip_has_its_own_box():
 
 def test_the_two_numbers_come_from_the_server(env):
     _, _, settings = env
-    assert progress.rules(settings) == {"suggest": 5, "auto": 15}
-    progress.keep_rules(settings, {"suggest": 3, "auto": 0})
-    assert progress.rules(settings) == {"suggest": 3, "auto": 0}
+    assert progress.rules(settings) == {"suggest": 5, "auto": 15, **preparation.RULES}
+    progress.keep_rules(settings, {"suggest": 3, "auto": 0, "level_pass": 75})
+    assert progress.rules(settings) == {**preparation.RULES, "suggest": 3, "auto": 0, "level_pass": 75}
 
 
 def test_exit_leaves_without_asking(env, qapp, monkeypatch):
@@ -100,3 +127,34 @@ def test_exit_leaves_without_asking(env, qapp, monkeypatch):
     page.lesson._later()
     assert went == ["home"] and len(fake.bodies) == before
     assert sessions.get_session(ctx.db, sid)["status"] in sessions.OPEN_STATUSES
+
+
+def test_one_press_updates_every_waiting_lesson_and_small_ones_wait_when_automatic(env, qapp, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    from app.premium import client
+    from app.ui.webshell import Bridge
+
+    page, fake, sid, ctx = _page(env, qapp, monkeypatch)
+    page._open_lesson()
+    _answer(page, "I think the answer is 128")
+    monkeypatch.setattr(client, "client_for", lambda c: fake)
+    sent, started = [], []
+
+    class Stub:
+        window = QWidget()
+        send = staticmethod(lambda name, payload: sent.append(payload))
+        api_update_progress = Bridge.api_update_progress
+        _start_update = lambda self, ids, quiet, then=None: started.append((ids, quiet))
+
+    Stub.ctx = ctx
+    stub = Stub()
+    stub.api_update_progress(quiet=True)
+    stub.api_update_progress()
+    assert started == [([], True), ([sid], False)]                   # one answer is too small to count unasked
+    Bridge.auto_progress(stub)
+    assert len(started) == 2                                         # and too few in all
+    progress.keep_rules(ctx.settings, {"auto": 1})
+    Bridge.auto_progress(stub)
+    assert len(started) == 2
+    Bridge._update_progress(stub, [sid], False, None)
+    assert sent[-1]["state"] == "done" and progress.waiting(ctx.db) == []

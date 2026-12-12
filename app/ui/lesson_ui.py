@@ -70,7 +70,7 @@ class LessonPanel(QWidget):
         self.send_btn = button("Send", "Primary", self._send_clicked)
         self.end_btn = button("End session && save", None, self._end,
                               "The tutor writes the report of this session and the app records your progress.")
-        self.later_btn = button("Exit", None, self._later, "Your work is saved. Carry on from Overview when you like.")
+        self.later_btn = button("Exit", None, self._later, "Your work is saved. Carry on from Home when you like.")
         v.addLayout(hrow(self.later_btn, None, self.end_btn, self.send_btn))
         self.input.installEventFilter(self)
         self._picture = ""
@@ -418,4 +418,4 @@ class LessonPanel(QWidget):
         self.ctx.navigate.emit("home", None)          # 0.39.0: straight to Overview, no questions
         web = getattr(self.page.window(), "web", None)
         if web is not None and self.chat and self.chat.started:
-            web.bridge.auto_progress(self.chat.session_id)
+            web.bridge.auto_progress()

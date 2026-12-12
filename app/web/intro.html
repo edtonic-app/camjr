@@ -79,14 +79,14 @@
     [name ? "Hi " + esc(name) : "Hi there", "Meet your tutor", "Maths, English and Science, one topic at a time.", subjects],
     ["Your lessons", "Stuck? That is fine", "Press <b>Hint</b> for a small clue, or <b>I don't know this</b> to be shown how. Try one now.", tryIt],
     ["After a lesson", "See how you are getting on", "Your report says what went well and what to practise next.",
-      row("What you did well", "In your report", "good") + row("What to practise next", "In your report", "warm") + row("Your earlier lessons", "Session history", "cool")],
+      row("What you did well", "In your report", "good") + row("What to practise next", "In your report", "warm") + row("Your earlier lessons", "My progress", "cool")],
     ["Your credit", "Lessons use credit", "Each answer from the tutor uses a little. The Lite tutor makes it last longest.",
       row("What you have left", "My credits") + row("Choose your tutor", "AI tutor") + row("Watch this again", "Help")],
   ];
   const PARENT = [
     ["For parents", "What your child gets", "A tutor that asks, gives hints and lets your child work it out.", subjects],
     ["Stay informed", "See how it is going", "Check sessions, progress and spending inside CamJr.",
-      row("Sessions and progress", "Family &amp; teacher") + row("What lessons cost", "Credit usage")],
+      row("Sessions and progress", "For parents") + row("What lessons cost", "Credit usage")],
     ["You decide", offer ? "Pay ₹1, get ₹50 credit" : "You give consent once",
       offer ? "The welcome offer is given once per parent. There is no subscription, and you can take back your consent at any time."
         : "A small UPI payment confirms that an adult is giving consent, and it becomes your child's credit. There is no subscription.",

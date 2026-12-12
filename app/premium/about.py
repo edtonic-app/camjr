@@ -7,8 +7,8 @@ from app.config import SUBJECT_NAMES
 
 DISCLAIMER = (
     "<b>Please know.</b><br>"
-    "&bull; The tutor is an AI, not a person. It can be wrong. Check anything important with a teacher.<br>"
-    "&bull; It helps with practice. It does not replace school, a teacher or a human tutor.<br>"
+    "&bull; The tutor is an AI, not a person. It can be wrong. Check anything important with a parent or your school.<br>"
+    "&bull; It helps with practice. It does not replace school.<br>"
     "&bull; Marks and progress shown here are CamJr's own learning guides, not official marks or grades, and no exam "
     "result is promised.<br>"
     "&bull; CamJr is an independent product of Edtonic. It is not affiliated with, endorsed by or approved by "

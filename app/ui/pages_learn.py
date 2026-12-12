@@ -274,7 +274,7 @@ class HomePage(Page):
         if not total:
             return None
         first = next(k for k in ("evidence", "issues", "verification") if counts.get(k))
-        f, lay = panel("Waiting for a parent or teacher",
+        f, lay = panel("Waiting for a parent",
                        button("Open Review", "Ghost", lambda _=False, k=first: self.ctx.navigate.emit(k, None)))
         parts = [(counts.get("evidence"), "evidence item(s) to check"), (counts.get("issues"), "report issue(s)"),
                  (counts.get("verification"), "repository item(s) to verify")]
@@ -512,7 +512,7 @@ class ObjectiveDialog(QDialog):
         v.addLayout(hrow(self.err_status, self.err_note, button("Update selected", None, lambda: self._upd_err(dt))))
         self.tabs.addTab(w, f"Difficulties ({len(errs)})")
 
-        # Notes and teacher decisions
+        # Notes
         w = QWidget()
         v = QVBoxLayout(w)
         notes = repository.notes_for(db, "objective", o["lo_code"])
@@ -524,23 +524,7 @@ class ObjectiveDialog(QDialog):
         self.note = QLineEdit()
         self.note.setPlaceholderText("Add a dated note")
         v.addLayout(hrow(self.note, button("Add note", None, self._add_note)))
-        v.addSpacing(10)
-        v.addWidget(label("<b>Teacher/parent decision</b> - recorded separately from the calculated status; neither erases the other."))
-        decs = sessions.teacher_decisions(db, self.lo_id)
-        dl = QListWidget()
-        for d in decs:
-            dl.addItem(f"{self.ctx.fmt_date(d['created_at'], True)} {d['reviewer'] or ''}: {d['decided_status']} "
-                       f"(calculated: {d['calculated_status']}) - {d['reason'] or ''}{'' if d['active'] else ' [superseded]'}")
-        dl.setMaximumHeight(110)
-        v.addWidget(dl)
-        self.dec_status = QComboBox()
-        self.dec_status.addItems(["ready to move on", "needs more practice", "needs reteaching", "out of scope"])
-        self.dec_reason = QLineEdit()
-        self.dec_reason.setPlaceholderText("Reason")
-        self.dec_who = QLineEdit()
-        self.dec_who.setPlaceholderText("Your name")
-        v.addLayout(hrow(self.dec_status, self.dec_reason, self.dec_who, button("Record decision", None, self._decide)))
-        self.tabs.addTab(w, "Notes && decisions")
+        self.tabs.addTab(w, "Notes")
 
     def _add_pre(self):
         try:
@@ -580,12 +564,6 @@ class ObjectiveDialog(QDialog):
             repository.add_note(self.ctx.db, "objective", self.o["lo_code"], self.note.text().strip(),
                                 self.ctx.settings.get("display_name") or "")
             self.build()
-
-    def _decide(self):
-        sessions.record_teacher_decision(self.ctx.db, self.lo_id, self.dec_status.currentText(), self.dec_reason.text(),
-                                         self.dec_who.text())
-        self.build()
-        self.ctx.notify()
 
     def _start(self):
         self.accept()

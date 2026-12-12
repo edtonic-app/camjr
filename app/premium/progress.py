@@ -7,16 +7,18 @@ The tutor is asked to report only the messages after the last update (LessonChat
 from __future__ import annotations
 
 from app.config import Settings
-from app.core import sessions
+from app.core import preparation, sessions
 from app.db.connection import Database
 from app.premium import ending, notebook
 from app.premium.lesson import LessonChat, LessonError, strip_reports
 
-RULES = {"suggest": 5, "auto": 15}       # the owner changes these in Studio > Premium settings
+# the owner changes these in Studio > Premium settings
+RULES = {"suggest": 5, "auto": 15, **preparation.RULES}
+AUTO_LEAST = 3           # an automatic update leaves smaller lessons for later
 
 
 def rules(settings: Settings) -> dict:
-    """{suggest, auto} as the server last said; auto 0 = never by itself."""
+    """As the server last said; auto 0 = never by itself."""
     got = settings.get("progress_rules")
     got = got if isinstance(got, dict) else {}
     return {k: got[k] if isinstance(got.get(k), int) and got[k] >= 0 else v for k, v in RULES.items()}

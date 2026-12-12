@@ -139,49 +139,64 @@ class Bridge(QObject):
         return web_pages.preparation_map(self.ctx)
 
     # ------------------------------------------------- 0.39.0 Update my progress
-    def api_update_progress(self, session_id, quiet=False):
-        """Counts the new answers of an open lesson. Runs after this call returns; the screen hears how it went."""
+    def api_update_progress(self, quiet=False):
+        """Counts the new answers of every open lesson. Runs after this call returns; the screen hears how it went."""
+        from app.premium import progress
+        least = progress.AUTO_LEAST if quiet else 1
+        ids = [w["session_id"] for w in progress.waiting(self.ctx.db) if w["new_answers"] >= least]
+        return self._start_update(ids, bool(quiet))
+
+    def _start_update(self, ids: list[int], quiet: bool, then=None):
         from PySide6.QtCore import QTimer
         if getattr(self.window, "updating_progress", False):
             raise Notice("Your progress is already updating.")
+        if not ids:
+            raise Notice("Nothing new to check yet. Answer a question first.")
         self.window.updating_progress = True
         self.send("progress", {"state": "busy"})
-        QTimer.singleShot(0, lambda: self._update_progress(int(session_id), bool(quiet)))
+        QTimer.singleShot(0, lambda: self._update_progress(ids, quiet, then))
         return True
 
-    def _update_progress(self, session_id: int, quiet: bool = False, then=None):
+    def _update_progress(self, ids: list[int], quiet: bool = False, then=None):
+        """One report for each lesson. A lesson that fails keeps its answers for the next time."""
         from app.premium import progress
         from app.premium.client import PremiumError, client_for
         from app.premium.lesson import LessonChat, LessonError, friendly
         from app.ui.widgets import run_responsive
-        new_id, message = None, ""
+        done, message = [], ""
         try:
-            chat = LessonChat(self.ctx.db, self.ctx.settings, client_for(self.ctx), session_id)
-            new_id = progress.update(chat, lambda body: run_responsive(chat.deliver, body, busy_text=None,
-                                                                      parent=self.window))
-        except PremiumError as exc:
-            message = friendly(exc)
-        except LessonError as exc:
-            message = str(exc)
-        except Exception as exc:  # noqa: BLE001 - the lesson and its answers stay saved
-            log_error("Progress could not be updated", exc)
-            message = "Your progress could not be updated just now. Nothing was lost."
+            for session_id in ids:
+                try:
+                    chat = LessonChat(self.ctx.db, self.ctx.settings, client_for(self.ctx), session_id)
+                    done.append(progress.update(chat, lambda body, chat=chat: run_responsive(
+                        chat.deliver, body, busy_text=None, parent=self.window)))
+                except PremiumError as exc:
+                    message = friendly(exc)
+                    break                                   # no credit or no network: the rest would fail too
+                except LessonError as exc:
+                    message = str(exc)
+                except Exception as exc:  # noqa: BLE001 - the lesson and its answers stay saved
+                    log_error("Progress could not be updated", exc)
+                    message = "Your progress could not be updated just now. Nothing was lost."
         finally:
             self.window.updating_progress = False
-        self.send("progress", {"state": "done" if new_id else "failed", "message": message, "quiet": quiet,
-                               "session_id": new_id})
-        if new_id:
+        if done and len(done) < len(ids):
+            message = f"{len(done)} of {len(ids)} lessons were updated. {message}"
+        self.send("progress", {"state": "done" if done else "failed", "message": message, "quiet": quiet})
+        if done:
             self.ctx.notify("evidence")
             if then:
-                then(new_id)
+                then(done[0])
 
-    def auto_progress(self, session_id: int):
-        """After Exit: enough new answers are counted without being asked."""
+    def auto_progress(self):
+        """After Exit: enough new answers, over all lessons, are counted without being asked."""
         from app.premium import progress
         auto = progress.rules(self.ctx.settings)["auto"]
+        waiting = progress.waiting(self.ctx.db)
         if auto and not getattr(self.window, "updating_progress", False) \
-                and progress.new_answers(self.ctx.db, session_id) >= auto:
-            self.api_update_progress(session_id, quiet=True)
+                and sum(w["new_answers"] for w in waiting) >= auto \
+                and any(w["new_answers"] >= progress.AUTO_LEAST for w in waiting):
+            self.api_update_progress(quiet=True)
 
     def api_start_again(self, session_id):
         """A fresh lesson on the same objective. Enough new answers are counted first; fewer stay with the old lesson."""
@@ -197,12 +212,7 @@ class Bridge(QObject):
             self.window.start_session(subject, lo_id, kind, fresh=True)
 
         if progress.new_answers(self.ctx.db, s["session_id"]) >= progress.rules(self.ctx.settings)["suggest"]:
-            from PySide6.QtCore import QTimer
-            if getattr(self.window, "updating_progress", False):
-                raise Notice("Your progress is already updating.")
-            self.window.updating_progress = True
-            self.send("progress", {"state": "busy"})
-            QTimer.singleShot(0, lambda: self._update_progress(s["session_id"], True, fresh))
+            self._start_update([s["session_id"]], True, fresh)
         else:
             fresh(s["session_id"])
         return True

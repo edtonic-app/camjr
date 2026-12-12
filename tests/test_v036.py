@@ -35,17 +35,18 @@ def test_notes_written_for_the_adult_are_not_shown_to_the_learner(env):
 
 
 def test_nothing_is_called_mastered():
-    cell = {1: {"know": "strong", "use": "new", "explain": "new"}}
-    assert web_pages._status({"lo_id": 1, "mastery_stage": "confirmed"}, cell) == ("Still strong", "mastered")
+    cell = {1: {"state": "strong"}}
+    assert web_pages._status({"lo_id": 1, "mastery_stage": "confirmed"}, cell) == ("Can work it out", "mastered")
     assert web_pages._status({"lo_id": 2, "mastery_stage": "confirmed", "status": "demonstrated_understanding"}, cell) == ("In progress", "learning")
-    assert web_pages._status({"lo_id": 1, "status": "needs_review"}, cell) == ("Needs review", "missing")
+    assert web_pages._status({"lo_id": 1, "status": "needs_review"}, cell) == ("Check again", "missing")
 
 
 def test_overview_and_practice_data(env):
     ctx = _ctx(env)
     o = web_pages.overview(ctx)
-    assert len(o["passed"]) <= 5 and o["passed_total"] >= len(o["passed"])
-    assert not {r["lo_id"] for r in o["passed"]} & {r["lo_id"] for r in o["in_progress"]}
+    assert o["mistakes"] == len(web_pages._open_errors(ctx.db)) and o["due"] >= 0 and set(o["update"]) == {"answers", "auto"}
+    family = web_pages.family(ctx)
+    assert set(family["week"]) == {"answers", "topics", "strongest", "needs"}
     p = web_pages.practice(ctx)
     assert len(p["mistakes"]) == len(web_pages._open_errors(ctx.db)) and all(m["title"] for m in p["mistakes"])
     json.dumps([o, p, web_pages.history(ctx)])

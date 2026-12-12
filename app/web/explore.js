@@ -312,7 +312,7 @@ const Explore = (() => {
   const road = (stops, empty) => stops.length ? `<div class="ex-road"><div class="ex-line">${stops.map((s, i) =>
     `<button class="ex-stop ${i % 2 ? "low" : ""}" data-stop="${i}"><i style="background:${s.colour}"></i><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></button>`).join("")}</div></div>` : `<p class="subtle">${empty}</p>`;
 
-  /* ---------------------------------------------------------------- Overview: your route */
+  /* ---------------------------------------------------------------- My progress: your route */
   const routeSlot = () => `<div id="route"><p class="subtle">Drag sideways · tap a stop</p><div id="routeRoad"></div><div class="ex-picked" id="routePick" aria-live="polite"></div></div>`;
   function route(o) {
     const box = document.getElementById("routeRoad"); if (!box) return;
@@ -351,7 +351,7 @@ const Explore = (() => {
     });
   }
 
-  /* ---------------------------------------------------------------- Family & teacher: zoom in */
+  /* ---------------------------------------------------------------- For parents: zoom in */
   const familySlot = () => `<article class="card gap-top" id="zoomCard">${cardHead("Zoom into progress", "Tap a subject, then a strand, then an objective")}<div id="zoomPath" class="ex-path"></div><div id="zoomTiles"></div><div class="ex-picked tall" id="zoomPick" data-lo=""></div></article>`;
   function family(data) {
     const tiles = document.getElementById("zoomTiles"); if (!tiles) return;

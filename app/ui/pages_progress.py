@@ -1,4 +1,4 @@
-"""Progress section: Progress report, Session history and Parent/teacher overview."""
+"""Progress section: Progress report, Session history and parent overview."""
 from __future__ import annotations
 
 import json
@@ -429,7 +429,7 @@ class SessionDialog(QDialog):
 # ============================================================ PARENT VIEW
 class ParentPage(Page):
     def __init__(self, ctx: AppContext):
-        super().__init__(ctx, "For parents and teachers",
+        super().__init__(ctx, "For parents",
                          "Strengths, gaps and what to support next. It reads the same records as the student's view; "
                          "it is not a separate account.")
         self.subject = subject_combo()

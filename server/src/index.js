@@ -45,6 +45,7 @@ const DEFAULTS = {
   offer_month_limit: 500,
   // 0.39.0 Update my progress: the app suggests it after this many new answers, and does it by itself at the second (0 = never).
   progress_suggest: 5,
+  level_min: 3, level_pass: 70, level_keep: 60, level_half_days: 90,   // how the app works out a level
   progress_auto: 15,
   // Owner, 5 Dec 2026: three levels named Lite / Standard / Premium, and one model per subject in each level.
   // max_tokens counts the model's thinking too; thinking is sent to OpenRouter as reasoning.effort.
@@ -291,6 +292,9 @@ function checkSettings(s) {
   if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
   if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
   if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
+  if (![s.level_min, s.level_pass, s.level_keep, s.level_half_days].every(Number.isInteger)
+      || !num(s.level_min, 1, 10) || !num(s.level_pass, 50, 95) || !num(s.level_keep, 30, s.level_pass) || !num(s.level_half_days, 14, 365))
+    return 'level rules: answers 1-10, pass 50-95, keep 30 to pass, days 14-365';
   if (!Number.isInteger(s.progress_suggest) || !num(s.progress_suggest, 1, 50)) return 'progress_suggest must be 1 to 50';
   if (!Number.isInteger(s.progress_auto) || !(s.progress_auto === 0 || num(s.progress_auto, s.progress_suggest, 200))) return 'progress_auto must be 0, or from progress_suggest to 200';
   if (!Array.isArray(s.topup_amounts_paise) || s.topup_amounts_paise.length > 6
@@ -439,7 +443,8 @@ async function me(request, env) {
   watch.mark('state');
   return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results,
     blocked, topup: topupInfo(settings, env),
-    progress: { suggest: settings.progress_suggest, auto: settings.progress_auto },
+    progress: { suggest: settings.progress_suggest, auto: settings.progress_auto, level_min: settings.level_min,
+      level_pass: settings.level_pass, level_keep: settings.level_keep, level_half_days: settings.level_half_days },
     linked: !!acc.link_id, student: st.student, consent: st.consent, timing: watch.result() });
 }
 
