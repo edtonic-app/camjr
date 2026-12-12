@@ -87,7 +87,7 @@ function renderSide() {
   const groups = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
     : `<div class="nav-group-label">Learning space</div><nav class="nav-list">${learning.map(nav).join("")}</nav>` +
       `<div class="nav-group-label">Insights &amp; account</div><nav class="nav-list">${account.concat(extraNav).map(nav).join("")}</nav>`;
-  $("#side").innerHTML = `<div class="brand"><div class="mark">CJ</div><div><strong>${esc(sh.app_name || "CamJr")}</strong><small>CHECKPOINT ${DIAMOND} YEAR 9</small></div></div>` +
+  $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong><small>CHECKPOINT ${DIAMOND} YEAR 9</small></div></div>` +
     groups + `<div class="side-gap"></div>${extra.join("")}${mode}${studioApp ? "" : sideTutor() + sideCredits()}` +
     (studioApp ? "" : `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Year 9 · Checkpoint</small></div></div>`);
 }
