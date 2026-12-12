@@ -56,7 +56,6 @@ const SCREENS = {
 const GLYPH = { today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
 const LEGACY = ["review", "library"];
-const DIAMOND = '<svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><rect x="5" y="1" width="5.6" height="5.6" transform="rotate(45 5 1)" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
 const isStudent = () => (S.shell || {}).role === "student";
 const isLight = () => document.body.classList.contains("t-light");
 const subjectIcon = (code) => `<span class="subject-icon s-${esc(code)}" aria-hidden="true">${SUBJECT_GLYPH[code] || "•"}</span>`;
@@ -86,22 +85,24 @@ function renderSide() {
   const name = sh.name || "Learner";
   const group = (label, keys) => `${label ? `<div class="nav-group-label">${label}</div>` : ""}<nav class="nav-list">${keys.map(nav).join("")}</nav>`;
   const top = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
-    : group("Learning space", learning) + sideTutor() + sideTheme();
+    : group("", learning) + sideTutor() + sideTheme();
   const bottom = studioApp ? "" : sideCredits() + group("", account.concat(extraNav)) +
-    `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong><small>Year 9 · Checkpoint</small></div></div>`;
-  $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong><small>CHECKPOINT ${DIAMOND} YEAR 9</small></div></div>` +
+    `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong></div></div>`;
+  $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong></div></div>` +
     top + `<div class="side-gap"></div>${extra.join("")}${mode}` + bottom;
 }
 function sideTutor() {
   const sh = S.shell || {};
   if (sh.role === "studio") return "";
   const level = sh.tutor_level || "lite";
-  return `<div class="widget-card"><div class="widget-label">AI tutor</div><div class="seg" role="group" aria-label="Tutor level">` +
+  return `<div class="tutor-pick"><div class="widget-label">AI tutor</div><div class="seg" role="group" aria-label="Tutor level">` +
     TIERS.map(([id, n]) => `<button type="button" data-level="${id}" aria-pressed="${id === level}">${n}</button>`).join("") + `</div></div>`;
 }
+const SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>';
+const MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/></svg>';
 const sideTheme = () => `<div class="seg theme-seg" role="group" aria-label="Light or dark">` +
-  `<button type="button" data-theme-pick="light" aria-pressed="${isLight()}">☀ Light</button>` +
-  `<button type="button" data-theme-pick="dark" aria-pressed="${!isLight()}">☾ Dark</button></div>`;
+  `<button type="button" data-theme-pick="light" aria-pressed="${isLight()}" aria-label="Light" title="Light">${SUN}</button>` +
+  `<button type="button" data-theme-pick="dark" aria-pressed="${!isLight()}" aria-label="Dark" title="Dark">${MOON}</button></div>`;
 const usedThisMonth = (w) => {
   const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
   const used = (w.recent || []).filter((r) => r.amount < 0 && USED(r) && r.at * 1000 >= month.getTime()).reduce((a, r) => a - r.amount, 0);
@@ -120,9 +121,9 @@ const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
 function renderTop() {
   const sh = S.shell || {};
   if (sh.role === "studio") { $("#topbar").innerHTML = ""; return; }
-  $("#topbar").innerHTML = `<div class="crumb">CamJr / <strong>${esc(SCREENS[S.active] || "")}</strong></div><div class="topbar-actions">` +
-    `${sh.demo ? `<span class="pill demo-pill">Demo data</span>` : ""}<span class="pill">Year 9 · Checkpoint</span>` +
-    (S.active === "today" ? "" : `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button>`) + `</div>`;
+  const items = (sh.demo ? `<span class="pill demo-pill">Demo data</span>` : "") +
+    (S.active === "today" ? "" : `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button>`);
+  $("#topbar").innerHTML = items ? `<div class="topbar-actions">${items}</div>` : "";
 }
 function put(html) { $("#page").innerHTML = html; }
 function modeMenu(anchor) {
@@ -253,12 +254,10 @@ const lessonRow = (u, first) => `<div class="lesson-row ${first ? "first" : ""}"
   `<button class="btn ${first ? "" : "secondary sm"}" data-act="resume" data-id="${u.session_id}">Continue</button>` +
   `<button class="btn secondary sm" data-menu="unfinished" data-id="${u.session_id}" aria-label="More for ${esc(u.title)}">⋯</button></div>`;
 function renderToday(d, o) {
-  const hello = `${d.greeting}${d.name ? ", " + d.name : ""}.`;
-  const head = `<div class="home-head"><h1>${esc(hello)}</h1><span class="pill">${esc(d.date)}</span></div>`;
-  if (!d.curriculum || !o) return head + noCurriculum();
+  if (!d.curriculum || !o) return noCurriculum();
   const missing = d.missing_reports ? `<button class="card notice gap-bottom" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
   if (!o.started) {
-    return head + creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
+    return creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
       Object.entries(SUBJECT_NAME).map(([code, n]) => `<button class="btn secondary" data-subject="${code}">${subjectIcon(code)} ${n}</button>`).join("") + `</div></article>`;
   }
   const all = o.lessons, shown = S.homeAll ? all : all.slice(0, 3);
@@ -270,11 +269,11 @@ function renderToday(d, o) {
       ? `<article class="card gap-bottom"><div class="eyebrow">Try this next</div><div class="lesson-row first"><div class="grow"><strong title="${esc(next.code)}">${esc(next.title)}</strong>` +
         `<span class="subtle block">${esc(SUBJECT_NAME[next.subject_code] || "")} · ${esc(next.kind)}</span></div><button class="btn" data-start="${startData(next)}">Start</button></div></article>`
       : "";
-  const go = [o.mistakes ? `${o.mistakes} mistake${o.mistakes === 1 ? "" : "s"}` : "", o.due ? `${o.due} topic${o.due === 1 ? "" : "s"} due again` : ""].filter(Boolean).join(" · ");
-  const two = `<div class="grid ${go ? "two-col" : ""} gap-bottom"><article class="card line-card"><div class="grow"><strong>Something else</strong><span class="subtle block">School topic, or a test coming</span></div>` +
+  const again = o.mistakes || o.due;
+  const two = `<div class="grid ${again ? "two-col" : ""} gap-bottom"><article class="card line-card"><strong class="grow">Want to study something else?</strong>` +
     `<button class="btn secondary" data-nav="curriculum">Choose a topic</button></article>` +
-    (go ? `<article class="card line-card"><div class="grow"><strong>Go over my mistakes</strong><span class="subtle block">${go}</span></div><button class="btn secondary" data-act="go-over" data-where="${o.mistakes ? "practice" : "preparation"}">Go over</button></article>` : "") + `</div>`;
-  return head + creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
+    (again ? `<article class="card line-card"><strong class="grow">${o.mistakes ? "Go over my mistakes" : "Go over an old topic"}</strong><button class="btn secondary" data-act="go-over" data-where="${o.mistakes ? "practice" : "preparation"}">Go over</button></article>` : "") + `</div>`;
+  return creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
 }
 
 // ------------------------------------------------------------------ 0.40.0 My progress

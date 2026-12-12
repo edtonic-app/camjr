@@ -26,9 +26,16 @@ DEFAULTS = {
 EVERYTHING = DEFAULTS                                  # what "Switch everything on" in Settings picks
 
 
+# tools added after people had already saved their own list: they start switched on
+ADDED_LATER = ("quick",)
+
+
 def chosen(settings, subject: str) -> list[str]:
     saved = (settings.get("lesson_tools") or {}).get(subject) if settings is not None else None
     wanted = DEFAULTS.get(subject, _WRITING) if saved is None else saved
+    if saved is not None:       # a list saved before a tool existed cannot have switched it off
+        known = set(settings.get("lesson_tools_known") or (key for key in ALL if key not in ADDED_LATER))
+        wanted = list(wanted) + [key for key in DEFAULTS.get(subject, ()) if key not in known]
     return [key for key in ALL if key in wanted]
 
 
@@ -44,6 +51,7 @@ def save(settings, tools: dict) -> None:
         if out_value is not None:
             out[subject] = out_value
     settings.set("lesson_tools", out)
+    settings.set("lesson_tools_known", list(ALL))
 
 
 def screen(settings) -> dict:

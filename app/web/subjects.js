@@ -214,24 +214,94 @@ const Subjects = (() => {
     body.append(pic, note); draw();
   }
 
-  let quickUrl = "", quickOn = false;
+  let quickUrl = "", quickOn = false, zoom = 100;
+  function zoomTo(n) {
+    zoom = Math.min(300, Math.max(100, n));
+    const img = $("drawerBody").querySelector(".d-quick");
+    if (img) img.style.width = zoom + "%";
+  }
   function quick(body) {
     const img = el("img", "d-quick"); img.src = quickUrl; img.alt = "A one-page summary of this topic";
-    img.style.cssText = "width:100%;height:auto;border-radius:8px;display:block";
-    img.addEventListener("click", () => { img.style.width = img.style.width === "100%" ? "180%" : "100%"; });   // a tap zooms in to read the small print
-    body.append(el("p", "d-sum", "A one-page summary of this topic. Tap the page to zoom in or out."), img);
+    img.addEventListener("click", () => zoomTo(zoom === 100 ? 180 : 100));   // a tap zooms in to read the small print
+    body.append(img); zoomTo(100);
+  }
+
+  /* the panel's place and size (0.41.0), remembered on this computer */
+  const panel = { float: false, w: 0, x: 0, y: 0, fw: 420, fh: 520 };
+  let full = false;
+  try { Object.assign(panel, JSON.parse(localStorage.getItem("camjr.panel") || "{}")); } catch (e) { /* first time */ }
+  const keep = () => { try { localStorage.setItem("camjr.panel", JSON.stringify(panel)); } catch (e) { /* not kept */ } };
+  const between = (n, low, high) => Math.max(low, Math.min(n, Math.max(low, high)));
+  function seat() {
+    const d = $("drawer"), shell = $("shell");
+    d.classList.toggle("float", !!open && panel.float && !full); d.classList.toggle("full", !!open && full);
+    d.style.left = d.style.top = d.style.right = d.style.bottom = d.style.width = d.style.height = "";
+    shell.style.paddingRight = "";
+    $("dFull").setAttribute("aria-pressed", String(full));
+    const name = panel.float ? "Put it back beside your work" : "Float it (or drag the title)";
+    $("dFloat").title = name; $("dFloat").setAttribute("aria-label", name); $("dFloat").setAttribute("aria-pressed", String(panel.float));
+    if (!open) return;
+    const top = $("scroll").parentElement.offsetTop + 4, room = shell.clientWidth;   // under the tools, which stay in reach
+    if (full) { Object.assign(d.style, { left: "8px", right: "8px", top: top + "px", width: "auto" }); return; }
+    if (panel.float) {
+      const w = between(panel.fw, 280, innerWidth - 16), h = between(panel.fh, 220, innerHeight - 16);
+      Object.assign(d.style, { width: w + "px", height: h + "px", left: between(panel.x, 8, innerWidth - w - 8) + "px",
+        top: between(panel.y, 8, innerHeight - h - 8) + "px", right: "auto", bottom: "auto" });
+      return;
+    }
+    const usual = open === "quick" ? 440 : open === "science" ? 520 : 340, beside = room >= 740;
+    // as it opens it leaves the work plenty of room; dragged by hand it may take more
+    const w = panel.w ? between(panel.w, 280, beside ? room - 300 : room - 16) : between(usual, 280, beside ? room - 420 : room - 16);
+    d.style.top = top + "px"; d.style.width = w + "px";
+    if (beside) shell.style.paddingRight = w + 16 + "px";                // the work moves over; nothing is hidden
+  }
+  function drag(handle, start) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button || e.target.closest("button") || full) return;
+      const move = start(e, $("drawer").getBoundingClientRect());
+      if (!move) return;
+      e.preventDefault(); handle.setPointerCapture(e.pointerId);
+      const to = (ev) => { move(ev.clientX - e.clientX, ev.clientY - e.clientY); seat(); };
+      const done = () => { handle.removeEventListener("pointermove", to); handle.removeEventListener("pointerup", done); handle.removeEventListener("pointercancel", done); keep(); };
+      handle.addEventListener("pointermove", to); handle.addEventListener("pointerup", done); handle.addEventListener("pointercancel", done);
+    });
+  }
+  function panelSetUp() {
+    const floatFrom = (r) => Object.assign(panel, { float: true, x: r.left, y: r.top, fw: r.width, fh: r.height });
+    drag($("drawerTop"), (e, r) => {
+      let from = null;
+      return (dx, dy) => {
+        if (!panel.float) { if (Math.abs(dx) + Math.abs(dy) < 8) return; floatFrom(r); }
+        from = from || { x: panel.x, y: panel.y };
+        panel.x = from.x + dx; panel.y = from.y + dy;
+      };
+    });
+    drag($("dEdge"), (e, r) => (dx) => { panel.w = r.width - dx; });
+    drag($("dCorner"), (e, r) => (dx, dy) => { panel.fw = r.width + dx; panel.fh = r.height + dy; panel.x = r.left; panel.y = r.top; });
+    $("dFloat").addEventListener("click", () => {
+      const r = $("drawer").getBoundingClientRect();
+      full = false;
+      if (panel.float) panel.float = false;
+      else floatFrom({ left: r.left - 40, top: r.top + 20, width: Math.max(360, r.width), height: Math.min(560, r.height) });
+      keep(); seat();
+    });
+    $("dFull").addEventListener("click", () => { full = !full; seat(); });
+    $("dIn").addEventListener("click", () => zoomTo(zoom + 40));
+    $("dOut").addEventListener("click", () => zoomTo(zoom - 40));
+    new ResizeObserver(() => requestAnimationFrame(() => { if (open) seat(); })).observe($("shell"));
   }
   const DRAWERS = { quick: ["Quick reference", quick], terms: ["Literary terms", terms], science: ["Science reference", science], graph: ["Graph plotter", graph], explore: ["Move it and see", explore] };
   function show(name) {
     open = open === name ? "" : name;
     const d = $("drawer"), body = $("drawerBody");
-    d.hidden = !open; body.textContent = "";
+    d.hidden = !open; body.textContent = ""; full = false;
     document.querySelectorAll("[data-drawer]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.drawer === open)));
-    if (!open) return;
+    $("dIn").hidden = $("dOut").hidden = open !== "quick";
+    if (!open) { seat(); return; }
     const [title, draw] = DRAWERS[open];
     $("drawerTitle").textContent = open === "explore" ? explorer().title : title;
-    d.style.top = $("scroll").parentElement.offsetTop + 4 + "px";   // under the tools, which stay in reach
     draw(body);
+    seat();
   }
 
   /* ---------------------------------------------------------------- the level on this topic: 5 dots (0.31.0) */
@@ -288,6 +358,7 @@ const Subjects = (() => {
     hooks = h;
     document.querySelectorAll("[data-drawer]").forEach((b) => b.addEventListener("click", () => show(b.dataset.drawer)));
     $("drawerClose").addEventListener("click", () => show(open));
+    panelSetUp();
   }
   function setQuick(url) { quickUrl = url || ""; document.querySelectorAll('[data-drawer="quick"]').forEach((b) => { b.hidden = !(quickOn && quickUrl); }); }
   return { init, set, setQuick, level, value, place, TERMS, SYMBOLS, NAMES };
