@@ -481,6 +481,10 @@ class LevelsDialog(QDialog):
         tf.addRow("", self.offer_on)
         tf.addRow("Welcome credit in total (₹)", self.offer_total)
         tf.addRow("Welcome offers in a month, at most", self.offer_limit)
+        self.prog_suggest = QSpinBox(); self.prog_suggest.setRange(1, 50); self.prog_suggest.setValue(int(settings.get("progress_suggest", 5)))
+        self.prog_auto = QSpinBox(); self.prog_auto.setRange(0, 200); self.prog_auto.setValue(int(settings.get("progress_auto", 15)))
+        tf.addRow("Suggest Update my progress after (new answers)", self.prog_suggest)
+        tf.addRow("Update by itself after (new answers, 0 = never)", self.prog_auto)
         v.addLayout(tf)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
@@ -537,7 +541,8 @@ class LevelsDialog(QDialog):
         return {**out, "topup_enabled": self.topup_on.isChecked(), "topup_amounts_paise": amounts, "topup_min_paise": lo,
                 "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "levels": levels,
                 "consent_paise": round(self.consent_pay.value() * 100), "offer_enabled": self.offer_on.isChecked(),
-                "offer_paise": round(self.offer_total.value() * 100), "offer_month_limit": self.offer_limit.value(), "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
+                "offer_paise": round(self.offer_total.value() * 100), "offer_month_limit": self.offer_limit.value(), "progress_suggest": self.prog_suggest.value(),
+                "progress_auto": self.prog_auto.value(), "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
                 "starter_paise": round(self.starter.value() * 100), "test_price_paise": round(self.test.value() * 100),
                 "rate_per_minute": self.rate.value()}
 

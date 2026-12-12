@@ -4,7 +4,7 @@
 const Explore = (() => {
   const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], pick: null, hover: null, open: 1, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
   const TONE = { mastered: "#4fe0c0", provisional: "#9bdcff", learning: "#ffbd5c", missing: "#ff7fae", "": "#8496bd" };
-  const WORDS = [["mastered", "Mastered"], ["provisional", "Passed once"], ["learning", "In progress"], ["missing", "Needs review"], ["", "Not started"]];
+  const WORDS = [["mastered", "Still strong"], ["provisional", "On my own"], ["learning", "In progress"], ["missing", "Needs review"], ["", "Not started"]];
 
   /* ---------------------------------------------------------------- what an objective means */
   // the first word of the wording says what kind of answer is expected

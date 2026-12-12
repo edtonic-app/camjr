@@ -148,6 +148,7 @@ const Lesson = (() => {
       return d;
     }
     if (b.type === "said") { d.append(el("h3", "", "You said"), el("div", "", b.text)); return d; }   // 0.32.6: not an attempt
+    if (b.type === "tip") { d.append(el("b", "", "Exam tip."), el("span", "", b.text)); return d; }          // 0.39.0
     if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
     else if (b.type === "table") {
       const table = el("table");
@@ -260,8 +261,7 @@ const Lesson = (() => {
     const ready = data.canType && !data.waiting;
     answer.disabled = !data.canType && !data.waiting;
     $("send").disabled = !ready;
-    $("end").disabled = !data.canEnd || data.waiting;
-    $("end").classList.toggle("done", data.state === "finished" && !!data.canEnd);      // the tutor says it is a good place to stop
+    $("later").classList.toggle("done", data.state === "finished");      // the tutor says it is a good place to stop
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     // the learner can always drop a question they find unfair or poor (0.27.0)
     const askedNow = ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question");
@@ -400,7 +400,6 @@ const Lesson = (() => {
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
   $("dunno").addEventListener("click", () => send("I don't know this."));
-  $("end").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("again").addEventListener("click", () => Voice.say(data.say));

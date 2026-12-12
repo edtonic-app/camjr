@@ -61,6 +61,8 @@ def blocks(text: str) -> list[dict]:
             passage = []
         elif line.startswith("\x00"):
             out.append({"type": "diagram", "svg": drawings[int(line[1:])]})
+        elif re.match(r"(\*\*)?exam tip\s*:", line, re.I):        # 0.39.0
+            out.append({"type": "tip", "text": _plain(_plain(line).split(":", 1)[1])})
         elif line.startswith("#"):
             out.append({"type": "title", "text": _plain(line.lstrip("#"))})
         elif line.startswith("?"):
@@ -274,6 +276,8 @@ def as_text(content: str) -> str:
             lines += [f"- {o}" for o in b["options"]]
         elif b["type"] == "diagram":
             lines.append("[diagram]")
+        elif b["type"] == "tip":
+            lines.append("Exam tip: " + b["text"])
         else:
             lines.append(b["text"])
     return "\n".join(lines).strip()

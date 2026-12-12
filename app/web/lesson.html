@@ -73,8 +73,7 @@
         <button class="box-btn" id="dunno" data-tip="The tutor shows you how" hidden>I don't know this</button>
         <button class="box-btn" id="change" data-tip="Give me a different question" hidden>New question</button>
         <span class="divider"></span>
-        <button class="exit-btn" id="later"><b>Leave for later</b><small>Pause and come back</small></button>
-        <button class="exit-btn main" id="end" disabled><b>Finish lesson</b><small>Get your report</small></button>
+        <button class="box-btn exit" id="later" data-tip="Your work is saved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg>Exit</button>
       </div>
     </div>
   </footer>
@@ -86,7 +85,7 @@
     <p class="end-topic" id="loadTopic"></p>
     <ul class="end-steps" id="loadSteps"></ul>
     <p class="end-note" id="loadNote"></p>
-    <div class="end-buttons"><button id="loadLater" hidden>Leave for later</button></div>
+    <div class="end-buttons"><button id="loadLater" hidden>Exit</button></div>
   </div>
 </div>
 <div class="ending" id="ending" role="dialog" aria-modal="true" aria-labelledby="endTitle" hidden>

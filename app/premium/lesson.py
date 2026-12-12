@@ -74,6 +74,18 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     return body
 
 
+def strip_reports(messages: list[dict]) -> list[dict]:
+    """The chat without any report the app asked for (and the request that asked for it)."""
+    out: list[dict] = []
+    for m in messages:
+        if m["role"] == "assistant" and "<session_report>" in m["content"]:
+            if out and out[-1]["role"] == "user":
+                out.pop()
+            continue
+        out.append(m)
+    return out
+
+
 def noted(text: str) -> str:
     return f"{text}\n(I sent a picture of my work.)"
 
@@ -87,6 +99,8 @@ class LessonChat:
         self.messages: list[dict] = []
         self.last: Reply | None = None
         self.marks: dict = {}              # what the learner wrote or highlighted, by notebook page
+        self.reported = 0                  # 0.39.0: messages already counted by an earlier progress update
+        self.updating = False              # a progress update is being made (app/premium/progress.py)
         d = sessions.get_draft(db, session_id)
         try:
             state = json.loads(d["state_json"]) if d and d.get("state_json") else {}
@@ -98,10 +112,22 @@ class LessonChat:
             self.level = state.get("level") or level
         if isinstance(state, dict) and isinstance(state.get("marks"), dict):
             self.marks = state["marks"]
+        if isinstance(state, dict) and isinstance(state.get("reported"), int):
+            self.reported = max(0, state["reported"])
+
+    def window(self, messages: list[dict]) -> list[dict]:
+        """For a report after an earlier update: only the question on the screen then, and everything since."""
+        if not self.reported:
+            return messages
+        opening = START_TEXT
+        asked = [b["text"] for b in notebook.screen(messages[:self.reported])["board"] if b["type"] == "question"]
+        if asked:                          # the last reply may only be a nudge: say what the question was
+            opening += f"\n(The question on the screen is: {asked[-1]})"
+        return [{"role": "user", "content": opening}] + messages[self.reported - 1:]
 
     def save(self) -> None:
         sessions.save_draft(self.db, self.session_id, {"chat": self.messages, "level": self.level, "lesson": True,
-                                                       "marks": self.marks})
+                                                       "marks": self.marks, "reported": self.reported})
 
     @property
     def started(self) -> bool:
@@ -119,9 +145,14 @@ class LessonChat:
         if not text:
             raise LessonError("Type something first.")
         content = text
+        if not report:                     # carrying on after an update that did not get through: its report goes
+            self.messages = strip_reports(self.messages)
         if picture:                        # only the newest message carries the picture; the saved chat stays text
             content = [{"type": "text", "text": noted(text)}, {"type": "image_url", "image_url": {"url": picture}}]
-        body = lesson_body(self.db, self.session_id, self.level, self.messages + [{"role": "user", "content": content}])
+        sent = self.messages + [{"role": "user", "content": content}]
+        body = lesson_body(self.db, self.session_id, self.level, self.window(sent) if report else sent)
+        if report and self.updating:
+            body["update"] = True          # the credit list calls this a progress update
         if report:
             body["report"] = True          # 0.25.0: the server allows a longer reply for the session report
         else:

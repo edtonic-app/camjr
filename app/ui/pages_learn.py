@@ -1211,6 +1211,9 @@ class SessionPage(Page):
         return f"{s['subject_name']} \u00b7 {web_api.lesson_title(self.ctx.db, s)[0]}"
 
     def _lesson_busy(self) -> bool:
+        if getattr(self.window(), "updating_progress", False):       # 0.39.0: the lesson is being counted
+            toast(self, "Your progress is updating. Try again in a moment.")
+            return True
         if self.lessons and self.lesson.busy:
             self.go(LESSON_PAGE)
             return True

@@ -122,12 +122,23 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).join()")
-check(navs.startswith("today,curriculum,practice,history,family,credits,help,settings"), f"the eight destinations, once each ({navs})")
+check(navs.startswith("today,preparation,curriculum,practice,history,family,credits,help,settings"), f"the nine destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
 check(until(lambda: js("document.querySelectorAll('.subject-row').length === 3 && document.querySelectorAll('.stat-card').length === 4")),
       "Overview shows four numbers and three subjects")
 shot("01-overview-dark")
+
+# 0.39.0: the preparation map and the update offer, from made-up records
+js("S.over.waiting=[{session_id:1,new_answers:6,title:'Adding fractions',suggest:true}]; put(renderToday(S.today,S.over))")
+check(js("!!document.querySelector('[data-act=update-progress]')"), "Overview offers Update my progress")
+win.web.page().runJavaScript("""S.active='preparation'; S.prep={lesson:true,words:{new:'Not tried',starting:'Starting',help:'With help',own:'On my own',strong:'Still strong'},
+ topics:[{name:'Fractions',subject_name:'Mathematics',new_answers:6,suggest:true,session_id:1,updated:'',try_next:'explain why the bottom numbers must match before you add.',
+ rows:[{lo_id:1,title:'Same bottom numbers',text:'',know:'strong',use:'own',explain:'help',tried:9},{lo_id:2,title:'Mixed numbers',text:'',know:'starting',use:'new',explain:'new',tried:1}]}]}; renderPreparation(); 1""")
+check(until(lambda: js("document.querySelectorAll('.prep-cell').length === 11")), "the preparation map draws its squares")
+shot("01b-preparation-dark")
+js("document.body.className='t-light'"); shot("01c-preparation-light")
+js("showProgress({state:'busy'})"); shot("01d-updating"); js("showProgress({state:'failed',message:'x'}); applyTheme('dark', false)")
 
 for screen, ready, name in (
         ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 3", "02-curriculum"),

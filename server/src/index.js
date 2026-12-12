@@ -43,6 +43,9 @@ const DEFAULTS = {
   offer_enabled: false,    // OFF until the owner has checked that Razorpay shows the UPI ID of a live payment
   offer_paise: 5000,       // ₹50
   offer_month_limit: 500,
+  // 0.39.0 Update my progress: the app suggests it after this many new answers, and does it by itself at the second (0 = never).
+  progress_suggest: 5,
+  progress_auto: 15,
   // Owner, 5 Dec 2026: three levels named Lite / Standard / Premium, and one model per subject in each level.
   // max_tokens counts the model's thinking too; thinking is sent to OpenRouter as reasoning.effort.
   levels: [
@@ -113,8 +116,9 @@ const NOTEBOOK_STYLE = [
   'A question or "I do not understand" always gets a useful answer, without losing the current problem.',
   'The learner has drawing tools, graph paper, x-y axes and tables beside the question, and can fill in a table cell you leave empty or mark "?". Use this when the objective asks for a drawing, a transformation, a graph or a table.',
   'You see the learner\'s own work only when a picture of it is attached to their message: it shows the current question with their drawings, writing and tables. Then read it, mention what you see that matters, and judge that work. When you ask for drawn or written work, ask them to do it beside the question and press Send. Without a picture, never claim to have seen their drawing.',
-  'The learner can drop any question. If they say it is unfair, confusing, wrong or poor, or say stop, skip, change it, or ask for something better: do not repeat it, reword it, defend it or return to it. If they are right, say so in a few words. In that same reply write a clearly different question (action next), or a new text and question if they want better content (action new). Never only promise one. If they want to stop the whole lesson, tell them to press Finish lesson.',
+  'The learner can drop any question. If they say it is unfair, confusing, wrong or poor, or say stop, skip, change it, or ask for something better: do not repeat it, reword it, defend it or return to it. If they are right, say so in a few words. In that same reply write a clearly different question (action next), or a new text and question if they want better content (action new). Never only promise one. If they want to stop, tell them to press Exit; their work is saved.',
   'Learning comes before the lesson plan, the order of activities and the difficulty ladder: when one of those would not help this learner now, leave it. This never changes the safety rules.',
+  'EXAM TIPS (rarely). Only when the learner has the idea but would lose a mark for how they wrote it, meets a type of question for the first time, or repeats a slip: add one notebook line that starts "Exam tip: " and says in one plain sentence what earns the mark. Use only what the mark schemes and examples above show; if they show nothing for it, write no tip. At most two tips in a whole lesson, never in the first reply, never as a warning.',
   'The session report at the end is written exactly as the instructions above require, without these parts.',
 ].join('\n');
 
@@ -287,6 +291,8 @@ function checkSettings(s) {
   if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
   if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
   if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
+  if (!Number.isInteger(s.progress_suggest) || !num(s.progress_suggest, 1, 50)) return 'progress_suggest must be 1 to 50';
+  if (!Number.isInteger(s.progress_auto) || !(s.progress_auto === 0 || num(s.progress_auto, s.progress_suggest, 200))) return 'progress_auto must be 0, or from progress_suggest to 200';
   if (!Array.isArray(s.topup_amounts_paise) || s.topup_amounts_paise.length > 6
       || !s.topup_amounts_paise.every((a) => Number.isInteger(a) && a >= s.topup_min_paise && a <= s.topup_max_paise)) {
     return 'topup_amounts_paise must be up to 6 whole amounts between the minimum and the maximum';
@@ -418,9 +424,10 @@ async function me(request, env) {
   const recent = await env.DB.prepare(
     // one line for each lesson (0.23.0). The online voice (0.20, since removed) shows as one line an hour
     "SELECT MAX(at) AS at, kind, SUM(amount) AS amount, MAX(level) AS level, "
-    + "CASE WHEN reason LIKE 'lesson:%' AND kind = 'chat' THEN substr(reason, 8) END AS lesson "
+    + "CASE WHEN reason LIKE 'lesson:%' AND kind = 'chat' THEN substr(reason, 8) END AS lesson, "
+    + "CASE WHEN reason LIKE 'update:%' AND kind = 'chat' THEN substr(reason, 8) END AS progress "
     + "FROM ledger WHERE account_id = ? AND status != 'released' "
-    + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) WHEN kind = 'chat' AND reason LIKE 'lesson:%' THEN reason "
+    + "GROUP BY CASE WHEN kind = 'voice' THEN 'v' || (at / 3600) WHEN kind = 'chat' AND (reason LIKE 'lesson:%' OR reason LIKE 'update:%') THEN reason "
     + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT " + HISTORY_LINES)
     .bind(acc.id).all();
   watch.mark('history');
@@ -432,6 +439,7 @@ async function me(request, env) {
   watch.mark('state');
   return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results,
     blocked, topup: topupInfo(settings, env),
+    progress: { suggest: settings.progress_suggest, auto: settings.progress_auto },
     linked: !!acc.link_id, student: st.student, consent: st.consent, timing: watch.result() });
 }
 
@@ -638,7 +646,8 @@ async function chat(request, env, lessonHook = null) {
   watch.mark('lesson');
 
   // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
-  const ref = lessonHook && /^[A-Za-z0-9-]{4,40}$/.test(String(body.session_ref || '')) ? `lesson:${body.session_ref}` : null;
+  const ref = lessonHook && /^[A-Za-z0-9-]{4,40}$/.test(String(body.session_ref || ''))
+    ? `${body.update === true && isReport(body) ? 'update' : 'lesson'}:${body.session_ref}` : null;
   const t = now();
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM ledger WHERE account_id = ? AND kind = 'chat' AND at > ?")
     .bind(acc.id, t - 60).first();

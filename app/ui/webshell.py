@@ -134,6 +134,79 @@ class Bridge(QObject):
         from app.ui import web_pages
         return web_pages.overview(self.ctx)
 
+    def api_preparation(self):
+        from app.ui import web_pages
+        return web_pages.preparation_map(self.ctx)
+
+    # ------------------------------------------------- 0.39.0 Update my progress
+    def api_update_progress(self, session_id, quiet=False):
+        """Counts the new answers of an open lesson. Runs after this call returns; the screen hears how it went."""
+        from PySide6.QtCore import QTimer
+        if getattr(self.window, "updating_progress", False):
+            raise Notice("Your progress is already updating.")
+        self.window.updating_progress = True
+        self.send("progress", {"state": "busy"})
+        QTimer.singleShot(0, lambda: self._update_progress(int(session_id), bool(quiet)))
+        return True
+
+    def _update_progress(self, session_id: int, quiet: bool = False, then=None):
+        from app.premium import progress
+        from app.premium.client import PremiumError, client_for
+        from app.premium.lesson import LessonChat, LessonError, friendly
+        from app.ui.widgets import run_responsive
+        new_id, message = None, ""
+        try:
+            chat = LessonChat(self.ctx.db, self.ctx.settings, client_for(self.ctx), session_id)
+            new_id = progress.update(chat, lambda body: run_responsive(chat.deliver, body, busy_text=None,
+                                                                      parent=self.window))
+        except PremiumError as exc:
+            message = friendly(exc)
+        except LessonError as exc:
+            message = str(exc)
+        except Exception as exc:  # noqa: BLE001 - the lesson and its answers stay saved
+            log_error("Progress could not be updated", exc)
+            message = "Your progress could not be updated just now. Nothing was lost."
+        finally:
+            self.window.updating_progress = False
+        self.send("progress", {"state": "done" if new_id else "failed", "message": message, "quiet": quiet,
+                               "session_id": new_id})
+        if new_id:
+            self.ctx.notify("evidence")
+            if then:
+                then(new_id)
+
+    def auto_progress(self, session_id: int):
+        """After Exit: enough new answers are counted without being asked."""
+        from app.premium import progress
+        auto = progress.rules(self.ctx.settings)["auto"]
+        if auto and not getattr(self.window, "updating_progress", False) \
+                and progress.new_answers(self.ctx.db, session_id) >= auto:
+            self.api_update_progress(session_id, quiet=True)
+
+    def api_start_again(self, session_id):
+        """A fresh lesson on the same objective. Enough new answers are counted first; fewer stay with the old lesson."""
+        from app.core import sessions
+        from app.premium import progress
+        s = sessions.get_session(self.ctx.db, int(session_id))
+        lo_id = next((o["lo_id"] for o in s["objectives"] if o["role"] == "primary"), s["objectives"][0]["lo_id"])
+        subject, kind = s["subject_code"], s["session_type"]
+
+        def fresh(old_id):
+            if not progress.new_answers(self.ctx.db, old_id):
+                sessions.abandon_session(self.ctx.db, old_id)          # nothing in it is uncounted
+            self.window.start_session(subject, lo_id, kind, fresh=True)
+
+        if progress.new_answers(self.ctx.db, s["session_id"]) >= progress.rules(self.ctx.settings)["suggest"]:
+            from PySide6.QtCore import QTimer
+            if getattr(self.window, "updating_progress", False):
+                raise Notice("Your progress is already updating.")
+            self.window.updating_progress = True
+            self.send("progress", {"state": "busy"})
+            QTimer.singleShot(0, lambda: self._update_progress(s["session_id"], True, fresh))
+        else:
+            fresh(s["session_id"])
+        return True
+
     def api_curriculum_map(self):
         from app.ui import web_pages
         return web_pages.curriculum_map(self.ctx)
@@ -266,7 +339,9 @@ class Bridge(QObject):
             out = {"state": "ok", "balance_paise": a.balance_paise, "blocked": a.blocked,
                    "topup": bool(a.topup.enabled and not a.blocked),
                    "recent": [{"at": r.get("at"), "kind": r.get("kind"), "amount": r.get("amount"),
-                               "level": r.get("level"), "lesson": r.get("lesson")} for r in a.recent]}
+                               "level": r.get("level"), "lesson": r.get("lesson") or r.get("progress"),
+                               "progress": bool(r.get("progress"))} for r in a.recent]}
+            out["rules"] = a.progress
             out["recent"] = by_session(out["recent"])
         except PremiumError as exc:
             out = {"state": "error", "message": str(exc)}
@@ -279,7 +354,9 @@ class Bridge(QObject):
             pass
 
     def _wallet_arrived(self, out):
+        from app.premium import progress
         self._wallet_busy = False
+        progress.keep_rules(self.ctx.settings, out.pop("rules", None))
         self._name_lessons(out)
         self._wallet = out
         self.send("wallet", out)
