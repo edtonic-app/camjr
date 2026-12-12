@@ -128,6 +128,7 @@ const Tools = (() => {
     g.clearRect(0, 0, canvas().width, canvas().height);
     ruled($("grid").getContext("2d"), sheet().clientWidth, sheet().clientHeight);
     $("paper").value = paper().kind;
+    document.querySelectorAll("[data-paper]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paper === paper().kind)));
     list().forEach((m) => paint(g, m, scaleOf(m)));
     const box = $("notes"); box.textContent = "";
     list().filter((m) => m.tool === "type").forEach((m) => box.appendChild(note(m)));
@@ -379,7 +380,7 @@ const Tools = (() => {
       const d = note(m); $("notes").appendChild(d); d.focus();
       $("undo").disabled = $("clear").disabled = false;
     });
-    new ResizeObserver(() => { if (!stroke && !document.activeElement.classList.contains("note")) redraw(); }).observe($("scroll"));
+    new ResizeObserver(() => requestAnimationFrame(() => { if (!stroke && !document.activeElement.classList.contains("note")) redraw(); })).observe($("scroll"));   // next frame, so opening a panel is not reported as an error
 
     KEYS.forEach(([label, text]) => {
       const b = document.createElement("button"); b.textContent = label;

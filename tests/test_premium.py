@@ -647,6 +647,11 @@ def _gate_setup(server, tmp_path, monkeypatch, name):
     return ui, ctx, client, opened, said, answers
 
 
+def kid_of(client, dlg):
+    """The child as the server has them now."""
+    return dlg.client.parent_me(dlg.ptoken)["students"][0]
+
+
 def test_the_gate_walks_a_parent_from_sign_in_to_a_linked_computer(server, tmp_path, monkeypatch):
     app = _qt()
     from PySide6.QtWidgets import QDialog
@@ -676,13 +681,15 @@ def test_the_gate_walks_a_parent_from_sign_in_to_a_linked_computer(server, tmp_p
     assert opened[-1] == dlg.pay["url"]
     _pay(server, dlg.pay["id"])
     assert _spin(app, dlg, lambda: "Paid" in dlg.pay_status.text())
-    dlg.load_kids()
-    kid = dlg.me["students"][0]
-    assert kid["consent"] == "active" and kid["balance_paise"] == 11000 and not client.is_linked()
-    # Link this computer: the gate closes and the app is linked.
-    dlg.link_here(kid)
-    assert dlg.result() == QDialog.Accepted and client.is_linked() and client.student_name() == "Tara"
-    assert any("now linked to Tara" in m for _, m in said)
+    # 0.38.0: with one child there is nothing more to press: this computer is linked and the last step says so.
+    assert _spin(app, dlg, lambda: dlg.stack.currentWidget() is dlg.p_ready)
+    kid = kid_of(client, dlg)
+    assert kid["consent"] == "active" and kid["balance_paise"] == 11000
+    assert client.is_linked() and client.student_name() == "Tara"
+    assert "now linked to Tara" in dlg.ready_text.text() and "hand the computer to Tara" in dlg.ready_text.text()
+    assert not said, said
+    dlg.ready_btn.click()
+    assert dlg.result() == QDialog.Accepted
     dlg.deleteLater()
 
     # Settings > Account on the same computer: the child is shown as linked here; removing this computer locks it.

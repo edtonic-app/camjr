@@ -186,3 +186,22 @@ def test_tries_after_counts_the_message_about_to_be_sent_but_not_the_apps_own_bu
     assert notebook.tries_after(chat, "two") == 2 and notebook.tries_after(chat[:2], "one") == 1
     for button in notebook.COMMANDS:
         assert notebook.tries_after(chat, button) == 0
+
+
+def test_the_answer_on_the_page_is_marked_only_when_it_is_certain():
+    """0.38.0: right and not yet; a reply that moves on without saying marks nothing."""
+    q = '<say>Try it.</say><notebook action="new">? What is 3/4 + 1/8?</notebook><state>open</state>'
+    def after(reply, answer="4/12"):
+        board = notebook.screen([{"role": "assistant", "content": q}, {"role": "user", "content": answer},
+                                 {"role": "assistant", "content": reply}])
+        blocks = board["board"] + [b for p in board["earlier"] for b in p["blocks"]]
+        return [b.get("right") for b in blocks if b["type"] == "answer"]
+    assert after('<say>No.</say><notebook action="keep"></notebook><state>open</state><heard>wrong</heard>') == [False]
+    assert after('<say>Yes.</say><notebook action="keep"></notebook><state>solved</state>', "7/8") == [True]
+    assert after('<say>Harder.</say><notebook action="next">? Now 5/6 + 1/12?</notebook><state>open</state><heard>right</heard>') == [True]
+    assert after('<say>Look.</say><notebook action="keep"></notebook><state>open</state><heard>attempt</heard>') == [None]    # an older server does not say, so nothing is marked
+    assert after('<say>Here.</say><notebook action="next">? 3/4 = __/8</notebook><state>open</state><heard>attempt</heard>') == [None]
+
+
+def test_the_hint_and_dont_know_buttons_are_not_answers():
+    assert not notebook.is_answer(notebook.HINT) and not notebook.is_answer(notebook.DUNNO)

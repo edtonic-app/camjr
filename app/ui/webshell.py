@@ -375,6 +375,14 @@ class Bridge(QObject):
         self.window.set_ui_theme("light" if theme == "light" else "dark")
         return True
 
+    def api_play_video(self, kind="student"):
+        """0.38.0: Help > Play. Opened after this call returns, so the screen is not left waiting on it."""
+        from PySide6.QtCore import QTimer
+        from app.ui import intro_ui
+        QTimer.singleShot(0, lambda: intro_ui.play(self.window, self.ctx.settings, kind,
+                                                   name=str(self.ctx.settings.get("display_name") or "").split(" ")[0]))
+        return True
+
     def api_set_data(self, demo):
         self.window._switch_data(bool(demo))
         return True

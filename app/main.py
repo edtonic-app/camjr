@@ -444,8 +444,14 @@ def main() -> int:
         # The update notice first (if any), then item G's gate: CamJr stays closed until a parent has linked this computer.
         if upgraded:
             show_upgrade_notice(win, upgraded)
-        from app.ui.account_ui import ensure_linked
+        from app.ui.account_ui import ensure_linked, gate_enabled
         ensure_linked(win, ctx)
+        if gate_enabled() and win.isVisible() and not ctx.closing:       # 0.38.0: the student's tour
+            from app.premium.client import client_for
+            from app.ui import intro_ui
+            client = client_for(ctx)
+            if client.is_linked():
+                intro_ui.welcome_student(win, settings)
     reveal(win, splash, lambda: QTimer.singleShot(400, after_start))
     if os.environ.get("CAMJR_SELFTEST_WEB"):
         _web_self_test(win, os.environ["CAMJR_SELFTEST_WEB"])

@@ -119,8 +119,15 @@ const Lesson = (() => {
       };
       play(0);
     }
+    /* 0.38.0: a lesson that was left for later opens with the tutor's last words on the screen, not spoken */
+    function show(text) {
+      stop(false);
+      if (!String(text || "").trim()) return;
+      voiceEl.className = "voice-text" + (text.length > 170 ? " long" : "");
+      const sp = document.createElement("span"); sp.textContent = text; sp.className = "shown"; voiceEl.appendChild(sp);
+    }
     return {
-      say, stop,
+      say, stop, show,
       started(id, length) { if (current && current.id === id) current.started(length); },
       silent(id) { if (current && current.id === id) current.silent(); },
       done(id) { if (current && current.id === id) current.end(); },
@@ -132,7 +139,14 @@ const Lesson = (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   function block(b) {
     const d = el("div", "block b-" + b.type);
-    if (b.type === "answer") { d.append(el("h3", "", "Your answer"), el("div", "", b.text)); return d; }
+    if (b.type === "answer") {
+      d.append(el("h3", "", "Your answer"), el("div", "", b.text));
+      if (b.right !== undefined) {                 // 0.38.0: did that one work?
+        d.classList.add(b.right ? "right" : "wrong");
+        d.appendChild(el("span", "verdict", b.right ? "✓ Correct" : "↻ Not yet"));
+      }
+      return d;
+    }
     if (b.type === "said") { d.append(el("h3", "", "You said"), el("div", "", b.text)); return d; }   // 0.32.6: not an attempt
     if (b.type === "passage") b.lines.forEach((t, i) => { const row = el("div", "line"); row.append(el("i", "", i + 1), el("span", "", t)); d.appendChild(row); });
     else if (b.type === "table") {
@@ -176,6 +190,13 @@ const Lesson = (() => {
       if (!old && (i >= fresh || first)) d.classList.add("fresh");
       if (i === fresh || (!old && b.type === "answer" && i === blocks.length - 1)) target = d;
       boardEl.appendChild(d);
+    });
+    // 0.38.0: the question being asked now stands out; the ones before it on this page step back
+    const asked = [...boardEl.querySelectorAll(".b-question")];
+    if (!old) asked.forEach((q, i) => {
+      const now = i === asked.length - 1;
+      q.classList.add(now ? "now" : "past");
+      q.insertBefore(el("h3", "", now ? "Question now" : "Earlier"), q.firstChild);
     });
     // bring the new part into view; a long passage above a new question scrolls out of the way, not the question
     scroller.scrollTop = 0;
@@ -240,21 +261,20 @@ const Lesson = (() => {
     answer.disabled = !data.canType && !data.waiting;
     $("send").disabled = !ready;
     $("end").disabled = !data.canEnd || data.waiting;
-    $("finish").disabled = !data.canEnd || data.waiting;
+    $("end").classList.toggle("done", data.state === "finished" && !!data.canEnd);      // the tutor says it is a good place to stop
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
-    $("finish").hidden = !(data.state === "finished" && data.canEnd);
     // the learner can always drop a question they find unfair or poor (0.27.0)
-    $("change").hidden = !(ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question"));
+    const askedNow = ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question");
+    $("change").hidden = !askedNow; $("hint").hidden = !askedNow; $("dunno").hidden = !askedNow;
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
     $("mute").classList.toggle("on", !!data.voiceOn);
-    $("mute").textContent = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on" : "Turn voice on";
-    $("mute").title = data.voiceOn ? "Press to turn the voice off." : "";
+    const voiceWords = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on: press to turn it off" : "Turn voice on";
+    $("mute").dataset.tip = voiceWords; $("mute").setAttribute("aria-label", voiceWords);
     $("mute").setAttribute("aria-pressed", String(!!data.voiceOn));
     $("mute").hidden = !data.voice;
     $("voiceNote").textContent = data.voiceNote || "";
     $("again").disabled = !data.say || data.waiting;
     document.body.classList.toggle("light", data.theme === "light");
-    $("theme").textContent = data.theme === "light" ? "Dark theme" : "Light theme";
     work();
   }
   /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
@@ -339,7 +359,7 @@ const Lesson = (() => {
       if (Ring.mode === "thinking") Ring.set("idle");
       if (data.title + data.turns !== shownTurn) {
         shownTurn = data.title + data.turns;
-        if (data.speak) Voice.say(data.say); else Voice.stop(false);
+        if (data.speak) Voice.say(data.say); else Voice.show(data.say);
       } else if (!data.board.length) Voice.stop(false);
     }
     controls();
@@ -378,7 +398,8 @@ const Lesson = (() => {
   });
   $("next").addEventListener("click", () => send("Next, please."));
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
-  $("finish").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
+  $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
+  $("dunno").addEventListener("click", () => send("I don't know this."));
   $("end").addEventListener("click", () => { Voice.stop(false); post({ type: "end" }); });
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
@@ -390,7 +411,24 @@ const Lesson = (() => {
   // Enter sends; Shift+Enter starts a new line
   answer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(answer.value, true); } });
   answer.addEventListener("input", grow);
-  $("theme").addEventListener("click", () => { data.theme = data.theme === "light" ? "dark" : "light"; controls(); Tools.redraw(); post({ type: "theme", theme: data.theme }); });
+  /* 0.38.0: the drawing tools and helps that are not used in every lesson open beside the rail */
+  $("moreBtn").addEventListener("click", () => {
+    const open = $("moreTools").hidden;
+    $("moreTools").hidden = !open; $("moreBtn").setAttribute("aria-expanded", String(open));
+    if (!open) $("sidesMenu").hidden = true;
+  });
+  $("papers").querySelectorAll("[data-paper]").forEach((b) => b.addEventListener("click", () => {
+    $("paper").value = b.dataset.paper; $("paper").dispatchEvent(new Event("change"));
+  }));
+  /* a press held on an icon shows its name, for touch screens */
+  let held = 0;
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("[data-tip]");
+    if (b && e.pointerType === "touch") held = setTimeout(() => b.classList.add("tip-on"), 450);
+  });
+  ["pointerup", "pointercancel"].forEach((n) => document.addEventListener(n, () => {
+    clearTimeout(held); setTimeout(() => document.querySelectorAll(".tip-on").forEach((b) => b.classList.remove("tip-on")), 900);
+  }));
   MathBox.init(answer, $("symbols"));
   $("symbolsBtn").addEventListener("click", () => { $("symbols").hidden = !$("symbols").hidden; $("symbolsBtn").setAttribute("aria-expanded", String(!$("symbols").hidden)); });
   answer.addEventListener("input", () => { if (Voice.speaking && answer.value) Voice.stop(true); });   // typing stops the tutor

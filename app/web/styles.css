@@ -224,13 +224,25 @@ button { cursor: pointer; }
 .credit-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
 .side-credits.low { border-color: var(--status-warning-border); }
 .student-card { display: flex; align-items: center; gap: 10px; } .student-card strong { display: block; font-size: 13px; }
+/* 0.38.0: tutor level and light/dark, one press each */
+.seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-input); }
+.seg button { flex: 1; min-width: 0; padding: 6px 2px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--text-inverse); }
+.theme-seg { flex: none; }
+.topics-wait p { margin: 0; }
+.busy-bar { width: 260px; max-width: 80%; height: 6px; margin: 14px auto 0; border-radius: 3px; background: var(--bg-active); overflow: hidden; }
+.busy-bar i { display: block; width: 35%; height: 100%; border-radius: 3px; background: var(--accent); animation: busy 1.6s ease-in-out infinite alternate; }
+@keyframes busy { from { transform: translateX(0); } to { transform: translateX(186%); } }
+.help-card p { line-height: 1.55; }
 /* short windows: the whole sidebar stays in view */
 @media (max-height: 820px) {
   #side { gap: 6px; padding-top: 10px; padding-bottom: 8px; } .brand { padding-bottom: 0; } .nav { padding-top: 3px; padding-bottom: 3px; }
-  .widget-card { padding: 6px 10px; } .widget-label { margin-bottom: 3px; } .tutor-header { display: none; } .student-card { display: none; }
-  .select-control { padding-top: 3px; padding-bottom: 3px; } .credit-row strong { font-size: 16px; }
+  .widget-card { padding: 6px 10px; } .widget-label { margin-bottom: 3px; } .student-card { display: none; }
+  .nav-group-label { font-size: 11px; } .seg button { padding: 3px 2px; } .side-credits .credit-foot { display: none; }
+  .credit-row strong { font-size: 16px; }
 }
 
+@media (max-height: 700px) { #side { overflow-y: auto; } .nav { padding-top: 1px; padding-bottom: 1px; } }
 #view { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; overflow-x: hidden; }
 #topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
   padding: 10px 28px; min-height: var(--topbar-h); background: var(--bg-app); border-bottom: 1px solid var(--border-subtle); }

@@ -39,6 +39,10 @@ const DEFAULTS = {
   topup_upi_only: false,   // true = Razorpay "UPI Payment Link" (live keys only); false = standard link (UPI, cards...)
   // 0.17.0 (owner, 6 Dec 2026): the parent pays this once to give consent; it becomes the child's credit.
   consent_paise: 1000,     // ₹10
+  // 0.38.0 welcome offer: the child gets offer_paise in total for the consent payment. Once per parent; see welcomeOffer().
+  offer_enabled: false,    // OFF until the owner has checked that Razorpay shows the UPI ID of a live payment
+  offer_paise: 5000,       // ₹50
+  offer_month_limit: 500,
   // Owner, 5 Dec 2026: three levels named Lite / Standard / Premium, and one model per subject in each level.
   // max_tokens counts the model's thinking too; thinking is sent to OpenRouter as reasoning.effort.
   levels: [
@@ -132,6 +136,12 @@ const ENGLISH_MIN_TOKENS = 4000;
 const CHANGE_TEXT = 'Give me a different question.';
 const CHANGE_NOW = 'THE LEARNER HAS JUST DROPPED THE CURRENT QUESTION. This reply must contain a different question that tests the point in another way. Do not repeat, reword or mention the dropped one.';
 
+// 0.38.0: the app's "Hint" and "I don't know this" buttons send exactly these.
+const HINT_TEXT = 'Give me a hint.';
+const HINT_NOW = 'THE LEARNER HAS ASKED FOR A HINT on the question now on the screen. Give one small clue that moves them a single step, without the answer or the full method. Keep the question (notebook action keep, state open). In the session report, whatever they answer to this question afterwards was done with help, not alone.';
+const DUNNO_TEXT = "I don't know this.";
+const DUNNO_NOW = 'THE LEARNER HAS SAID THEY DO NOT KNOW THIS. It is not a wrong try and never counts against them. Teach the missing idea in a few plain words with one small worked example that is not the same question, then write a clearly easier question (action next) that lets them use it. In the session report, the dropped question is not an item, and work done straight after this teaching was done with help.';
+
 // 0.25.0: the end-of-lesson screen shows only words written to the learner. Added here, so no lessons need republishing.
 const REPORT_NOTES = 'In the session report, "summary" also has "student_well" and "student_next": one or two short, kind, specific sentences each, written to the learner as "you", with no codes or labels and nothing about behaviour, effort, attention or mood. These two are shown to the learner. "strengths" and "gaps" stay as notes for the adult. A question the learner dropped or changed is not an item in the report and never counts against them.';
 
@@ -152,8 +162,8 @@ const LEARNED_STYLE = [
 
 // 0.32.6: apps that send screen "notebook3" also read this part. Older apps never get it, because they would show it.
 const HEARD_STYLE = [
-  'After the state, add one more part: <heard>attempt</heard> or <heard>other</heard>.',
-  'attempt = the learner\'s last message tries to answer the question on the screen, even when it is wrong, a guess or a copy of your words. other = it is something else: a question, a complaint, "I do not know", a remark that the question is wrong, or chat.',
+  'After the state, add one more part: <heard>right</heard>, <heard>wrong</heard> or <heard>other</heard>.',
+  'right = the learner\'s last message answers the question on the screen correctly, or is a correct step towards it. wrong = it tries to answer but has a mistake, including a wrong guess or a copy of your words. other = it is something else: a question, a complaint, "I do not know", a remark that the question is wrong, or chat.',
   'Never mention this part in say.',
 ].join('\n');
 
@@ -274,6 +284,9 @@ function checkSettings(s) {
   if (!Number.isInteger(s.topup_min_paise) || !num(s.topup_min_paise, 100, 1000000)) return 'topup_min_paise must be 100 to 1000000';
   if (!Number.isInteger(s.topup_max_paise) || !num(s.topup_max_paise, s.topup_min_paise, 1000000)) return 'topup_max_paise must be at least the minimum, at most 1000000';
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
+  if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
+  if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
+  if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
   if (!Array.isArray(s.topup_amounts_paise) || s.topup_amounts_paise.length > 6
       || !s.topup_amounts_paise.every((a) => Number.isInteger(a) && a >= s.topup_min_paise && a <= s.topup_max_paise)) {
     return 'topup_amounts_paise must be up to 6 whole amounts between the minimum and the maximum';
@@ -392,7 +405,7 @@ async function hello(request, env) {
       student: st.student, consent: st.consent, levels: publicLevels(settings) });
   }
   const legacy = await legacyFor(env.DB, ids);
-  return reply({ state: 'needs_sign_in', legacy_balance_paise: legacy ? legacy.balance : 0, notice_version: NOTICE_VERSION });
+  return reply({ state: 'needs_sign_in', legacy_balance_paise: legacy ? legacy.balance : 0, notice_version: noticeVersion(await loadSettings(env.DB)) });
 }
 
 const HISTORY_LINES = 500;       // lines of credit history the app can filter by date (0.26.0)
@@ -559,6 +572,7 @@ async function razorpayWebhook(request, env) {
   if (link && typeof link.id === 'string' && ['payment_link.paid', 'payment_link.expired', 'payment_link.cancelled'].includes(ev.event)) {
     await applyLink(env.DB, link, pay && typeof pay.id === 'string' ? pay.id : null);
   }
+  if (ev.event === 'refund.processed' && pay && typeof pay.id === 'string') await removeWelcomeOffer(env.DB, pay.id);
   return reply({ ok: true });       // anything else (or an unknown link) is acknowledged so Razorpay stops retrying
 }
 
@@ -611,11 +625,14 @@ async function chat(request, env, lessonHook = null) {
   if (lessonHook) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
     const last = body.messages[body.messages.length - 1];
-    const dropped = last.role === 'user' && last.content === CHANGE_TEXT;
+    const asked = (words) => last.role === 'user' && last.content === words;
+    const dropped = asked(CHANGE_TEXT);
     const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
     const extra = [screenStyle(body.screen), body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
       dropped ? CHANGE_NOW : '',
-      stuck && !dropped && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
+      asked(HINT_TEXT) ? HINT_NOW : '',
+      asked(DUNNO_TEXT) ? DUNNO_NOW : '',
+      stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
     brief = [await lessonHook(body), ...extra].join('\n\n');
   }
   watch.mark('lesson');
@@ -977,6 +994,7 @@ async function lessonAdmin(request, env, path) {
 
 // ------------------------------------------------------------------ parents: Google sign-in, children, consent (0.17.0)
 const NOTICE_VERSION = '2026-12-c';
+const NOTICE_VERSION_OFFER = '2026-12-d';      // the same notice with the welcome offer's two points
 const MAX_COMPUTERS = 3;
 const MAX_STUDENTS = 5;
 const PARENT_TOKEN_SECONDS = 60 * 60;       // a parent's sign-in on a child's computer lasts an hour, then is forgotten
@@ -987,10 +1005,12 @@ const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
 
 // The plain-language notice the parent reads and agrees to. The app shows exactly this; the version is stored
 // with the consent. Change the wording => change NOTICE_VERSION, so every consent says which text it was for.
+const noticeVersion = (settings) => (settings.offer_enabled ? NOTICE_VERSION_OFFER : NOTICE_VERSION);
 function consentNotice(settings) {
   const pay = `₹${settings.consent_paise / 100}`;
-  return {
-    version: NOTICE_VERSION,
+  const offer = settings.offer_enabled ? { offer_paise: settings.offer_paise } : null;
+  const notice = {
+    version: noticeVersion(settings),
     title: 'Parent or guardian consent for CamJr',
     intro: 'CamJr is a study app for school children, made by Edtonic. Because your child is under 18, the law (India\'s DPDP Act) '
       + 'needs your permission before we set up an account. Please read this, then agree.',
@@ -1009,6 +1029,73 @@ function consentNotice(settings) {
     ],
     consent_paise: settings.consent_paise,
   };
+  if (offer) {
+    notice.offer = offer;
+    notice.points.splice(4, 0,
+      `Welcome offer: your child gets ₹${settings.offer_paise / 100} of credit in total for this ${pay} payment. It is given once for each parent, UPI ID and computer. `
+        + 'If the payment is refunded, unused welcome credit is removed.',
+      'So that the offer is given only once, we keep a scrambled (one-way) form of the UPI ID you pay with and of the computer\'s ID. The UPI ID itself is not stored.');
+  }
+  return notice;
+}
+
+// The welcome offer (0.38.0): added when a computer is linked soon after the consent payment. Once per parent, per UPI
+// ID and per computer (unique keys, written in the same transaction as the credit), within the month's limit.
+// Returns { paise } when added, { refused } with the reason when the parent should be told, or null.
+async function welcomeOffer(env, settings, parent, account, ids) {
+  if (!settings.offer_enabled) return null;
+  const t = now();
+  const paid = await env.DB.prepare(`SELECT p.amount, p.payment_id FROM consents c JOIN topups p ON p.id = c.link_id
+      WHERE c.account_id = ? AND c.status = 'active' AND p.status = 'paid' AND c.activated_at > ? ORDER BY c.id DESC LIMIT 1`)
+    .bind(account, t - 7 * 86400).first();
+  if (!paid) return null;                                             // not the first set-up
+  const bonus = settings.offer_paise - paid.amount;
+  if (bonus <= 0) return null;
+  const mine = await env.DB.prepare('SELECT account_id FROM welcome_offers WHERE parent_id = ?').bind(parent.id).first();
+  if (mine) return mine.account_id === account ? null : { refused: 'used' };
+  let vpa = '';
+  try {
+    const pay = paid.payment_id ? await razorpay(env, 'GET', `/payments/${encodeURIComponent(paid.payment_id)}`) : null;
+    vpa = pay && typeof pay.vpa === 'string' ? pay.vpa.trim().toLowerCase() : '';
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return { refused: 'unchecked' };
+  }
+  if (!vpa) return { refused: 'not_upi' };
+  const upi = await sha256hex(`${env.TOKEN_SECRET}|upi|${vpa}`);
+  const used = await env.DB.prepare('SELECT 1 AS u FROM welcome_offers WHERE vpa_hash = ? OR win_hash = ? OR board_hash = ?')
+    .bind(upi, ids.win || null, ids.board || null).first();
+  if (used) return { refused: 'used' };
+  const d = new Date();
+  const month = await env.DB.prepare('SELECT COUNT(*) AS n FROM welcome_offers WHERE at >= ?')
+    .bind(monthStart(d.getUTCFullYear(), d.getUTCMonth())).first();
+  if (month.n >= settings.offer_month_limit) return { refused: 'limit' };
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO welcome_offers (parent_id, vpa_hash, win_hash, board_hash, account_id, payment_id, amount, at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(parent.id, upi, ids.win || null, ids.board || null, account, paid.payment_id, bonus, t),
+      env.DB.prepare('UPDATE accounts SET balance = balance + ? WHERE id = ?').bind(bonus, account),
+      env.DB.prepare("INSERT INTO ledger (account_id, at, kind, amount, reason) VALUES (?, ?, 'starter', ?, 'Welcome offer')").bind(account, t, bonus),
+    ]);
+  } catch (e) {
+    return { refused: 'used' };                                       // a second try got there first
+  }
+  return { paise: bonus };
+}
+
+// The consent payment was refunded: welcome credit that has not been used is taken back.
+async function removeWelcomeOffer(db, paymentId) {
+  const row = await db.prepare('SELECT parent_id FROM welcome_offers WHERE payment_id = ? AND removed_at IS NULL').bind(paymentId).first();
+  if (!row) return;
+  const t = now();
+  const mine = 'FROM welcome_offers w JOIN accounts a ON a.id = w.account_id WHERE w.parent_id = ?1 AND w.removed_at IS NULL';
+  await db.batch([
+    db.prepare(`INSERT INTO ledger (account_id, at, kind, amount, reason)
+        SELECT w.account_id, ?2, 'starter', -MIN(w.amount, MAX(a.balance, 0)), 'Welcome offer removed: payment refunded' ${mine}`).bind(row.parent_id, t),
+    db.prepare(`UPDATE accounts SET balance = balance - (SELECT MIN(w.amount, MAX(a.balance, 0)) ${mine})
+        WHERE id = (SELECT account_id FROM welcome_offers WHERE parent_id = ?1 AND removed_at IS NULL)`).bind(row.parent_id),
+    db.prepare('UPDATE welcome_offers SET removed_at = ?2 WHERE parent_id = ?1 AND removed_at IS NULL').bind(row.parent_id, t),
+  ]);
 }
 
 function page(status, title, text) {
@@ -1188,7 +1275,8 @@ async function parentView(env, parent) {
     students.push({ account: k.account_id, first_name: k.first_name, birth_year: k.birth_year, grade: k.grade, adult: !!k.guardian_self,
       consent: k.consent || 'none', balance_paise: k.balance, computers: comps.results });
   }
-  return { parent: { email: parent.email, name: parent.name }, notice_version: NOTICE_VERSION, consent_paise: settings.consent_paise,
+  return { parent: { email: parent.email, name: parent.name }, notice_version: noticeVersion(settings), consent_paise: settings.consent_paise,
+    offer_paise: settings.offer_enabled ? settings.offer_paise : 0,
     max_computers: MAX_COMPUTERS, students };
 }
 
@@ -1232,7 +1320,7 @@ async function parentConsent(request, env, parent) {
   const body = await readJson(request);
   const stu = await ownStudent(env, parent, body.student);
   const settings = await loadSettings(env.DB);
-  if (body.agree !== true || body.notice_version !== NOTICE_VERSION) {
+  if (body.agree !== true || body.notice_version !== noticeVersion(settings)) {
     throw new HttpError(400, 'not_agreed', 'Please read and agree to the notice first.');
   }
   let consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
@@ -1240,7 +1328,7 @@ async function parentConsent(request, env, parent) {
   if (!razorpayReady(env)) throw new HttpError(503, 'payment_unavailable', 'Payments are not available right now. Please try again later.');
   if (!consent || consent.status !== 'agreed') {
     await env.DB.prepare("INSERT INTO consents (account_id, parent_id, notice_version, status, agreed_at) VALUES (?, ?, ?, 'agreed', ?)")
-      .bind(stu.account_id, parent.id, NOTICE_VERSION, now()).run();
+      .bind(stu.account_id, parent.id, noticeVersion(settings), now()).run();
     consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
   }
   const t = now();
@@ -1310,10 +1398,11 @@ async function parentLink(request, env, parent) {
   await env.DB.prepare('INSERT INTO links (id, account_id, label, win_hash, board_hash, linked_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, stu.account_id, label || null, ids.win || null, ids.board || null, t, t).run();
   const moved = body.claim_legacy === true ? await transferLegacy(env.DB, ids, stu.account_id) : 0;
-  const acc = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(stu.account_id).first();
   const settings = await loadSettings(env.DB);
+  const offer = await welcomeOffer(env, settings, parent, stu.account_id, ids);
+  const acc = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(stu.account_id).first();
   return reply({ state: 'linked', account: acc.id, token: await linkTokenFor(env, id), balance_paise: acc.balance,
-    moved_paise: moved, student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) });
+    moved_paise: moved, offer, student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) });
 }
 
 async function parentUnlink(request, env, parent) {

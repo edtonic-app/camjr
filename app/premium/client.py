@@ -91,6 +91,7 @@ class Hello:
     legacy_balance_paise: int = 0      # credit from before accounts, offered to the parent
     notice_version: str = ""
     moved_paise: int = 0               # after linking: how much of that credit moved to the child
+    offer: dict | None = None          # after linking: the welcome offer, {paise} added or {refused: why} (0.38.0)
 
     @property
     def linked(self) -> bool:
@@ -263,7 +264,8 @@ class PremiumClient:
             name = str((d.get("student") or {}).get("first_name") or "")
             self._save(d["account"], d["token"], name)
             return Hello("linked", d["account"], int(d.get("balance_paise") or 0), name, str(d.get("consent") or "active"),
-                         _levels(d.get("levels")), moved_paise=int(d.get("moved_paise") or 0))
+                         _levels(d.get("levels")), moved_paise=int(d.get("moved_paise") or 0),
+                         offer=d.get("offer") or None)
         self.forget()
         return Hello("needs_sign_in", legacy_balance_paise=int(d.get("legacy_balance_paise") or 0),
                      notice_version=str(d.get("notice_version") or ""))

@@ -193,3 +193,16 @@ CREATE TABLE IF NOT EXISTS usage_meta (
   inr_per_usd REAL NOT NULL,
   topic       TEXT
 );
+
+-- 0.38.0: the welcome offer, once per parent, UPI ID and computer (unique keys). Scrambled values only.
+CREATE TABLE IF NOT EXISTS welcome_offers (
+  parent_id   TEXT PRIMARY KEY REFERENCES parents(id),
+  vpa_hash    TEXT NOT NULL UNIQUE,
+  win_hash    TEXT UNIQUE,
+  board_hash  TEXT UNIQUE,
+  account_id  TEXT NOT NULL REFERENCES accounts(id),
+  payment_id  TEXT,
+  amount      INTEGER NOT NULL,              -- paise added on top of the consent payment
+  at          INTEGER NOT NULL,
+  removed_at  INTEGER                        -- the payment was refunded
+);

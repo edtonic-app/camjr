@@ -17,8 +17,9 @@ from __future__ import annotations
 from functools import partial
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QInputDialog,
-                               QLineEdit, QSpinBox, QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame,
+                               QInputDialog, QLineEdit, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from app.config import APP_VERSION
 from app.premium import rupees
@@ -371,11 +372,20 @@ class LevelsDialog(QDialog):
         super().__init__(parent)
         from app.config import SUBJECTS
         self.setWindowTitle("Premium - tutor models, multiplier and top-ups")
-        self.resize(980, 820)
+        area = self.screen().availableGeometry()
+        self.resize(min(1000, area.width() - 40), min(900, area.height() - 60))
         self.src = settings
         self.subjects = [(code, name) for code, name, _ in SUBJECTS]
         self.levels = settings.get("levels") or []
-        v = QVBoxLayout(self)
+        outer = QVBoxLayout(self)       # 0.38.0: the settings scroll, so Save is in view on a small screen
+        inside = QWidget()
+        v = QVBoxLayout(inside)
+        v.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(inside)
+        outer.addWidget(scroll, 1)
 
         # What learners pay - first, because the owner changes it most.
         top = QFormLayout()
@@ -462,11 +472,20 @@ class LevelsDialog(QDialog):
         tf.addRow("Smallest top-up (₹)", self.topup_min)
         tf.addRow("Largest top-up (₹)", self.topup_max)
         tf.addRow("", self.topup_upi)
+        self.offer_on = QCheckBox("Welcome offer: a parent's consent payment gives the child this much in total (once per parent)")
+        self.offer_on.setChecked(bool(settings.get("offer_enabled")))
+        self.offer_total = QDoubleSpinBox(); self.offer_total.setRange(1, 1000); self.offer_total.setValue(settings.get("offer_paise", 5000) / 100)
+        self.offer_limit = QSpinBox(); self.offer_limit.setRange(0, 100000); self.offer_limit.setValue(int(settings.get("offer_month_limit", 500)))
+        self.consent_pay = QDoubleSpinBox(); self.consent_pay.setRange(1, 1000); self.consent_pay.setValue(settings.get("consent_paise", 1000) / 100)
+        tf.addRow("Parent's consent payment (₹)", self.consent_pay)
+        tf.addRow("", self.offer_on)
+        tf.addRow("Welcome credit in total (₹)", self.offer_total)
+        tf.addRow("Welcome offers in a month, at most", self.offer_limit)
         v.addLayout(tf)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
-        v.addWidget(bb)
+        outer.addWidget(bb)
 
     def _margin_note(self):
         m = self.margin.value()
@@ -516,7 +535,9 @@ class LevelsDialog(QDialog):
             raise ValueError("Amount buttons: at most 6, each between the smallest and the largest top-up.")
         out = {k: val for k, val in self.src.items() if k != "levels"}
         return {**out, "topup_enabled": self.topup_on.isChecked(), "topup_amounts_paise": amounts, "topup_min_paise": lo,
-                "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "levels": levels, "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
+                "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "levels": levels,
+                "consent_paise": round(self.consent_pay.value() * 100), "offer_enabled": self.offer_on.isChecked(),
+                "offer_paise": round(self.offer_total.value() * 100), "offer_month_limit": self.offer_limit.value(), "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),
                 "starter_paise": round(self.starter.value() * 100), "test_price_paise": round(self.test.value() * 100),
                 "rate_per_minute": self.rate.value()}
 

@@ -122,7 +122,7 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).join()")
-check(navs.startswith("today,curriculum,practice,history,family,credits,settings"), f"the seven destinations, once each ({navs})")
+check(navs.startswith("today,curriculum,practice,history,family,credits,help,settings"), f"the eight destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
 check(until(lambda: js("document.querySelectorAll('.subject-row').length === 3 && document.querySelectorAll('.stat-card').length === 4")),
@@ -236,7 +236,7 @@ shot("08-settings-top")
 os.environ.pop("CAMJR_LESSONS", None)
 
 # Tutor level in the sidebar, and Credit usage (sample figures; the test never calls the server)
-js("var s=document.querySelector('[data-change=level]'); s.value='premium'; s.dispatchEvent(new Event('change', {bubbles: true}))")
+js("document.querySelector('#side [data-level=premium]').click()")
 check(until(lambda: settings.get("tutor_level") == "premium"), "the sidebar level is saved")
 from app.premium import client as premium_client  # noqa: E402
 
@@ -278,6 +278,17 @@ check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeigh
 shot("10-short-window")
 win.resize(1440, 920)
 
+# 0.38.0: Help, and a learner's computer that is still waiting for its topics
+js("go('help')")
+check(until(lambda: js("document.querySelectorAll('.help-card').length === 6 && document.querySelectorAll('[data-video]').length === 2")), "Help lists its six cards and two videos")
+shot("08a-help")
+win.resize(1366, 700)
+js("S.shell.role='student'; S.today={curriculum:false, greeting:'Good morning', name:'Aarav', date:'12 Dec'}; S.active='today'; renderSide(); renderTop(); put(renderToday(S.today, null))")
+check(js("!!document.querySelector('.topics-wait') && document.querySelector('#topbar [data-act=suggested]').disabled"), "waiting for topics: nothing to press")
+check(js("var s=document.querySelector('#side'); s.scrollHeight <= s.clientHeight + 1"), "the menu fits at 700 high")
+shot("08b-topics")
+win.resize(1440, 920)
+
 # The support tools open the classic Settings page, and the sidebar leads back
 js("go('settings')")
 until(lambda: js("!!document.querySelector('.settings-footer')"))
@@ -287,10 +298,10 @@ js("document.querySelector('#side [data-nav=settings]').click()")
 check(until(lambda: not win._right.isVisible()), "Settings in the sidebar returns to the new page")
 
 # Theme: light is the default (0.32.3), so the first switch goes to dark and the second back to light
-js("document.querySelector('#topbar [data-act=theme]').click()")
+js("document.querySelector('#side [data-theme-pick=dark]').click()")
 check(until(lambda: settings.get("ui_theme") == "dark"), "dark theme switch is saved")
 check(until(lambda: js("document.body.classList.contains('t-dark')")), "page switched to dark")
-js("document.querySelector('#topbar [data-act=theme]').click()")
+js("document.querySelector('#side [data-theme-pick=light]').click()")
 check(until(lambda: settings.get("ui_theme") == "light"), "theme switch is saved")
 check(until(lambda: js("document.body.classList.contains('t-light')")), "page switched to light")
 shot("11-overview-light")
