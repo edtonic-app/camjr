@@ -1042,6 +1042,18 @@ test('lessons: the Hint and "I don\'t know this" buttons get their own instructi
   assert.ok(dunno.includes('SAID THEY DO NOT KNOW THIS') && !dunno.includes('NOW SENT'));
 });
 
+test('lessons: a progress update is its own line in the credit list, and the app is told the two numbers (0.39.0)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-LSU'), hex('board-LSU'));
+  await lessonMsg(a.data.token, { session_ref: 'S9-MATH-UPD' });
+  await lessonMsg(a.data.token, { session_ref: 'S9-MATH-UPD', report: true, update: true, messages: [{ role: 'user', content: 'END SESSION' }] });
+  const me = (await call('/v1/me', { token: a.data.token })).data;
+  assert.deepEqual(me.progress, { suggest: 5, auto: 15 });
+  assert.ok(me.recent.some((r) => r.progress === 'S9-MATH-UPD'));
+  assert.ok(me.recent.some((r) => r.lesson === 'S9-MATH-UPD'));
+});
+
 test("lessons: the learner's session plan sets the minutes and the order (0.28.0)", async () => {
   await publish();
   const p = await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {

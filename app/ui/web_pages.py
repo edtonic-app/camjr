@@ -4,13 +4,14 @@ Like web_api: plain Python on top of app.core, no Qt, JSON-ready dicts, and only
 """
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
-from app.core import chapters, curriculum, lesson_tools, pathway, planner, scoring, session_plan, sessions
+from app.core import chapters, curriculum, lesson_tools, pathway, planner, preparation, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
-from app.premium import notebook
+from app.premium import notebook, progress
 from app.premium.ending import _for_student
 from app.premium.client import client_for
 from app.premium.lesson import END_TEXT, START_TEXT, lesson_mode
@@ -19,20 +20,20 @@ from app.ui.web_api import SUBJECT_KEYS, TYPE_WORD, lesson_title, short_title
 NAMES = {"MATH": "Mathematics", "ENG": "English", "SCI": "Science"}
 DATE_FORMATS = (("03 Nov 2026", "%d %b %Y"), ("03/11/2026", "%d/%m/%Y"), ("11/03/2026", "%m/%d/%Y"),
                 ("2026-11-03", "%Y-%m-%d"))
-# 0.36.0 plain words. "Mastered" is only ever a confirmed mastery (passed twice, on different days).
-STATUS_WORD = {"not_started": "Not started", "introduced": "In progress", "practising": "In progress",
-               "demonstrated_understanding": "Passed once", "needs_review": "Needs review"}
-STATUS_TONE = {"introduced": "learning", "practising": "learning", "demonstrated_understanding": "provisional",
-               "needs_review": "missing"}
+# 0.39.0: nothing is ever "mastered". The words are the preparation map's (app/core/preparation.py).
+STATE_TONE = {"starting": "learning", "help": "learning", "own": "provisional", "strong": "mastered"}
 
 
-def _status(o: dict) -> tuple[str, str]:
-    if o.get("mastery_stage") == "confirmed":
-        return "Mastered", "mastered"
-    if o.get("mastery_stage") == "provisional":
-        return "Passed once", "provisional"
-    key = o.get("status") or "not_started"
-    return STATUS_WORD.get(key, key.replace("_", " ").capitalize()), STATUS_TONE.get(key, "")
+def _status(o: dict, cells: dict) -> tuple[str, str]:
+    cell = cells.get(o["lo_id"])
+    state = preparation.best(cell) if cell else "new"
+    if (o.get("status") or "") == "needs_review":
+        return "Needs review", "missing"
+    if state != "new":
+        return preparation.WORD[state], STATE_TONE[state]
+    if (o.get("status") or "not_started") != "not_started":
+        return "In progress", "learning"
+    return "Not started", ""
 
 
 def _open_errors(db) -> list[dict]:
@@ -56,13 +57,14 @@ def overview(ctx) -> dict:
         code = _subject_of(db, e["lo_id"])
         per_subject_errors[code] = per_subject_errors.get(code, 0) + 1
     subjects, in_progress, passed, due = [], [], [], 0
-    total = started = mastered = 0
+    total = started = strong = 0
+    cells = preparation.cells(db)
     for code, _, _ in SUBJECTS:
         objs = curriculum.objectives(db, code)
         s = sum(1 for o in objs if chapters.bucket(o) != "not_started")
         total += len(objs)
         started += s
-        mastered += sum(1 for o in objs if o.get("mastery_stage") == "confirmed")
+        strong += sum(1 for o in objs if o["lo_id"] in cells and preparation.best(cells[o["lo_id"]]) == "strong")
         due += sum(1 for o in objs if o.get("retention_status") == "due")
         subjects.append({"code": code, "key": SUBJECT_KEYS[code], "name": NAMES[code], "total": len(objs),
                          "started": s, "pct": round(100 * s / len(objs), 1) if objs else 0,
@@ -71,21 +73,36 @@ def overview(ctx) -> dict:
             bucket = chapters.bucket(o)
             if bucket == "not_started":
                 continue
-            word, tone = _status(o)
+            word, tone = _status(o, cells)
             row = {"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
                    "subject_code": code, "subject_name": NAMES[code], "status": word, "tone": tone}
-            if bucket in ("mastered", "provisional"):
+            if tone in ("mastered", "provisional"):
                 passed.append((o.get("confirmed_at") or o.get("provisional_at") or "", row))
             else:
                 in_progress.append(row)
-    return {"route": _route(db, errors),
-            "stats": {"started": started, "total": total, "mastered": mastered, "due": due, "gaps": len(errors)},
+    return {"route": _route(db, errors, cells),
+            "waiting": _waiting(ctx), "lesson": lesson_mode(),
+            "stats": {"started": started, "total": total, "mastered": strong, "due": due, "gaps": len(errors)},
             "subjects": subjects, "in_progress": in_progress[:5], "in_progress_total": len(in_progress),
             "passed": [r for _, r in sorted(passed, key=lambda p: p[0], reverse=True)[:5]], "passed_total": len(passed),
             "planner": bool(planner.config(ctx.settings).get("enabled", True))}
 
 
-def _route(db, errors: list[dict], limit: int = 40) -> list[dict]:
+def _waiting(ctx) -> list[dict]:
+    """Open lessons whose new answers have not been counted: the Overview offers Update my progress."""
+    db = ctx.db
+    if not lesson_mode():
+        return []
+    suggest = progress.rules(ctx.settings)["suggest"]
+    out = []
+    for w in progress.waiting(db)[:3]:
+        s = sessions.get_session(db, w["session_id"])
+        out.append({**w, "title": lesson_title(db, s)[0], "subject_name": s["subject_name"],
+                    "suggest": w["new_answers"] >= suggest})
+    return out
+
+
+def _route(db, errors: list[dict], cells: dict, limit: int = 40) -> list[dict]:
     """The stops on Overview's route (0.29.0): what is due, has an open gap or is under way, then what is mastered
     and the next one suggested. Only objectives the records or the recommendations point to."""
     gaps = {e["lo_id"] for e in errors}
@@ -95,11 +112,11 @@ def _route(db, errors: list[dict], limit: int = 40) -> list[dict]:
         for o in curriculum.objectives(db, code):
             begun = chapters.bucket(o) != "not_started"
             due = o.get("retention_status") == "due"
-            mastered = o.get("mastery_stage") == "confirmed"
+            mastered = o["lo_id"] in cells and preparation.best(cells[o["lo_id"]]) == "strong"
             if not (begun or due or o["lo_id"] in gaps or o["lo_id"] in next_ids):
                 continue
             tags = [t for t, on in (("started", begun), ("mastered", mastered), ("due", due), ("gap", o["lo_id"] in gaps)) if on]
-            word, tone = _status(o)
+            word, tone = _status(o, cells)
             rank = 0 if due else 1 if o["lo_id"] in gaps else 3 if mastered else 2 if begun else 4
             stops.append((rank, {"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
                                  "subject_name": NAMES[code], "status": "Revision due" if due else word,
@@ -111,10 +128,11 @@ def _route(db, errors: list[dict], limit: int = 40) -> list[dict]:
 def curriculum_map(ctx) -> dict:
     db = ctx.db
     rows, strands = [], {}
+    cells = preparation.cells(db)
     for code, _, _ in SUBJECTS:
         for o in curriculum.objectives(db, code):
             strand = chapters.strand_of(code, o["lo_code"], o.get("topic_name") or "")
-            word, tone = _status(o)
+            word, tone = _status(o, cells)
             rows.append({"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o),
                          "text": o.get("lo_text") or "", "subject_code": code, "subject_name": NAMES[code],
                          "strand": strand, "status": word, "tone": tone})
@@ -153,13 +171,58 @@ def practice(ctx) -> dict:
     return {"recommended": recommended, "mistakes": mistakes, "subjects": subjects, "topics": topics}
 
 
+def preparation_map(ctx) -> dict:
+    """My preparation: by chapter, each objective against Know it / Use it / Explain it (0.39.0)."""
+    db = ctx.db
+    cells = preparation.cells(db)
+    lessons = {}                       # lo_id -> the open lesson on it, newest first
+    suggest = progress.rules(ctx.settings)["suggest"]
+    for s in sessions.unfinished_sessions(db):
+        row = db.student.execute("SELECT lo_id FROM session_objectives WHERE session_id=? AND role='primary'",
+                                 (s["session_id"],)).fetchone()
+        if row:
+            lessons.setdefault(row[0], {"session_id": s["session_id"], "new_answers": progress.new_answers(db, s["session_id"])})
+    nothing = {k: "new" for k in preparation.COLUMNS} | {"tried": 0}
+    topics = []
+    for code, _, _ in SUBJECTS:
+        chapters_: dict = {}
+        for o in curriculum.objectives(db, code):
+            chapters_.setdefault(o.get("topic_name") or NAMES[code], []).append(o)
+        for name, objs in chapters_.items():
+            ids = [o["lo_id"] for o in objs]
+            mine = [lessons[i] for i in ids if i in lessons]
+            if not mine and not any(i in cells for i in ids):
+                continue
+            last = db.student.execute(
+                "SELECT s.summary_json, s.report_attached_at FROM learning_sessions s JOIN session_objectives so "
+                f"ON so.session_id=s.session_id WHERE so.lo_id IN ({','.join('?' * len(ids))}) AND s.summary_json IS NOT NULL "
+                "AND s.status IN ('completed','partial') ORDER BY s.report_attached_at DESC LIMIT 1", ids).fetchone()
+            try:
+                summary = json.loads(last[0]) if last else {}
+            except (TypeError, ValueError):
+                summary = {}
+            news = sum(w["new_answers"] for w in mine)
+            open_one = max(mine, key=lambda w: w["new_answers"], default=None)
+            topics.append({
+                "subject_code": code, "subject_name": NAMES[code], "name": name, "new_answers": news,
+                "suggest": bool(open_one) and open_one["new_answers"] >= suggest,
+                "session_id": open_one["session_id"] if open_one else None,
+                "updated": ctx.fmt_date(last[1], True) if last and last[1] else "",
+                "try_next": _for_student((summary or {}).get("student_next")),
+                "stamp": (last[1] if last else "") or "",
+                "rows": [{"lo_id": o["lo_id"], "title": short_title(o), "text": o.get("lo_text") or "",
+                          **cells.get(o["lo_id"], nothing)} for o in objs]})
+    topics.sort(key=lambda t: (t["new_answers"] > 0, t["stamp"]), reverse=True)
+    return {"topics": topics, "words": preparation.WORD, "lesson": lesson_mode()}
+
+
 def _status_label(r: dict) -> str:
     if r.get("ended_without_report") and r["status"] == "awaiting_report":
         return "ended - report missing"
     return r["status"].replace("_", " ")
 
 
-OUTCOME = {"completed": ("Completed", "mastered"), "partial": ("Partly done", "provisional"),
+OUTCOME = {"completed": ("Progress saved", "mastered"), "partial": ("Partly done", "provisional"),
            "awaiting_report": ("Waiting for report", "learning"), "in_progress": ("Not finished", "learning"),
            "prepared": ("Not finished", "learning"), "abandoned": ("Abandoned", "")}
 
@@ -230,13 +293,14 @@ def family(ctx, days: int = 30) -> dict:
     for e in errors:
         by_lo[e["lo_id"]] = by_lo.get(e["lo_id"], 0) + 1
     strengths, readiness, support_ = [], [], []
+    cells = preparation.cells(db)
     for code, _, _ in SUBJECTS:
         recs = pathway.recommend(db, code, limit=1)
         next_id = recs[0]["lo_id"] if recs else None
         for r in recs:
             support_.append({"subject_name": NAMES[code], "text": f"{r['action']} {r['lo_code']} - {r['reason']}"})
         for o in curriculum.objectives(db, code):
-            word, tone = _status(o)
+            word, tone = _status(o, cells)
             if o.get("mastery_stage") in ("confirmed", "provisional"):
                 strengths.append({"subject_name": NAMES[code], "code": o["lo_code"], "title": short_title(o),
                                   "status": word})

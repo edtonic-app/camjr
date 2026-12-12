@@ -34,10 +34,11 @@ def test_notes_written_for_the_adult_are_not_shown_to_the_learner(env):
     assert "ADULT-ONLY" not in json.dumps(d) and d["well"] == "You set it out well."
 
 
-def test_only_a_confirmed_mastery_is_called_mastered():
-    assert web_pages._status({"mastery_stage": "confirmed"}) == ("Mastered", "mastered")
-    assert web_pages._status({"mastery_stage": "provisional"}) == ("Passed once", "provisional")
-    assert web_pages._status({"status": "demonstrated_understanding"})[0] == "Passed once"
+def test_nothing_is_called_mastered():
+    cell = {1: {"know": "strong", "use": "new", "explain": "new"}}
+    assert web_pages._status({"lo_id": 1, "mastery_stage": "confirmed"}, cell) == ("Still strong", "mastered")
+    assert web_pages._status({"lo_id": 2, "mastery_stage": "confirmed", "status": "demonstrated_understanding"}, cell) == ("In progress", "learning")
+    assert web_pages._status({"lo_id": 1, "status": "needs_review"}, cell) == ("Needs review", "missing")
 
 
 def test_overview_and_practice_data(env):

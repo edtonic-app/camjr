@@ -21,7 +21,7 @@ from app.ui.lesson_view import ChatView
 from app.ui import web_api
 from app.premium.client import PremiumError, client_for
 from app.premium.lesson import GATE_CODES, LessonChat, LessonError, friendly, noted
-from app.premium import ending, notebook
+from app.premium import ending, notebook, progress
 from app.ui.widgets import ask, banner, button, clear_layout, hrow, label, run_responsive, show_error, toast, warn
 
 
@@ -70,8 +70,7 @@ class LessonPanel(QWidget):
         self.send_btn = button("Send", "Primary", self._send_clicked)
         self.end_btn = button("End session && save", None, self._end,
                               "The tutor writes the report of this session and the app records your progress.")
-        self.later_btn = button("Leave for later", None, self._later,
-                                "Your chat is saved on this computer. Open it again from Home > Unfinished sessions.")
+        self.later_btn = button("Exit", None, self._later, "Your work is saved. Carry on from Overview when you like.")
         v.addLayout(hrow(self.later_btn, None, self.end_btn, self.send_btn))
         self.input.installEventFilter(self)
         self._picture = ""
@@ -171,6 +170,7 @@ class LessonPanel(QWidget):
             self._enable(False)
             return False
         a = self.account
+        progress.keep_rules(self.ctx.settings, a.progress)
         subject = self.session["subject_code"]
         self.level.blockSignals(True)
         self.level.clear()
@@ -412,6 +412,10 @@ class LessonPanel(QWidget):
     def _later(self) -> None:
         if self.chat:
             self.chat.save()                  # the session stays open: Home > Unfinished sessions brings the chat back
-        toast(self, "Your lesson is saved. Open it again from Home.")
+        self.page.session_id = None                   # left properly: starting another lesson asks nothing
+        self.page.go(0)
         self.ctx.notify("session")
-        self.ctx.navigate.emit("home", None)
+        self.ctx.navigate.emit("home", None)          # 0.39.0: straight to Overview, no questions
+        web = getattr(self.page.window(), "web", None)
+        if web is not None and self.chat and self.chat.started:
+            web.bridge.auto_progress(self.chat.session_id)

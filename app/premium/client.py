@@ -72,6 +72,7 @@ class Account:
     linked: bool = True
     student: str = ""          # the child's first name
     consent: str = "active"    # none, agreed, active, withdrawn
+    progress: dict = field(default_factory=dict)      # 0.39.0: {suggest, auto} answers for Update my progress
 
     @property
     def premium(self) -> bool:
@@ -277,7 +278,8 @@ class PremiumClient:
                       int(t.get("min_paise") or 0), int(t.get("max_paise") or 0))
         return Account(d["account"], int(d.get("balance_paise") or 0), _levels(d.get("levels")), False,
                        list(d.get("recent") or []), topup, bool(d.get("blocked")), bool(d.get("linked", True)),
-                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"))
+                       str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"),
+                       dict(d.get("progress") or {}))
 
     def menu(self, have: int = 0) -> dict:
         """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""

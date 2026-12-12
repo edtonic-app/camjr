@@ -149,7 +149,7 @@ def week_plan(db: Database, settings: Settings, today: date | None = None) -> li
             due, code, o = item
             if due <= d.day and o["lo_id"] not in used:
                 d.items.append(PlanItem(d.day, code, o["lo_id"], o["lo_code"], o["lo_text"], "Revise", "retrieval",
-                                        f"Mastered earlier; a quick retrieval check is due {due:%d %b}."))
+                                        f"You did well on this earlier; a quick check is due {due:%d %b}."))
                 used.add(o["lo_id"])
                 revision.remove(item)
                 slots -= 1

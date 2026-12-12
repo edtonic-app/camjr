@@ -419,9 +419,9 @@ class MainWindow(QMainWindow):
         holder.sidebar = 0 if on else SIDEBAR_WIDTH
         holder.relayout()
 
-    def start_session(self, subject: str, lo_id: int, session_type: str | None):
+    def start_session(self, subject: str, lo_id: int, session_type: str | None, fresh: bool = False):
         from app.core import sessions
-        paused = sessions.open_session_for(self.ctx.db, lo_id, session_type)
+        paused = None if fresh else sessions.open_session_for(self.ctx.db, lo_id, session_type)
         if paused is not None:
             self.show_page("session", {"resume": paused})
             return
