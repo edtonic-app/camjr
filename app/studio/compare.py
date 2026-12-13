@@ -70,7 +70,8 @@ def bodies(lib: Library, lo_code: str, mode: str, session_type: str) -> list[tup
 
 
 def run(lib: Library, lo_code: str, mode: str, session_type: str, messages: list[str], client, *, model: str = "",
-        progress=lambda text: None, stop_on=lambda exc: False) -> dict:
+        thinking: str = "", max_tokens: int = 2000, level: str = "", progress=lambda text: None,
+        stop_on=lambda exc: False) -> dict:
     """Plays the messages against each way. An error ends that column only, unless stop_on says it would end them all."""
     said = [str(m).strip()[:2000] for m in messages if str(m).strip()][:MAX_MESSAGES]
     subject = prompts.objective_of(lib, lo_code)["subject"]
@@ -89,7 +90,7 @@ def run(lib: Library, lo_code: str, mode: str, session_type: str, messages: list
                 progress(f"{LABELS[key]}: message {n} of {len(said)}")
                 history.append({"role": "user", "content": text})
                 reply = client.ai("prompt_test", [{"role": "system", "content": system}] + history, subject=subject,
-                                  file=lo_code, max_tokens=2000, model=model or None)
+                                  file=lo_code, max_tokens=max_tokens, model=model or None, thinking=thinking)
                 history.append({"role": "assistant", "content": reply["text"]})
                 cost += float(reply.get("cost_inr") or 0)
                 column["turns"].append({"you": text, "tutor": reply["text"]})
@@ -97,4 +98,4 @@ def run(lib: Library, lo_code: str, mode: str, session_type: str, messages: list
             column["error"] = str(exc)[:400]
             if stop_on(exc):
                 stopped = str(exc)[:400]
-    return {"lo_code": lo_code, "mode": mode, "model": model, "messages": said, "columns": columns, "cost_inr": round(cost, 2)}
+    return {"lo_code": lo_code, "mode": mode, "model": model, "level": level, "messages": said, "columns": columns, "cost_inr": round(cost, 2)}

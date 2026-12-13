@@ -116,6 +116,22 @@ def _tidy(p: dict, cue: bool) -> dict:
     return {**p, "say": say, "blocks": found}
 
 
+_PAGE_LINE = re.compile(r"^(#|\?|\d+[.)]\s|=|\||\( ?\)|\[|<)")
+LOOSE_SPEECH_WORDS = 90
+
+
+def _untagged_speech(rest: str) -> tuple[str, str]:
+    """(what to say, what stays for the screen). Short ordinary sentences outside the tags are what the tutor meant to say."""
+    if "<svg" in rest.lower() or "[passage]" in rest.lower():
+        return "", rest
+    lines = [line.strip() for line in rest.splitlines() if line.strip()]
+    talk = [line for line in lines if not _PAGE_LINE.match(line)]
+    words = sum(len(line.split()) for line in talk)
+    if not talk or words > LOOSE_SPEECH_WORDS:
+        return "", rest
+    return _plain(" ".join(talk)), "\n".join(line for line in lines if _PAGE_LINE.match(line))
+
+
 def _read(content: str) -> dict:
     """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
     text = POWERUP.sub("", REPORT.sub("", content or "")).strip()
@@ -130,11 +146,14 @@ def _read(content: str) -> dict:
             m = re.search(r"action\s*=\s*[\"']?(\w+)", board.group(1))
             action = m.group(1).lower() if m and m.group(1).lower() in ACTIONS else "next"
         rest = STATE.sub("", BOARD.sub("", SAY.sub("", text))).strip()
+        spoken = _plain(say.group(1)) if say else ""
+        if not spoken:                               # the words were written without <say>: they are still heard
+            spoken, rest = _untagged_speech(rest)
         extra = blocks(rest)                         # anything written outside the marks still reaches the learner
         found = blocks(board.group(2)) if board else []
         if extra and action == "keep":
             action = "add"
-        return {"say": _plain(say.group(1)) if say else "", "action": action, "blocks": found + extra,
+        return {"say": spoken, "action": action, "blocks": found + extra,
                 "state": state_word, "heard": heard}
     # no marks at all (an older reply, or the model ignored the format)
     m = re.match(r"([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$", text)

@@ -1395,7 +1395,7 @@ test('lessons: the lean lesson leads with the goal, has no plan, and asks for th
   await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
   assert.equal((await lessonMsg(a.data.token, { screen: 'notebook3' })).status, 200);
   const everyday = ai.calls.at(-1).body.messages[0].content;
-  for (const has of ['about 40 words', 'NOTES-HERE', '<goal>', '<say>', '<heard>']) assert.ok(everyday.includes(has), has);
+  for (const has of ['never empty', 'about 40 words', 'NOTES-HERE', '<goal>', '<say>', '<heard>']) assert.ok(everyday.includes(has), has);
   for (const not of ['<plan>', '<report>', 'PERSONA-TEXT', 'student_well', 'CHANGING THE QUESTION']) assert.ok(!everyday.includes(not), not);
   assert.equal((await lessonMsg(a.data.token, { screen: 'notebook3', report: true })).status, 200);
   const ending = ai.calls.at(-1).body.messages[0].content;

@@ -123,7 +123,7 @@ async function studioAi(request, env, h, user) {
 
   const maxTokens = Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? Math.min(body.max_tokens, MAX_OUT) : 4000;
   // 0.43.0: thinking level, only when Studio asks for one. Without it the call is exactly as before.
-  const thinking = ['low', 'medium', 'high'].includes(body.thinking) ? body.thinking : '';
+  const thinking = ['off', 'low', 'medium', 'high'].includes(body.thinking) ? body.thinking : '';
   let data;
   try {
     const res = await fetch(env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions', {
@@ -131,7 +131,7 @@ async function studioAi(request, env, h, user) {
       headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
         'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr Studio' },
       body: JSON.stringify({ model, messages: body.messages, max_tokens: maxTokens,
-        ...(thinking ? { reasoning: { effort: thinking, exclude: true } } : {}) }),
+        ...(thinking ? { reasoning: thinking === 'off' ? { enabled: false } : { effort: thinking, exclude: true } } : {}) }),
       signal: AbortSignal.timeout(240000),
     });
     data = await res.json().catch(() => null);
@@ -263,6 +263,10 @@ export async function studioRoutes(request, env, path, h) {
   }
   if (path === '/v1/studio/ai' && m === 'POST') return studioAi(request, env, h, user);
   if (path === '/v1/studio/usage' && m === 'GET') return usageList(request, env, h, user);
+  if (path === '/v1/studio/levels' && m === 'GET') {
+    if (!user.permissions.includes('prompts_edit')) need(user, h, 'settings');
+    return h.reply({ levels: h.lessonModels(await h.loadSettings(env.DB)) });
+  }
   if (path === '/v1/studio/reports' && m === 'GET') return learnerReports(env, h, user);
   if (path === '/v1/studio/accounting' && m === 'GET') return accounting(request, env, h, user);
   if (path === '/v1/studio/users' && (m === 'GET' || m === 'PUT')) return users(request, env, h, user);

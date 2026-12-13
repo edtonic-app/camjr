@@ -160,6 +160,10 @@ class StudioClient(AdminClient):
             body["thinking"] = thinking
         return self._admin("POST", "/v1/studio/ai", body, timeout=AI_TIMEOUT)
 
+    def levels(self) -> list[dict]:
+        """The models learners get, by level: [{id, name, thinking, max_tokens, models: {subject: model}}]."""
+        return self._admin("GET", "/v1/studio/levels")["levels"]
+
     def reports(self) -> list[dict]:
         return self._admin("GET", "/v1/studio/reports")["reports"]
 

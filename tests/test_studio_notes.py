@@ -278,3 +278,12 @@ def test_compare_plays_the_same_messages_four_ways_and_the_lean_switch_reaches_p
         studio.do_save_lesson_style("other")
     studio.do_compare_ways("9Ni.01", mode, ["hello"])
     assert studio.job["error"] == "" and len(studio.do_last_ways("9Ni.01")["columns"]) == 4
+
+    asked = []
+    Client.levels = lambda self: [{"id": "lite", "name": "Lite", "thinking": "low", "max_tokens": 2000,
+                                   "models": {"MATH": "deepseek/deepseek-v4.1-flash"}}]
+    Client.ai = lambda self, task, messages, **kw: asked.append(kw) or {"text": "<say>ok</say>"}
+    assert studio.do_ways_models("9Ni.01")["models"][0][0] == "level:lite"
+    studio.do_compare_ways("9Ni.01", mode, ["hello"], "level:lite")
+    assert asked[-1]["model"] == "deepseek/deepseek-v4.1-flash" and asked[-1]["thinking"] == "low"
+    assert studio.do_last_ways("9Ni.01")["level"] == "Lite"

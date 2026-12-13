@@ -128,6 +128,7 @@ const LEAN_STYLE = [
   'HOW YOUR REPLY IS LAID OUT. What you SAY is read aloud and then gone. The NOTEBOOK stays on screen, is never read aloud, and holds what the learner studies: the question, working, a passage, a drawing. Call it "the screen" to the learner.',
   'Every reply, except the session report, is only these parts:',
   '<say>About 40 words of talk; up to 80 only when absolutely necessary. No data, working or formula only here.</say>',
+  'Every reply has spoken words inside <say>, never empty, even when you are only changing the screen. Nothing you want them to hear goes outside <say>.',
   '<notebook action="new">one item per line</notebook>',
   '<state>open</state>',
   '<heard>right</heard>',
@@ -293,6 +294,12 @@ function normalizeLevels(levels) {
 
 function modelFor(level, subject) {
   return (level.models && level.models[subject]) || '';
+}
+
+/** Studio's Compare runs a lesson on the models learners really get: each level's model, thinking and reply size. */
+function lessonModels(settings) {
+  return settings.levels.map((l) => ({ id: l.id, name: l.name, thinking: l.thinking, max_tokens: l.max_tokens,
+    models: Object.fromEntries(SUBJECTS.map((s) => [s, modelFor(l, s)])) }));
 }
 
 function publicLevels(settings) {
@@ -1708,7 +1715,7 @@ async function admin(request, env, path) {
 
 // ------------------------------------------------------------------ routing
 // what studio.js borrows from here
-const STUDIO = { reply, fail, HttpError, readJson, now, hmac, sameText, loadSettings, requireAdmin, preview: studioPreview, startSignin };
+const STUDIO = { reply, fail, HttpError, readJson, now, hmac, sameText, loadSettings, requireAdmin, preview: studioPreview, startSignin, lessonModels };
 
 export default {
   async fetch(request, env, ctx) {

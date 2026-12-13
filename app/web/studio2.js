@@ -544,32 +544,37 @@ function modesDialog() {
 // Compare: the same messages taught four ways, side by side
 const COMPARE_SAID = "I am ready.\nI do not know what this means.\nWhy?\nGive me one to try.";
 function tutorSaid(text) {
-  const say = /<say>([\s\S]*?)<\/say>/.exec(text), page = /<notebook[^>]*>([\s\S]*?)<\/notebook>/.exec(text);
-  if (!say && !page) return `<pre>${esc(text)}</pre>`;
-  const words = (say?.[1] || "").trim().split(/\s+/).filter(Boolean).length;
+  const say = /<say>([\s\S]*?)(?:<\/say>|(?=<notebook)|(?=<state>)|$)/.exec(text), page = /<notebook[^>]*>([\s\S]*?)(?:<\/notebook>|(?=<state>)|(?=<say>)|$)/.exec(text);
+  const spoken = (say?.[1] || "").trim();
+  const words = spoken.split(/\s+/).filter(Boolean).length;
   const screen = (page?.[1] || "").replace(/<svg[\s\S]*?<\/svg>/g, "[drawing]").trim();
-  return `<div>${esc((say?.[1] || "").trim())} <span class="small muted">(${words} words)</span></div>${screen ? `<pre>${esc(screen)}</pre>` : ""}`;
+  // nothing the AI wrote is hidden: whatever sits outside its tags is shown too
+  let rest = text;
+  for (const tag of [say, page]) if (tag) rest = rest.replace(tag[0], "");
+  rest = rest.replace(/<(state|heard|learned|powerup|session_report)\b[^>]*>[\s\S]*?<\/\1>/g, "").replace(/<\/?(say|notebook)[^>]*>/g, "").trim();
+  return `<div>${words ? esc(spoken) : "<i>No speech tags</i>"} <span class="small muted">(${words} words)</span></div>
+    ${rest ? `<div class="flag">Written outside the tags:<br>${esc(rest)}</div>` : ""}${screen ? `<pre>${esc(screen)}</pre>` : ""}`;
 }
 function compareResults(r) {
   if (!r?.columns) return "";
-  return `<p class="small muted">Run ${day(r.at)} · cost about ${rs(r.cost_inr)} · ${r.model ? esc(r.model.split("/").pop()) : "usual test model"}</p>
+  return `<p class="small muted">Run ${day(r.at)} · cost about ${rs(r.cost_inr)} · ${r.level ? `learners on ${esc(r.level)} · ` : ""}${r.model ? esc(r.model) : "usual test model"}</p>
     <div class="compare">${r.columns.map((c) => `<div class="card"><h2>${esc(c.label)}</h2>
       <div class="small muted">${c.chars ? `${c.chars.toLocaleString("en-IN")} characters sent each turn` : ""}</div>
       ${c.turns.map((t) => `<div class="turn"><div class="me">${esc(t.you)}</div>${tutorSaid(t.tutor)}</div>`).join("")}
       ${c.error ? `<div class="flag">${esc(c.error)}</div>` : ""}</div>`).join("")}</div>`;
 }
 async function showCompare() {
-  const lo = S.lo, last = await api("last_ways", { lo_code: lo });
+  const lo = S.lo, last = await api("last_ways", { lo_code: lo }), choice = await api("ways_models", { lo_code: lo });
   if (lo !== S.lo || !$("#extra")) return;
   S.compareOpen = lo;
-  const models = [["", "Usual test model"], ["anthropic/claude-haiku-5.5", "Haiku 5.5 (cheapest)"], ["anthropic/claude-sonnet-5.5", "Sonnet 5.5 (stronger)"]];
+  const models = choice?.models || [["", "Studio's usual test model"]];
   $("#extra").scrollIntoView?.({ block: "nearest" });
   $("#extra").innerHTML = `<div class="card"><h2>Compare on ${esc(lo)}</h2>
     <p class="small muted">The same messages go to today's lesson, and to the lean lesson with notes, textbook pieces and both. Read them side by side. Learners are not affected. It uses AI credit.</p>
     <label class="f">What the student says, one message per line (up to 6)</label>
     <textarea id="cmp-said" rows="5">${esc(S.cmpSaid ?? last?.messages?.join("\n") ?? COMPARE_SAID)}</textarea>
-    <div class="bar"><select id="cmp-model">${models.map(([v, label]) => opt(v, label, S.cmpModel ?? last?.model ?? "")).join("")}</select>
-      <button class="btn gold" data-act="ways-run">Run the comparison</button></div>${compareResults(last)}</div>`;
+    <div class="bar"><select id="cmp-model">${models.map(([v, label]) => opt(v, label, S.cmpModel ?? models[0][0])).join("")}</select>
+      <button class="btn gold" data-act="ways-run">Run the comparison</button></div>${choice?.problem ? `<div class="flag">${esc(choice.problem)}</div>` : ""}${compareResults(last)}</div>`;
 }
 const chatBox = (id, history, act, title) => `<div class="card"><div class="bar"><h2>${title}</h2><span class="grow"></span><button class="btn small ghost" data-act="clear-chat">Start again</button></div>
   <div class="chat">${history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("")}</div>

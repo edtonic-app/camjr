@@ -990,6 +990,22 @@ class StudioApi:
         return True
 
     @needs("prompts_edit")
+    def do_ways_models(self, lo_code: str):
+        """The choices for Compare: what learners get at each level for this subject, then the usual Studio ones."""
+        subject = prompts.objective_of(self.lib, lo_code)["subject"]
+        out, problem = [], ""
+        try:
+            for v in self.client.levels():
+                if v["models"].get(subject):
+                    out.append([f"level:{v['id']}", f"Learners on {v['name']}: {v['models'][subject]}"])
+        except PremiumError as exc:
+            problem = ("The server has not been updated yet, so learners' models cannot be listed." if exc.code == "not_found"
+                       else f"Learners' models could not be listed: {exc}")
+        out += [["", "Studio's usual test model"], ["anthropic/claude-haiku-5.5", "Haiku 5.5"],
+                ["anthropic/claude-sonnet-5.5", "Sonnet 5.5"]]
+        return {"models": out, "problem": problem}
+
+    @needs("prompts_edit")
     def do_last_ways(self, lo_code: str):
         self.lib.store.refresh()
         return self.lib.store.get("compare", lo_code) or {}
@@ -997,11 +1013,23 @@ class StudioApi:
     @needs("prompts_edit")
     def do_compare_ways(self, lo_code: str, mode: str, messages: list, model: str = ""):
         """The same messages taught four ways. Costs AI credit; changes nothing for learners."""
-        if model and model not in modelchoice.PRICES:
+        level = None
+        if model.startswith("level:"):
+            level = next((v for v in self.client.levels() if v["id"] == model[6:]), None)
+            if not level:
+                raise ApiError("No such tutor level.")
+        elif model and model not in modelchoice.PRICES:
             raise ApiError("Choose a model from the list.")
         if not any(str(m).strip() for m in messages or []):
             raise ApiError("Type at least one thing the student says.")
-        prompts.objective_of(self.lib, lo_code)
+        subject = prompts.objective_of(self.lib, lo_code)["subject"]
+        how = {}
+        if level:
+            model = level["models"].get(subject) or ""
+            if not model:
+                raise ApiError(f"{level['name']} has no model for this subject.")
+            how = {"thinking": level.get("thinking") or "", "max_tokens": int(level.get("max_tokens") or 2000),
+                   "level": level["name"]}
         m = next((m for m in prompts.modes(self.lib) if m["id"] == mode), None)
         if not m:
             raise ApiError("No such learning mode.")
@@ -1011,7 +1039,7 @@ class StudioApi:
         def work(progress):
             def stops(exc):
                 return bool(_KEY_LIMIT.search(str(exc))) or getattr(exc, "code", "") in stop
-            got = compare.run(self.lib, lo_code, mode, session_type, messages, self.client, model=model, progress=progress, stop_on=stops)
+            got = compare.run(self.lib, lo_code, mode, session_type, messages, self.client, model=model, progress=progress, stop_on=stops, **how)
             self.lib.store.write("compare", lo_code, {**got, "at": now()}, action="Compare run", note=lo_code)
             failed = [c for c in got["columns"] if c["error"]]
             return f"Compare finished for {lo_code}" + (f": {len(failed)} of 4 not run" if failed else "") + "."
