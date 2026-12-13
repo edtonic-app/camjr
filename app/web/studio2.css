@@ -18,7 +18,7 @@ button { cursor: pointer; }
 #tabs { height: 36px; display: flex; gap: 2px; padding: 0 12px; background: #0E1525; border-bottom: 1px solid var(--edge); overflow-x: auto; }
 #tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--t4); white-space: nowrap; }
 #tabs button.on { color: var(--t1); border-bottom-color: var(--gold); font-weight: 600; }
-#main { height: calc(100% - 88px); overflow: auto; padding: 16px 20px 80px; }
+#main { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 80px; }
 h1 { font-size: 18px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 12px 0 4px; color: var(--t3); }
 .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .bar .grow { flex: 1; }
@@ -65,9 +65,18 @@ pre { white-space: pre-wrap; word-break: break-word; font: 12.5px/1.55 ui-monosp
 .chat div.me { background: #24365f; margin-left: 15%; }
 .pics { display: flex; flex-wrap: wrap; gap: 10px; }
 .pics figure { margin: 0; width: 220px; } .pics img { width: 100%; border-radius: 8px; }
-#job { position: fixed; left: 16px; bottom: 14px; max-width: 70%; background: var(--elevated); border: 1px solid var(--gold); border-radius: 10px; padding: 8px 14px; z-index: 20; }
+/* what is running sits at the top, full width, where nothing covers it */
+body { display: flex; flex-direction: column; }
+#head, #tabs { flex: none; }
+#job { flex: none; max-height: 30%; overflow: auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--elevated); border-bottom: 2px solid var(--gold); padding: 12px 20px; font-size: 16px; }
+#job .grow { flex: 1 1 320px; }
 #job.error { border-color: var(--coral); }
-#toast { position: fixed; right: 16px; bottom: 14px; max-width: 46%; background: var(--elevated); border: 1px solid var(--gold); border-radius: 10px; padding: 8px 14px; z-index: 40; }
+#job progress, .report progress { width: 100%; height: 10px; accent-color: var(--gold); }
+.report { border-color: var(--gold); }
+.report .leaf .why { flex: 1 1 100%; padding-left: 4px; }
+.tally { display: flex; gap: 18px; flex-wrap: wrap; font-size: 16px; margin: 6px 0 10px; }
+.tally b { font-size: 24px; display: block; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); top: 100px; width: min(720px, 90vw); font-size: 16px; background: var(--elevated); border: 1px solid var(--gold); border-radius: 10px; padding: 8px 14px; z-index: 40; }
 #modal { position: fixed; inset: 0; background: rgba(3,6,14,.7); display: grid; place-items: center; z-index: 30; }
 .dialog { background: var(--surface); border: 1px solid var(--edge); border-radius: 12px; padding: 18px; width: min(860px, 92vw); max-height: 86vh; overflow: auto; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
@@ -84,4 +93,5 @@ details.node > .kids { margin-left: 9px; padding-left: 14px; border-left: 1px so
 .leaf .grow { flex: 1 1 260px; min-width: 0; }
 button.link { background: none; border: 0; padding: 0; color: var(--t1); font: inherit; text-align: left; cursor: pointer; }
 button.link:hover { color: var(--blue); }
-.runbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; border-color: var(--gold); }
+/* stays at the top of the list while you scroll, never over the bottom of it */
+.runbar { position: sticky; top: -16px; z-index: 5; display: flex; align-items: center; gap: 12px; background: var(--elevated); border: 1px solid var(--gold); border-radius: 10px; padding: 10px 14px; margin: 10px 0; font-size: 16px; }

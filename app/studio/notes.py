@@ -256,8 +256,10 @@ def changes(lib: Library, o: dict, found: dict | None = None) -> dict:
     reported = reports_for(lib, o["lo_code"])
     why = [f"{len(reported)} report(s) from learners"] if reported else []
     if not have or not have.get("text"):
-        if (lib.store.get("notes", o["lo_code"]) or {}).get("failed"):
-            return {"state": "failed", "why": ["The last try did not pass the check"] + why}
+        failed = (lib.store.get("notes", o["lo_code"]) or {}).get("failed")
+        if failed:
+            found_wrong = " ".join(failed.get("problems") or [])[:300]
+            return {"state": "failed", "why": [f"The checking AI rejected the last draft. {found_wrong}".strip()] + why}
         if now_is:
             return {"state": "new", "why": ["Not written yet"] + why}
         return {"state": "empty", "why": ["No material: would be written from the syllabus and AI knowledge"] + why}

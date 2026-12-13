@@ -15,12 +15,16 @@ from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
 from app.studio import prompts, publish, sync
-from app.studio.store import Store, StoreError
+from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
 ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError, prompts.PromptError, persona.PersonaError,
           StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError)
+
+
+# what OpenRouter says when the key or the account has no money left
+_KEY_LIMIT = re.compile(r"(?i)key limit|limit exceeded|insufficient (credits|funds)|more credits")
 
 
 class ApiError(Exception):
@@ -603,7 +607,9 @@ class StudioApi:
         reports = sorted(self.lib.store.all("report"), key=lambda r: str(r.get("at")), reverse=True)
         return {"files": self._unread(), "rows": notes.overview(self.lib), "ai": modelchoice.screen(self.lib),
                 "spent": usage.get("spent_inr"), "cap": usage.get("cap_inr"), "reports": reports[:50],
-                "maths_test": self.lib.store.get("config", "maths_test") or {}}
+                "maths_test": self.lib.store.get("config", "maths_test") or {},
+                "last_run": self.lib.store.get("config", "last_run") or {},
+                "job": dict(self.job) if self.job and "items" in self.job else None}
 
     @needs("process")
     def do_estimate(self, rids: list, los: list):
@@ -618,45 +624,75 @@ class StudioApi:
 
     @needs("process")
     def do_run_updates(self, rids: list, los: list):
-        """Nothing is sent to the AI until this is pressed. Notes reach learners only when the owner publishes."""
+        """Nothing is sent to the AI until this is pressed. Notes reach learners only when the owner publishes.
+
+        Every file and objective gets a line saying what happened to it; the last run is kept so it can be read later."""
         titles = {rid: self.lib.require(rid)["title"] for rid in rids}
         if not rids and not los:
             raise ApiError("Tick what you want to run.")
+        names = {o["lo_code"]: o["lo_text"] for o in self.lib.curriculum()["objectives"]}
+        items = [{"id": rid, "kind": "file", "name": titles[rid], "state": "waiting", "why": ""} for rid in rids]
+        items += [{"id": code, "kind": "notes", "name": f"{code} {names.get(code, '')}"[:140], "state": "waiting", "why": ""}
+                  for code in los]
         stop = ("cap_reached", "offline", "studio_signed_out", "not_a_member")
 
         def work(progress):
-            ai, failed, written = self._ai(), [], 0
-            for n, rid in enumerate(rids, start=1):
-                head = f"Reading {n} of {len(rids)}: "
+            job = self.job
+            job["items"] = items
+            ai, stopped = self._ai(), ""
+            for n, item in enumerate(items, start=1):
+                key = item["id"]
+                head = f"{n} of {len(items)}: "
+                job["at"] = n - 1
+                item["state"] = "working"
+                progress(head + key if item["kind"] == "notes" else head + "reading " + item["name"])
                 try:
-                    extract.process(self.lib, rid, ai, self.host.render, self.host.page_texts, progress=lambda t: progress(head + t))
-                    mapping.suggest(self.lib, rid, ai, progress=lambda t: progress(head + t))
-                except PremiumError as exc:
-                    if exc.code in stop:
-                        raise
-                    failed.append(f"{titles[rid]}: {exc}")
-                except ERRORS as exc:
-                    failed.append(f"{titles[rid]}: {exc}")
-            for n, code in enumerate(los, start=1):
-                head = f"Notes {n} of {len(los)}: "
-                try:
-                    got = notes.write(self.lib, code, ai, page_picture=self._page_picture, progress=lambda t: progress(head + t))
+                    if item["kind"] == "file":
+                        extract.process(self.lib, key, ai, self.host.render, self.host.page_texts, progress=lambda t: progress(head + t))
+                        mapping.suggest(self.lib, key, ai, progress=lambda t: progress(head + t))
+                        item["state"] = "done"
+                        continue
+                    had = bool(notes.text_of(self.lib, key))
+                    got = notes.write(self.lib, key, ai, page_picture=self._page_picture, progress=lambda t: progress(head + t))
                     if got["ok"]:
-                        written += 1
+                        item["state"] = "done"
                     else:
-                        failed.append(f"{code}: did not pass the check, old notes kept")
+                        item["state"] = "rejected"
+                        item["why"] = ("The checking AI found: " + " ".join(got["problems"]) +
+                                       (" The older notes are kept." if had else " Nothing was saved."))[:700]
                 except PremiumError as exc:
                     if exc.code == "bad_task":
-                        raise ApiError("The server has not been updated for lesson notes yet. Run “Deploy credits server”, then try again.")
-                    if exc.code in stop:
-                        raise
-                    failed.append(f"{code}: {exc}")
+                        stopped = "The server has not been updated for lesson notes yet. Run “Deploy credits server”, then try again."
+                    elif _KEY_LIMIT.search(str(exc)):
+                        stopped = ("Your OpenRouter key has reached its limit. Raise it at openrouter.ai, under Keys, then press "
+                                   "Run again. Lessons use the same key, so they stop too.")
+                    elif exc.code in stop:
+                        stopped = str(exc)
+                    item["state"], item["why"] = "failed", stopped or str(exc)[:400]
+                    if stopped:
+                        break
                 except ERRORS as exc:
-                    failed.append(f"{code}: {exc}")
-            done = f"{len(rids)} file(s) read, notes written for {written} objective(s). Press Publish when you want learners to get them."
-            if failed:
-                raise ApiError(f"{done} Problems: " + "; ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else ""))
-            return done
+                    item["state"], item["why"] = "failed", str(exc)[:400]
+                except Exception as exc:  # noqa: BLE001 - one bad item must not lose the report of the rest
+                    item["state"], item["why"] = "failed", f"Unexpected problem: {exc}"[:400]
+            for item in items:
+                if item["state"] in ("waiting", "working"):
+                    item["state"], item["why"] = "skipped", "Not tried: the run stopped before it."
+            job["at"] = len(items)
+            count = lambda kind, state: sum(1 for i in items if i["kind"] == kind and i["state"] == state)      # noqa: E731
+            bits = [f"{count('notes', 'done')} set(s) of notes written"]
+            if rids:
+                bits.insert(0, f"{count('file', 'done')} file(s) read")
+            for state, words in (("rejected", "rejected by the check"), ("failed", "failed"), ("skipped", "not tried")):
+                got = sum(1 for i in items if i["state"] == state)
+                if got:
+                    bits.append(f"{got} {words}")
+            summary = ", ".join(bits) + "."
+            self.lib.store.write("config", "last_run", {"at": now(), "items": items, "summary": summary, "stopped": stopped},
+                                 action="AI run", note=summary)
+            if stopped:
+                raise ApiError(f"Stopped. {stopped} So far: {summary}")
+            return summary
         return self._start("Running the AI", work)
 
     @needs()

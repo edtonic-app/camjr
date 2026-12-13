@@ -197,7 +197,33 @@ def test_the_updates_screen_lists_runs_and_only_when_asked(lib, tmp_path):
     assert Client.calls == [], "looking costs nothing"
     assert studio.do_estimate([r["id"]], ["9Ni.01"])["total"] > 0 and Client.calls == []
     studio.do_run_updates([r["id"]], ["9Ni.01"])
-    assert studio.job["error"] == "" and "1 objective" in studio.job["done"]
+    assert studio.job["error"] == "" and studio.job["done"] == "1 file(s) read, 1 set(s) of notes written."
+    last = studio.do_updates()["last_run"]
+    assert [i["state"] for i in last["items"]] == ["done", "done"]
     assert Client.calls == ["extract", "mapping", "exam_style", "notes", "notes_check"]
     assert studio.do_updates()["files"] == []
     assert studio.do_notes("9Ni.01")["state"] == "current"
+
+
+def test_a_run_stops_at_an_empty_key_and_says_what_happened_to_each(lib, tmp_path):
+    def ai(task, messages, **kw):
+        if task == "notes" and "9Nf.02" in messages[0]["content"][0]["text"]:
+            raise api.PremiumError("ai_unavailable", "The AI did not answer (Key limit exceeded (total limit).). Nothing was counted.")
+        return NoteAI()(task, messages, **kw)
+
+    class Client:
+        def has_key(self):
+            return True
+
+    Client.ai = staticmethod(ai)
+    host = Host()
+    host.render, host.page_texts = render, no_text
+    studio = api.StudioApi.__new__(api.StudioApi)
+    studio.__init__(Settings({"content": {"folder": str(tmp_path)}, "premium": {}}), None, Client(), host)
+    studio.lib, studio.me = lib, {"email": "owner", "owner": True, "permissions": ["process"]}
+    studio._ensure = lambda *a, **k: None
+    codes = ["9Ni.01", "9Nf.02"] + [o["lo_code"] for o in lib.curriculum()["objectives"] if o["lo_code"] not in ("9Ni.01", "9Nf.02")][:2]
+    studio.do_run_updates([], codes)
+    run = lib.store.get("config", "last_run")
+    assert [i["state"] for i in run["items"]] == ["done", "failed"] + ["skipped"] * (len(codes) - 2)
+    assert "openrouter.ai" in run["stopped"] and studio.job["error"].startswith("Stopped.")

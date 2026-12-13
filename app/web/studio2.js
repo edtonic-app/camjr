@@ -63,9 +63,16 @@ function showJob(job) {
   if (!job) { el.classList.add("hidden"); return; }
   el.classList.remove("hidden");
   el.classList.toggle("error", !!job.error);
-  if (job.running) { el.innerHTML = `<b>${esc(job.label)}</b> · ${esc(job.progress)}`; S.jobRunning = true; return; }
-  el.innerHTML = `<b>${esc(job.label)}</b> · ${esc(job.error || job.done)} <button class="btn small" data-act="hide-job">Close</button>`;
-  if (!job.error) S.jobTimer = setTimeout(() => el.classList.add("hidden"), 8000);
+  if (job.items) {
+    S.liveRun = job;
+    const box = $("#run-report");
+    if (box) box.innerHTML = runReport(job);
+  }
+  const see = job.items && S.view !== "updates" ? `<button class="btn small" data-act="go" data-view="updates">See the list</button>` : "";
+  const bar = job.items && job.running ? `<progress max="${job.items.length}" value="${job.at || 0}"></progress>` : "";
+  if (job.running) { el.innerHTML = `<span class="grow"><b>${esc(job.label)}</b> · ${esc(job.progress)}</span>${see}${bar}`; S.jobRunning = true; return; }
+  el.innerHTML = `<span class="grow"><b>${esc(job.label)}</b> · ${esc(job.error || job.done)}</span>${see}<button class="btn small" data-act="hide-job">Close</button>`;
+  if (!job.error && !job.items) S.jobTimer = setTimeout(() => el.classList.add("hidden"), 8000);
   if (S.jobRunning) {
     S.jobRunning = false;
     if (["Signing in", "Connecting Google Drive"].includes(job.label)) start(); else if (!S.dirty) render();
@@ -177,11 +184,32 @@ function ticksChanged(box) {
 }
 
 // ------------------------------------------------------------------ updates: what changed, what it costs, run
-const NOTE_STATE = { current: ["approved", "Up to date"], changed: ["changed", "Changed"], new: ["draft", "Not written"], empty: ["draft", "No material"], failed: ["failed", "Did not pass"] };
+const NOTE_STATE = { current: ["approved", "Done"], changed: ["changed", "Material changed: redo"], new: ["draft", "Not written yet"], empty: ["draft", "Not written (no material)"], failed: ["failed", "Rejected by check"] };
+const RUN_STATE = { done: ["approved", "Done"], rejected: ["failed", "Rejected by check"], failed: ["failed", "Failed"], skipped: ["draft", "Not tried"], working: ["changed", "Working now"], waiting: ["draft", "Waiting"] };
+/** One line for every file and objective of a run: what happened to it, and why. */
+function runReport(run) {
+  if (!run?.items?.length) return "";
+  const of = (...states) => run.items.filter((i) => states.includes(i.state));
+  const line = (i) => `<div class="leaf"><span class="grow">${esc(i.name)}</span>${badge(...RUN_STATE[i.state])}${i.why ? `<div class="why small muted">${esc(i.why)}</div>` : ""}</div>`;
+  const part = (key, label, list, open) => list.length ? branch(`run:${key}`, label, list.map(line).join(""), { count: `${list.length}`, open }) : "";
+  const tally = [["Done", of("done")], ["Rejected", of("rejected")], ["Failed", of("failed")], ["Not tried", of("skipped")], ["Still to go", of("waiting", "working")]]
+    .filter(([, l]) => l.length).map(([label, l]) => `<span><b>${l.length}</b>${label}</span>`).join("");
+  return `<div class="card report"><h2>${run.running ? "Running now" : "Last run"}${run.at && !run.running && run.summary ? ` <span class="small muted">${day(run.at)}</span>` : ""}</h2>
+    ${run.stopped ? `<div class="flag">${esc(run.stopped)}</div>` : ""}
+    <div class="tally">${tally}</div>${run.running ? `<progress max="${run.items.length}" value="${of("done", "rejected", "failed").length}"></progress>` : ""}
+    ${part("now", "Working now", of("working"), true)}
+    ${part("bad", "Needs another run", of("rejected", "failed", "skipped"), !run.running)}
+    ${part("ok", "Done", of("done"), false)}
+    ${part("wait", "Waiting", of("waiting"), false)}</div>`;
+}
 async function updatesView(main) {
   const d = await api("updates");
   if (!d || S.view !== "updates") return;
   S.udata = d;
+  S.liveRun = d.job;
+  const run = d.job?.running ? d.job : d.last_run;
+  const tally = (s) => d.rows.filter((r) => s.includes(r.state)).length;
+  const todo = d.rows.filter((r) => r.state !== "current").length;
   const rids = new Set(d.files.map((f) => f.rid));
   S.upd.files = new Set([...S.upd.files].filter((x) => rids.has(x)));
   const rows = d.rows.filter((r) => S.showAll || r.state !== "current");
@@ -195,7 +223,7 @@ async function updatesView(main) {
       l.map((r) => `<div class="leaf">${leafBox("los", r.lo_code, r.lo_code)}<button class="link" data-act="see-notes" data-id="${esc(r.lo_code)}"><b>${esc(r.lo_code)}</b></button>
         <span class="grow small">${esc(r.lo_text)}<div class="muted">${esc(r.why.join(" · "))}</div></span>${badge(...NOTE_STATE[r.state])}</div>`).join(""),
       { check: true, count: `${l.length}` })).join(""),
-    { check: true, count: `${list.filter((r) => r.state !== "current").length} of ${d.rows.filter((r) => r.subject === s).length} to update`, open: true })).join("");
+    { check: true, count: `${list.filter((r) => r.state !== "current").length} of ${d.rows.filter((r) => r.subject === s).length} to run`, open: true })).join("");
   const select = (key, what, list, chosen, suggested) => `<select data-job="${esc(key)}" data-what="${what}"${can("settings") ? "" : " disabled"}>${list.map(([v, label]) => opt(v, label + (v && v === suggested ? " (suggested)" : ""), chosen)).join("")}</select>`;
   const models = [["", `As now (${d.ai.models.find((m) => m[0] === d.ai.default)?.[1] || "server default"})`], ...d.ai.models];
   const thinking = [["", "As now"], ...d.ai.thinking.map((t) => [t, t[0].toUpperCase() + t.slice(1)])];
@@ -211,13 +239,16 @@ async function updatesView(main) {
       `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
   main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you press Publish.</span><span class="grow"></span>
       ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
-    ${maths}
-    <div class="card"><div class="bar"><label><input type="checkbox" data-top> Select all</label><span class="grow"></span>
+    ${maths}<div id="run-report">${runReport(run)}</div>
+    <div class="card"><div class="tally"><span><b>${tally(["current"])}</b>Notes done</span><span><b>${tally(["new", "empty"])}</b>Not written yet</span>
+      <span><b>${tally(["failed"])}</b>Rejected by check</span><span><b>${tally(["changed"])}</b>Material changed</span><span><b>${d.files.length}</b>Files to read</span></div>
+      <p class="small muted">Everything listed below needs running. ${S.showAll ? "" : "What is already done is hidden."}</p>
+      <div class="runbar"><span id="run-sum" class="grow">Nothing selected.</span><button class="btn gold" data-act="run-updates" disabled>Run</button></div>
+      <div class="bar"><label><input type="checkbox" data-top> ${S.showAll ? "Select everything, done ones too" : "Select everything that needs running"}</label><span class="grow"></span>
       <label class="small muted"><input type="checkbox" id="u-all"${S.showAll ? " checked" : ""}> Show up-to-date objectives too</label></div>
       <h2>Files to read (${d.files.length})</h2>${files || `<div class="muted">Every file has been read.</div>`}
-      <h2>Lesson notes (${d.rows.filter((r) => r.state !== "current").length} to update)</h2>${los || `<div class="muted">${d.rows.length ? "All notes are up to date." : "No syllabus yet. Open Studio on the computer that holds your library."}</div>`}</div>
-    <div class="card">${ai}</div>${reports}
-    <div class="runbar card"><span id="run-sum" class="grow">Nothing selected.</span><button class="btn gold" data-act="run-updates" disabled>Run</button></div>`;
+      <h2>Lesson notes (${todo} to run)</h2>${los || `<div class="muted">${d.rows.length ? "All notes are up to date." : "No syllabus yet. Open Studio on the computer that holds your library."}</div>`}</div>
+    <div class="card">${ai}</div>${reports}`;
   syncTree();
   runBar();
 }
@@ -442,7 +473,7 @@ async function promptsView(main) {
 }
 const notesCard = (n) => `<div class="card" id="notes"><div class="bar"><h2>Lesson notes</h2>${badge(...NOTE_STATE[n.state])}<span class="grow"></span>
     ${n.built_at ? `<span class="small muted">Written ${day(n.built_at)} · ${esc(n.model)} · ${rs(n.cost_inr)}</span>` : ""}</div>
-  ${n.why.map((w) => `<div class="small muted">${esc(w)}</div>`).join("")}${n.failed ? `<div class="flag">The last try did not pass the check: ${esc(n.failed.problems.join(" "))}</div>` : ""}
+  ${n.why.map((w) => `<div class="small muted">${esc(w)}</div>`).join("")}${n.failed && n.state !== "failed" ? `<div class="flag">The last try did not pass the check: ${esc(n.failed.problems.join(" "))}</div>` : ""}
   ${n.text ? `<pre>${esc(n.text)}</pre>` : `<div class="muted">Not written yet. Tick this objective on Updates and press Run.</div>`}
   ${n.built_from.length ? `<div class="small muted">Built from: ${n.built_from.map((s) => esc(s.title)).join(", ")}</div>` : ""}
   ${n.versions.length > 1 ? `<div class="small">Earlier versions: ${n.versions.filter((v) => v.n !== n.version).map((v) => `<button class="btn small ghost" data-act="restore-notes" data-n="${v.n}">Restore ${v.n} (${day(v.at)})</button>`).join(" ")}</div>` : ""}</div>`;
