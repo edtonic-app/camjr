@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.43.0** - Studio writes lesson notes for each objective (Updates tab; nothing uses AI until Run, nothing reaches learners until Publish), trees with select all, model choice, automatic maths test, paper inserts. "Something is wrong" in lessons. Power Up shows the earlier text again. **Needs a server deploy** (Actions > Deploy credits server).
 - **0.42.0** - Power Up replaces the practice screen: mistakes by kind, stages from Spotted to Cracked (two right answers on your own on different days), a record for each. Study (was Curriculum map). No lesson timings; lessons aim for Analyse. My progress has no lesson links. **Needs a server deploy** (Actions > Deploy credits server). Learner app only (no Studio installer).
 - **0.41.0** - Quick reference (and the other helps) can be docked, floated, moved, resized and filled out; on by default for settings saved before it existed. Home and menu trimmed. New tutor and light/dark switches. No server deploy. Learner app only (no Studio installer).
 - **0.40.0** - New Home, shorter menu, My progress by unit, Curriculum list with the dot map behind Map, For parents week summary, teacher wording removed. Levels (Recall, Explain, Use, Work it out, Make my own) are calculated in the app from marked answers (app/core/preparation.py; numbers in Studio > Premium settings). One Update now for all lessons; automatic update counts answers across lessons. **Server deploy needed.** Studio installer published too.
