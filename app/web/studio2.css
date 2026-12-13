@@ -75,3 +75,13 @@ pre { white-space: pre-wrap; word-break: break-word; font: 12.5px/1.55 ui-monosp
 @media (max-width: 900px) { .split, .side { grid-template-columns: 1fr; } .sticky { position: static; } }
 #sync { max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t4); }
 #sync.error { color: var(--amber); }
+/* trees: branches that open, rows that can be ticked */
+details.node { margin: 2px 0; }
+details.node > summary { cursor: pointer; padding: 5px 2px; user-select: none; }
+details.node > summary .name { font-weight: 600; }
+details.node > .kids { margin-left: 9px; padding-left: 14px; border-left: 1px solid var(--edge); }
+.leaf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--edge); }
+.leaf .grow { flex: 1 1 260px; min-width: 0; }
+button.link { background: none; border: 0; padding: 0; color: var(--t1); font: inherit; text-align: left; cursor: pointer; }
+button.link:hover { color: var(--blue); }
+.runbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; border-color: var(--gold); }

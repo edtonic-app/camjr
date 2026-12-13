@@ -80,6 +80,20 @@ def _answer(db: Database, session_id, item_id) -> tuple[str, str]:
     return "", ""
 
 
+def passage(db: Database, m: dict) -> str:
+    """The text that was on screen with the example question (English reading), so that it can be shown again."""
+    places = [(e.get("session"), e.get("item")) for e in reversed(m.get("history") or [])]
+    places.append((m.get("session_id"), m.get("report_item_id")))
+    for session_id, item_id in places:
+        if not session_id or not item_id:
+            continue
+        row = db.student.execute("SELECT generated_text, task_instructions FROM english_evidence WHERE session_id=? "
+                                 "AND report_item_id=? AND is_current=1", (session_id, item_id)).fetchone()
+        if row and str(row[1] or "")[:600] == (m.get("example_question") or "") and row[0]:
+            return f"{row[0]}\n\nQuestion: {row[1]}"[:3000]
+    return ""
+
+
 def _record(db: Database, row: dict) -> dict:
     """One database row with its kind and stage filled in."""
     m = dict(row)

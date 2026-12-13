@@ -362,6 +362,10 @@ class PremiumClient:
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))
 
+    def report_wrong(self, subject: str, lo_code: str, question: str) -> None:
+        """0.43.0: the learner pressed "Something is wrong". Only the question the tutor asked is sent."""
+        self._authed("POST", "/v1/report-wrong", {"subject": subject, "lo_code": lo_code, "question": question[:2000]})
+
     def lesson(self, body: dict, max_tokens: int | None = None) -> Reply:
         """0.18.0: one message of a lesson. The server builds the teaching brief from the published lesson; this
         computer only says which lesson (objective codes, session type, plan), what the student's own records say

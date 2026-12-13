@@ -206,3 +206,14 @@ CREATE TABLE IF NOT EXISTS welcome_offers (
   at          INTEGER NOT NULL,
   removed_at  INTEGER                        -- the payment was refunded
 );
+
+-- 0.43.0: a lesson question a learner marked as wrong. The account is kept only to limit how many one can send.
+CREATE TABLE IF NOT EXISTS learner_reports (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         INTEGER NOT NULL,
+  account_id TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  lo_code    TEXT NOT NULL,
+  question   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS learner_reports_account ON learner_reports(account_id, at);

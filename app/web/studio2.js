@@ -2,11 +2,11 @@
 "use strict";
 
 const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
-  lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
+  open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
 const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
-  "page", "sync_wait"]);
+  "page", "sync_wait", "updates"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -144,6 +144,96 @@ function ask(title, text, yes, then) {
     <button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="yes">${esc(yes)}</button></div>`);
 }
 
+// ------------------------------------------------------------------ trees: open branches, tick a whole branch
+function branch(path, label, body, { check = false, count = "", open = false, all = false } = {}) {
+  const shown = S.open.has(path) || (open && !S.open.has("!" + path));
+  return `<details class="node" data-node="${esc(path)}"${shown ? " open" : ""}><summary>
+    ${check ? `<input type="checkbox" data-all aria-label="Select all in ${esc(label)}"${all ? " checked" : ""}> ` : ""}<span class="name">${esc(label)}</span> <span class="muted small">${esc(count)}</span></summary>
+    <div class="kids">${body}</div></details>`;
+}
+const groupBy = (list, key) => list.reduce((m, x) => { (m[key(x)] ||= []).push(x); return m; }, {});
+const leafBox = (set, id, name) => `<input type="checkbox" data-sel="${esc(id)}" data-set="${set}" aria-label="Select ${esc(name)}"${ticked(set).has(id) ? " checked" : ""}>`;
+const ticked = (set) => (set === "rows" ? S.sel : S.upd[set]);
+/** After any tick: each branch box shows whether all, some or none of what is under it is ticked. */
+function syncTree() {
+  $$("details.node").reverse().forEach((d) => {
+    const all = $(":scope > summary input[data-all]", d), leaves = $$("input[data-sel]", d);
+    if (!all) return;
+    const n = leaves.filter((x) => x.checked).length;
+    all.checked = n > 0 && n === leaves.length; all.indeterminate = n > 0 && n < leaves.length;
+  });
+  const top = $("input[data-top]");
+  if (top) { const l = $$("#main input[data-sel]"), n = l.filter((x) => x.checked).length; top.checked = n > 0 && n === l.length; top.indeterminate = n > 0 && n < l.length; }
+}
+function tick(box, on) { box.checked = on; ticked(box.dataset.set)[on ? "add" : "delete"](box.dataset.sel); }
+function ticksChanged(box) {
+  if (box.dataset.sel !== undefined) tick(box, box.checked);
+  else {
+    const scope = box.dataset.top !== undefined ? $$("#main input[data-sel]") : $$("input[data-sel]", box.closest("details"));
+    scope.forEach((x) => tick(x, box.checked));
+  }
+  syncTree();
+  if (S.view === "updates") runBar();
+}
+
+// ------------------------------------------------------------------ updates: what changed, what it costs, run
+const NOTE_STATE = { current: ["approved", "Up to date"], changed: ["changed", "Changed"], new: ["draft", "Not written"], empty: ["draft", "No material"], failed: ["failed", "Did not pass"] };
+async function updatesView(main) {
+  const d = await api("updates");
+  if (!d || S.view !== "updates") return;
+  S.udata = d;
+  const rids = new Set(d.files.map((f) => f.rid));
+  S.upd.files = new Set([...S.upd.files].filter((x) => rids.has(x)));
+  const rows = d.rows.filter((r) => S.showAll || r.state !== "current");
+  S.upd.los = new Set([...S.upd.los].filter((x) => rows.some((r) => r.lo_code === x)));
+  const files = Object.entries(groupBy(d.files, (f) => f.subject)).map(([s, list]) => branch(`uf:${s}`, subjectName(s),
+    Object.entries(groupBy(list, (f) => f.type)).map(([t, l]) => branch(`uf:${s}:${t}`, HEAD[t],
+      l.map((f) => `<div class="leaf">${leafBox("files", f.rid, f.title)}<span class="grow">${esc(f.title)}</span>${badge(f.why === "Reading failed" ? "failed" : "draft", f.why)}<span class="muted small">${f.pages} pages</span></div>`).join(""),
+      { check: true, count: `${l.length}`, open: true })).join(""), { check: true, count: `${list.length} file(s)`, open: true })).join("");
+  const los = Object.entries(groupBy(rows, (r) => r.subject)).map(([s, list]) => branch(`un:${s}`, subjectName(s),
+    Object.entries(groupBy(list, (r) => r.chapter)).map(([c, l]) => branch(`un:${s}:${c}`, c,
+      l.map((r) => `<div class="leaf">${leafBox("los", r.lo_code, r.lo_code)}<button class="link" data-act="see-notes" data-id="${esc(r.lo_code)}"><b>${esc(r.lo_code)}</b></button>
+        <span class="grow small">${esc(r.lo_text)}<div class="muted">${esc(r.why.join(" · "))}</div></span>${badge(...NOTE_STATE[r.state])}</div>`).join(""),
+      { check: true, count: `${l.length}` })).join(""),
+    { check: true, count: `${list.filter((r) => r.state !== "current").length} of ${d.rows.filter((r) => r.subject === s).length} to update`, open: true })).join("");
+  const select = (key, what, list, chosen, suggested) => `<select data-job="${esc(key)}" data-what="${what}"${can("settings") ? "" : " disabled"}>${list.map(([v, label]) => opt(v, label + (v && v === suggested ? " (suggested)" : ""), chosen)).join("")}</select>`;
+  const models = [["", `As now (${d.ai.models.find((m) => m[0] === d.ai.default)?.[1] || "server default"})`], ...d.ai.models];
+  const thinking = [["", "As now"], ...d.ai.thinking.map((t) => [t, t[0].toUpperCase() + t.slice(1)])];
+  const ai = branch("u:ai", "Model and thinking", `<table><tr><th>Job</th><th>Model</th><th>Thinking</th><th>Suggested</th></tr>
+      ${d.ai.jobs.map((j) => `<tr><td>${esc(j.name)}</td><td>${select(j.key, "model", models, j.model, j.suggested)}</td><td>${select(j.key, "thinking", thinking, j.thinking)}</td>
+        <td class="small muted">${esc(d.ai.models.find((m) => m[0] === j.suggested)?.[1] || "")}</td></tr>`).join("")}</table>
+      <div class="small muted">“As now” leaves it to the server's setting. More thinking costs more.</div>
+      ${can("settings") ? `<button class="btn small" data-act="use-suggested">Use the suggested models</button>` : ""}`, {});
+  const test = d.maths_test;
+  const maths = d.files.some((f) => f.subject === "MATH") && !test.passed
+    ? `<div class="card flag">The maths reading test has ${test.model === undefined ? "not been run" : "not passed"}. <button class="btn small" data-act="maths-run">Run it now</button></div>` : "";
+  const reports = d.reports.length ? `<div class="card">${branch("u:reports", "Learners said something is wrong", d.reports.map((r) =>
+      `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
+  main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you press Publish.</span><span class="grow"></span>
+      ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
+    ${maths}
+    <div class="card"><div class="bar"><label><input type="checkbox" data-top> Select all</label><span class="grow"></span>
+      <label class="small muted"><input type="checkbox" id="u-all"${S.showAll ? " checked" : ""}> Show up-to-date objectives too</label></div>
+      <h2>Files to read (${d.files.length})</h2>${files || `<div class="muted">Every file has been read.</div>`}
+      <h2>Lesson notes (${d.rows.filter((r) => r.state !== "current").length} to update)</h2>${los || `<div class="muted">${d.rows.length ? "All notes are up to date." : "No syllabus yet. Open Studio on the computer that holds your library."}</div>`}</div>
+    <div class="card">${ai}</div>${reports}
+    <div class="runbar card"><span id="run-sum" class="grow">Nothing selected.</span><button class="btn gold" data-act="run-updates" disabled>Run</button></div>`;
+  syncTree();
+  runBar();
+}
+async function runBar() {
+  const rids = [...S.upd.files], los = [...S.upd.los], button = $("[data-act=run-updates]");
+  if (!button) return;
+  button.disabled = !rids.length && !los.length;
+  if (button.disabled) { $("#run-sum").textContent = "Nothing selected."; return; }
+  const n = ++S.n;
+  S.estimating = n;
+  const e = await api("estimate", { rids, los });
+  if (!e || S.estimating !== n || !$("#run-sum")) return;
+  S.estimate = e;
+  $("#run-sum").textContent = `${rids.length} file(s) to read, ${los.length} set(s) of notes · about ${rs(Math.max(1, Math.round(e.total)))} (estimate)`;
+}
+
 // ------------------------------------------------------------------ the three libraries
 const HEAD = { qp: "Question Papers", textbook: "Textbooks", workbook: "Workbooks" };
 async function libraryView(main) {
@@ -151,16 +241,20 @@ async function libraryView(main) {
   const rows = await api("resources", { type, subject: S.subject });
   if (!rows) return;
   const upload = !can("upload") ? "" : `<button class="btn gold" data-act="${type === "qp" ? "upload-papers" : "upload-chapter"}">${type === "qp" ? "Upload papers" : "Upload a chapter"}</button>`;
-  const name = (r) => type === "qp"
-    ? `${esc(r.title)}<div class="muted small">${r.origin === "school" ? "School paper" : "Official"} · ${r.has_qp ? "paper" : "<span class='flag'>no question paper</span>"} · ${r.has_ms ? "mark scheme" : "<span class='flag'>no mark scheme</span>"}</div>`
-    : `${esc(r.chapter_no)}. ${esc(r.chapter_name)}<div class="muted small">${esc(r.book)}</div>`;
+  const name = (r) => `${esc(r.title)}<div class="muted small">${r.origin === "school" ? "School paper" : "Official"} · ${r.has_qp ? "paper" : "<span class='flag'>no question paper</span>"} · ${r.has_ms ? "mark scheme" : "<span class='flag'>no mark scheme</span>"}</div>`;
+  const line = (r) => `<div class="leaf">${leafBox("rows", r.id, r.title)}<button class="link grow" data-act="open" data-id="${esc(r.id)}">${type === "qp" ? name(r) : `${esc(r.chapter_no)}. ${esc(r.chapter_name)}`}</button>
+    ${statusBadge(r.status)}<span class="small muted">${r.items ? r.items + " items" : ""}${r.waiting + r.checks.length ? ` · <span class="flag">${r.waiting + r.checks.length} to check</span>` : ""}${r.cost_inr ? " · " + rs(r.cost_inr) : ""} ${day(r.created_at)}</span>
+    ${r.error && r.status === "failed" ? `<div class="flag">${esc(r.error)}</div>` : ""}</div>`;
+  const second = (r) => (type === "qp" ? (r.year ? String(r.year) : "School and other papers") : r.book || "Book not named");
+  const tree = Object.entries(groupBy(rows, (r) => r.subject)).map(([s, list]) => branch(`${type}:${s}`, subjectName(s),
+    Object.entries(groupBy(list, second)).sort((a, b) => b[0].localeCompare(a[0], undefined, { numeric: true }) * (type === "qp" ? 1 : -1))
+      .map(([g, l]) => branch(`${type}:${s}:${g}`, g, (type === "qp" ? l : [...l].sort((a, b) => String(a.chapter_no).localeCompare(String(b.chapter_no), undefined, { numeric: true }))).map(line).join(""),
+        { check: true, count: `${l.length}` })).join(""), { check: true, count: `${list.length}`, open: true })).join("");
   main.innerHTML = `<div class="bar"><h1>${HEAD[type]}</h1>${subjectSelect("f-subject", S.subject, true)}<span class="grow"></span>
     ${can("process") && rows.length ? `<button class="btn" data-act="read-selected">Read selected with AI</button>` : ""}${upload}</div>
-    <div class="card">${rows.length ? `<table><tr><th></th><th>Name</th><th>Subject</th><th>Status</th><th class="num">Items</th><th class="num">To check</th><th class="num">AI cost</th><th>Added</th></tr>
-    ${rows.map((r) => `<tr class="click" data-act="open" data-id="${esc(r.id)}"><td data-act="none"><input type="checkbox" data-sel="${esc(r.id)}" aria-label="Select"${S.sel.has(r.id) ? " checked" : ""}></td>
-      <td>${name(r)}</td><td>${esc(subjectName(r.subject))}</td><td>${statusBadge(r.status)}${r.error && r.status === "failed" ? `<div class="flag">${esc(r.error)}</div>` : ""}</td>
-      <td class="num">${r.items || ""}</td><td class="num">${r.waiting + r.checks.length || ""}</td><td class="num">${r.cost_inr ? rs(r.cost_inr) : ""}</td><td class="muted small">${day(r.created_at)}</td></tr>`).join("")}</table>`
+    <div class="card">${rows.length ? `<div class="bar"><label><input type="checkbox" data-top> Select all</label></div>${tree}`
     : `<div class="empty">Nothing here yet.${can("upload") ? " Upload a PDF, or bring in your old library from Settings." : ""}</div>`}</div>`;
+  syncTree();
 }
 
 const baseName = (path) => String(path || "").split(/[\\/]/).pop();
@@ -175,15 +269,16 @@ function readPapers() {
 function slotChange(select) {
   readPapers();
   const card = select.closest("[data-paper]"), slot = select.dataset.slot, path = select.value;
-  if (path) S.papers.forEach((x, i) => { ["qp", "ms"].forEach((k) => { if (x[k] === path && !(String(i) === card.dataset.paper && k === slot)) x[k] = ""; }); });
+  if (path) S.papers.forEach((x, i) => { ["qp", "ms", "insert"].forEach((k) => { if (x[k] === path && !(String(i) === card.dataset.paper && k === slot)) x[k] = ""; }); });
   papersDialog();
 }
 function papersDialog() {
   const p = S.papers;
   modal(`<h2>Check what you chose</h2>${p.map((x, i) => `<div class="card" data-paper="${i}">
     <div class="grid2"><div><label class="f">Question paper</label><select data-slot="qp">${slotOptions(x.qp)}</select></div>
-      <div><label class="f">Mark scheme</label><select data-slot="ms">${slotOptions(x.ms)}</select></div></div>
-    ${!x.qp || !x.ms ? `<div class="flag small">Only the ${x.qp ? "question paper" : "mark scheme"} is here. If the ${x.qp ? "mark scheme" : "question paper"} is among the files you chose, pick it above. If you upload it later, Studio joins it to this paper by its year, session and paper number.</div>` : ""}
+      <div><label class="f">Mark scheme</label><select data-slot="ms">${slotOptions(x.ms)}</select></div>
+      <div><label class="f">Insert (reading texts, if any)</label><select data-slot="insert">${slotOptions(x.insert)}</select></div></div>
+    ${(x.qp || x.ms) && (!x.qp || !x.ms) ? `<div class="flag small">Only the ${x.qp ? "question paper" : "mark scheme"} is here. If the ${x.qp ? "mark scheme" : "question paper"} is among the files you chose, pick it above. If you upload it later, Studio joins it to this paper by its year, session and paper number.</div>` : ""}
     <div class="grid4"><div><label class="f">Kind</label><select data-f="origin">${opt("official", "Official", x.origin)}${opt("school", "School", x.origin)}</select></div>
     <div><label class="f">Subject</label><select data-f="subject">${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, x.subject)).join("")}</select></div>
     <div><label class="f">Year</label><input data-f="year" value="${esc(x.year)}" size="5"></div>
@@ -232,10 +327,11 @@ async function resourceView(main) {
   if (!roles.includes(S.role)) { S.role = roles[0]; S.page = 1; }
   const read = r.status !== "not_processed" && r.status !== "processing";
   const mathsWarn = r.subject === "MATH" && !S.boot.maths_test.passed
-    ? `<div class="flag">The maths test has not been passed yet (Settings). Compare every number, fraction, power and mark with the page.</div>` : "";
+    ? `<div class="flag">The maths reading test has not been passed yet (Settings). Check numbers, fractions and powers against the page.</div>` : "";
   main.innerHTML = `<div class="bar"><button class="btn ghost" data-act="back">← Back</button><h1>${esc(r.title)}</h1>${statusBadge(r.status)}<span class="grow"></span>
       ${can("upload") && r.type === "qp" && r.has_qp && !r.has_ms ? `<button class="btn" data-act="add-ms">Add mark scheme</button>` : ""}
       ${can("upload") && r.type === "qp" && r.has_ms && !r.has_qp ? `<button class="btn" data-act="add-qp">Add question paper</button>` : ""}
+      ${can("upload") && r.type === "qp" && !r.has_insert ? `<button class="btn" data-act="add-insert">Add insert</button>` : ""}
       ${can("upload") && r.type === "qp" && r.has_qp !== r.has_ms ? `<button class="btn" data-act="join">Join with ${r.has_qp ? "its mark scheme" : "its question paper"}</button>` : ""}
       ${can("process") ? `<button class="btn" data-act="read">${read ? "Read again" : "Read with AI"}</button>` : ""}
       ${can("process") && read ? `<button class="btn" data-act="match">Match to syllabus</button>` : ""}
@@ -243,7 +339,7 @@ async function resourceView(main) {
       ${can("approve") && read ? `<button class="btn good" data-act="approve-doc">Approve file</button>` : ""}
       ${can("upload") ? `<button class="btn" data-act="details">Edit details</button><button class="btn bad" data-act="remove">Remove</button>` : ""}</div>
     ${mathsWarn}
-    <div class="split"><div class="card sticky"><div class="bar">${roles.map((k) => `<button class="btn small${k === S.role ? " on" : ""}" data-act="role" data-id="${k}">${{ qp: "Question paper", ms: "Mark scheme", chapter: "Chapter" }[k]}</button>`).join("")}
+    <div class="split"><div class="card sticky"><div class="bar">${roles.map((k) => `<button class="btn small${k === S.role ? " on" : ""}" data-act="role" data-id="${k}">${{ qp: "Question paper", ms: "Mark scheme", insert: "Insert", chapter: "Chapter" }[k]}</button>`).join("")}
         <span class="grow"></span><button class="btn small" data-act="prev">‹</button><span id="pageno" class="small"></span><button class="btn small" data-act="next">›</button></div>
         <div class="page" id="page"><div class="empty">Loading the page…</div></div></div>
       <div><div class="card"><div class="bar"><span class="muted small">${esc(subjectName(r.subject))} · assigned to</span><input id="assign" value="${esc(r.assigned)}" placeholder="email" size="22">
@@ -332,11 +428,11 @@ async function promptsView(main) {
   S.mode = d.modes.some((m) => m.id === S.mode) ? S.mode : d.modes[0].id;
   const chapters = {};
   d.objectives.forEach((o) => (chapters[o.chapter] ||= []).push(o));
-  const list = Object.entries(chapters).map(([key, los]) => `<h3>${esc(key.split(":").slice(1).join(":"))}
-      ${can("prompts_approve") ? `<button class="btn small ghost" data-act="approve-chapter" data-id="${esc(key)}">Approve drafts</button>` : ""}</h3>
+  const list = Object.entries(chapters).map(([key, los]) => branch(`p:${key}`, key.split(":").slice(1).join(":"), `
+      ${can("prompts_approve") ? `<button class="btn small ghost" data-act="approve-chapter" data-id="${esc(key)}">Approve drafts</button>` : ""}
     ${los.map((o) => `<button class="lo${S.lo === o.lo_code ? " on" : ""}" data-act="lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
       <span class="dots">${d.modes.map((m) => `<span class="dot ${o.states[m.id]}" title="${esc(m.name)}: ${o.states[m.id]}"></span>`).join("")}</span>
-      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`, { count: `${los.length}`, open: los.some((o) => o.lo_code === S.lo) })).join("");
   main.innerHTML = `<div class="bar"><h1>Prompt Engineering</h1>${subjectSelect("p-subject", S.psubject, false)}<span class="grow"></span>
       <button class="btn" data-act="shared">Shared parts</button><button class="btn" data-act="modes">Learning modes</button></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet. Open Studio on the computer that holds your library.</div>`}</div><div id="prompt"></div></div>`;
@@ -344,8 +440,14 @@ async function promptsView(main) {
   else if (S.lo && d.objectives.some((o) => o.lo_code === S.lo)) await promptPanel();
   else $("#prompt").innerHTML = `<div class="card empty">Choose an objective. Write the shared parts first: they are used by every objective.</div>`;
 }
+const notesCard = (n) => `<div class="card" id="notes"><div class="bar"><h2>Lesson notes</h2>${badge(...NOTE_STATE[n.state])}<span class="grow"></span>
+    ${n.built_at ? `<span class="small muted">Written ${day(n.built_at)} · ${esc(n.model)} · ${rs(n.cost_inr)}</span>` : ""}</div>
+  ${n.why.map((w) => `<div class="small muted">${esc(w)}</div>`).join("")}${n.failed ? `<div class="flag">The last try did not pass the check: ${esc(n.failed.problems.join(" "))}</div>` : ""}
+  ${n.text ? `<pre>${esc(n.text)}</pre>` : `<div class="muted">Not written yet. Tick this objective on Updates and press Run.</div>`}
+  ${n.built_from.length ? `<div class="small muted">Built from: ${n.built_from.map((s) => esc(s.title)).join(", ")}</div>` : ""}
+  ${n.versions.length > 1 ? `<div class="small">Earlier versions: ${n.versions.filter((v) => v.n !== n.version).map((v) => `<button class="btn small ghost" data-act="restore-notes" data-n="${v.n}">Restore ${v.n} (${day(v.at)})</button>`).join(" ")}</div>` : ""}</div>`;
 async function promptPanel() {
-  const p = await api("prompt", { lo_code: S.lo, mode: S.mode });
+  const [p, notes] = await Promise.all([api("prompt", { lo_code: S.lo, mode: S.mode }), api("notes", { lo_code: S.lo })]);
   if (!p || !$("#prompt")) return;
   S.prompt = p;
   const edit = can("prompts_edit");
@@ -367,7 +469,8 @@ async function promptPanel() {
         <div class="bar"><span class="small muted">Used as written. Shared parts are not added.</span><span class="grow"></span><button class="btn small bad" data-act="unfull">Go back to parts</button></div></div>`
       : `<div class="card">${parts}</div><div class="card"><div class="bar"><h2>Assembled prompt</h2><span class="grow"></span>${edit ? `<button class="btn small" data-act="edit-full">Edit the whole prompt by hand</button>` : ""}</div><pre>${esc(p.assembled)}</pre></div>`}
     <div id="extra"></div>
-    <div class="card"><h2>Material used (${p.used.length}) and left out (${p.unused.length})</h2>
+    ${notes ? notesCard(notes) : ""}
+    <div class="card"${notes?.text ? " hidden" : ""}><h2>Material used (${p.used.length}) and left out (${p.unused.length})</h2>
       <table><tr><th>From</th><th>Text</th><th>Used?</th></tr>${[...p.used, ...p.unused].map((u) => `<tr><td class="small">${esc(u.title)}${u.page ? ", p" + u.page : ""}</td><td class="small">${esc(u.text)}</td>
         <td class="small">${u.reason ? `<span class="flag">${esc(u.reason)}</span>` : "Used"}</td></tr>`).join("")}</table></div>
     ${versions("prompt", `${S.lo}|${S.mode}`, p.versions)}`;
@@ -446,10 +549,10 @@ async function picturesView(main) {
   los.forEach((o) => (chapters[o.chapter] ||= []).push(o));
   const total = (list) => list.reduce((n, o) => n + (d.counts[o.lo_code] || 0), 0);
   const mark = (on, text) => `<span class="small ${on ? "" : "muted"}" title="${esc(text)}">${text === "Infographic" ? "Info" : "Words"} ${on ? "●" : "○"}</span>`;
-  const list = Object.entries(chapters).map(([key, items]) => `<h3>${esc(key.split(":").slice(1).join(":"))} <span class="badge">${total(items)}</span></h3>
-    ${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
+  const list = Object.entries(chapters).map(([key, items]) => branch(`v:${key}`, key.split(":").slice(1).join(":"), `${items.map((o) => `<button class="lo${S.piclo === o.lo_code ? " on" : ""}" data-act="pic-lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
       <span class="badge" title="Pictures">${d.counts[o.lo_code] || 0}</span> ${mark(has.info(o), "Infographic")}${mark(has.words(o), "What it is about")}
-      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`).join("");
+      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`,
+    { count: `${total(items)} picture(s)`, open: items.some((o) => o.lo_code === S.piclo) || Object.keys(chapters).length === 1 })).join("");
   const filters = FILTERS.map(([k, name]) => `<label class="small">${name} <select data-pf="${k}">${opt("", "All", S.pf[k])}${opt("has", "Has", S.pf[k])}${opt("none", "Missing", S.pf[k])}</select></label>`).join(" ");
   main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. They go out when you publish.</span></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
@@ -511,10 +614,9 @@ async function settingsView(main) {
       ${can("upload") && S.boot.folder_ok && (me.owner || !S.boot.drive) ? `<button class="btn" data-act="bring-in">Bring in my old library</button>` : ""}<span class="grow"></span>
       <button class="btn ghost" data-act="app-settings">App settings (admin key, folder, updates)</button>
       ${me.owner ? `<button class="btn ghost" data-act="old-studio">Old command center</button>` : ""}</div></div>
-    ${S.boot.folder_ok ? `<div class="card"><h2>Maths test</h2><p class="small">Before reading many maths files: upload one chapter with diagrams and one paper with its mark scheme, read them, and compare side by side.
-        It passes only if every number, fraction, power and mark is correct or flagged.</p>
-      <div>Result: ${test.model !== undefined ? badge(test.passed ? "approved" : "failed", `${test.passed ? "Passed" : "Not passed"} · ${test.model || "default model"} · ${test.by}`) : badge("draft", "Not done yet")}</div>
-      ${can("settings", "approve") ? `<div class="bar" style="margin:8px 0 0"><input id="t-model" placeholder="Model tested (blank = default)" size="34"><button class="btn good" data-act="maths-pass">It passed</button><button class="btn bad" data-act="maths-fail">It did not</button></div>` : ""}</div>` : ""}
+    ${S.boot.folder_ok ? `<div class="card"><h2>Maths test</h2><p class="small">Studio draws a sheet with known powers, fractions, roots and signs, asks the model that reads Maths to copy it, and compares every line. You do not have to check anything.</p>
+      <div>Result: ${test.model !== undefined ? badge(test.passed ? "approved" : "failed", `${test.passed ? "Passed" : "Not passed"} · ${test.model || "default model"}`) : badge("draft", "Not run yet")} ${test.note ? `<span class="small flag">${esc(test.note)}</span>` : ""}</div>
+      ${can("process") || can("settings") ? `<div class="bar" style="margin:8px 0 0"><button class="btn gold" data-act="maths-run">Run the test</button></div>` : ""}</div>` : ""}
     <div id="admin"></div>`;
   if (!can("manage_users", "settings")) return;
   const [users, conf] = await Promise.all([can("manage_users") ? api("users") : null, can("settings") ? api("conf") : null]);
@@ -531,7 +633,7 @@ async function settingsView(main) {
       <p class="small muted">${S.boot.drive ? "Type their Google email, tick a role and press Invite, then send them the message. There is nothing to share in Drive. To change someone's role, press Invite again with the new ticks."
         : me.owner ? "Connect your Google Drive first (above), so that the people you invite only have to sign in." : "The owner has not connected the shared Drive yet."}</p></div>` : ""}
     ${conf ? `<div class="card"><h2>AI</h2><label class="f">Most Studio may spend on AI in a month (₹)</label><input id="cap" value="${esc(conf.cap_inr)}" size="8">
-      <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, simulate; add /MATH, /SCI or /ENG for one subject.</label>
+      <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, simulate, exam_style, notes, notes_check; add /MATH, /SCI or /ENG for one subject. A choice made on Updates wins over this.</label>
       <textarea id="models" rows="4">${esc(models.map(([k, v]) => `${k} = ${v}`).join("\n"))}</textarea>
       <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="save-ai">Save</button></div></div>
     <div class="card"><h2>What each role may do</h2><table><tr><th></th>${roles.map((r) => `<th>${esc(roleName(r))}</th>`).join("")}</tr>
@@ -547,7 +649,7 @@ async function showInvite(email, name) {
     <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="invite-copy">Copy message</button><button class="btn" data-act="invite-gmail">Open in Gmail</button><span class="grow"></span><button class="btn ghost" data-act="close">Close</button></div>`);
 }
 
-const VIEWS = { qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+const VIEWS = { updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions
@@ -590,19 +692,19 @@ const ACT = {
   "upload-papers": async () => {
     const pairs = await api("pick_papers");
     if (!pairs || !pairs.length) return;
-    S.pool = [...new Set(pairs.flatMap((p) => [p.qp, p.ms]).filter(Boolean))];
-    S.papers = pairs.map((p) => ({ qp: p.qp, ms: p.ms, origin: p.guess.year ? "official" : "school", subject: p.guess.subject || S.subject || "MATH", year: p.guess.year || "",
+    S.pool = [...new Set(pairs.flatMap((p) => [p.qp, p.ms, p.insert]).filter(Boolean))];
+    S.papers = pairs.map((p) => ({ qp: p.qp, ms: p.ms, insert: p.insert || "", origin: p.guess.year ? "official" : "school", subject: p.guess.subject || S.subject || "MATH", year: p.guess.year || "",
       session: p.guess.session || "", paper: p.guess.paper || "", variant: p.guess.variant || "", chapter: "",
-      title: p.guess.year ? "" : (p.qp || p.ms).split(/[\\/]/).pop().replace(/\.pdf$/i, "") }));
+      title: p.guess.year ? "" : (p.qp || p.ms || p.insert).split(/[\\/]/).pop().replace(/\.pdf$/i, "") }));
     papersDialog();
   },
   "add-papers": async () => {
     readPapers();
-    S.papers = S.papers.filter((p) => p.qp || p.ms);
+    S.papers = S.papers.filter((p) => p.qp || p.ms || p.insert);
     if (!S.papers.length) { closeModal(); return; }
     const r = await api("add_papers", { papers: S.papers });
     if (!r) return;
-    if (r.problems.length) { S.papers = S.papers.filter((p) => r.problems.some((x) => x.startsWith((p.qp || p.ms).split(/[\\/]/).pop() + ":"))); papersDialog(); toast(r.problems.join(" ")); }
+    if (r.problems.length) { S.papers = S.papers.filter((p) => r.problems.some((x) => x.startsWith((p.qp || p.ms || p.insert).split(/[\\/]/).pop() + ":"))); papersDialog(); toast(r.problems.join(" ")); }
     else { closeModal(); toast(`${r.added.length} uploaded${r.joined ? `, ${r.joined} joined to a paper already in the library` : ""}.`); }
     render();
   },
@@ -621,6 +723,7 @@ const ACT = {
   generate: () => job("generate", { rid: S.rid, count: 8 }),
   "add-ms": () => done(api("add_ms", { rid: S.rid })),
   "add-qp": () => done(api("add_qp", { rid: S.rid })),
+  "add-insert": () => done(api("add_insert", { rid: S.rid })),
   join: async () => {
     const list = await api("join_candidates", { rid: S.rid });
     if (!list) return;
@@ -761,8 +864,21 @@ const ACT = {
     done(api("save_conf", { changes: { roles } }), "Saved.");
   },
   "bring-in": () => ask("Bring in your old library?", "The original PDFs on this computer are copied into the shared folder. Nothing is read or charged until you press Read.", "Bring in", () => job("bring_in")),
-  "maths-pass": async () => { if (await api("maths_test", { passed: true, model: val("t-model") })) start(); },
-  "maths-fail": async () => { if (await api("maths_test", { passed: false, model: val("t-model") })) start(); },
+  "maths-run": () => job("run_maths_test"),
+  "run-updates": () => {
+    const rids = [...S.upd.files], los = [...S.upd.los];
+    ask("Run the AI?", `${rids.length} file(s) to read, ${los.length} set(s) of notes to write.\nAbout ${rs(Math.max(1, Math.round(S.estimate?.total || 0)))} (an estimate).\nLearners get nothing until you publish.`, "Run",
+      () => { S.upd = { files: new Set(), los: new Set() }; job("run_updates", { rids, los }); });
+  },
+  "see-notes": async (el) => {
+    const n = await api("notes", { lo_code: el.dataset.id });
+    if (n) modal(`<h2>${esc(el.dataset.id)} ${esc(loText(el.dataset.id))}</h2>${notesCard({ ...n, versions: [] })}<div class="bar"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+  },
+  "restore-notes": (el) => ask("Restore these notes?", "They replace the current notes. Learners get them when you next publish.", "Restore", () => done(api("restore_notes", { lo_code: S.lo, n: Number(el.dataset.n) }))),
+  "use-suggested": async () => {
+    const jobs = Object.fromEntries(S.udata.ai.jobs.map((j) => [j.key, { model: j.suggested, thinking: j.thinking }]));
+    if (await api("save_ai_choice", { jobs })) render();
+  },
   "app-settings": () => { S.legacy = "settings"; raw("open_legacy", { page: "settings", card: "content" }); },
   "old-studio": () => { window.location.href = "studio.html"; },
   publish: async () => {
@@ -770,19 +886,28 @@ const ACT = {
     if (S.boot.drive && !(await api("sync_wait"))) return;
     const s = await api("publish_summary");
     if (!s) return;
-    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nPictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
+    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nWith lesson notes: ${s.notes}\nPictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
   },
 };
 
 document.addEventListener("click", (e) => {
-  if (e.target.matches("input[type=checkbox][data-sel]")) {
-    S.sel[e.target.checked ? "add" : "delete"](e.target.dataset.sel);
-    return;
-  }
+  if (e.target.matches("input[data-sel], input[data-all], input[data-top]")) { ticksChanged(e.target); return; }
   const el = e.target.closest("[data-act]");
   if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, el.closest("[data-item]"));
 });
-document.addEventListener("change", (e) => {
+// which branches are open is remembered while Studio is running
+document.addEventListener("toggle", (e) => {
+  const path = e.target.dataset?.node;
+  if (path) { S.open[e.target.open ? "add" : "delete"](path); S.open[e.target.open ? "delete" : "add"]("!" + path); }
+}, true);
+document.addEventListener("change", async (e) => {
+  if (e.target.id === "u-all") { S.showAll = e.target.checked; render(); return; }
+  if (e.target.dataset.job) {
+    const jobs = Object.fromEntries(S.udata.ai.jobs.map((j) => [j.key, { model: j.model, thinking: j.thinking }]));
+    jobs[e.target.dataset.job][e.target.dataset.what] = e.target.value;
+    if (await api("save_ai_choice", { jobs })) render();
+    return;
+  }
   if (e.target.dataset.slot) { slotChange(e.target); return; }
   if (e.target.dataset.pf) { (S.pf ||= {})[e.target.dataset.pf] = e.target.value; render(); return; }
   const id = e.target.id;

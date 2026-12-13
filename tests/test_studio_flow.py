@@ -110,7 +110,7 @@ def test_publishing_keeps_old_content_where_there_is_nothing_new_and_sends_no_bo
     out, extra, counts = publish.merge(lib, old)
     assert [e["body_text"] for e in out[0]["examples"]][0] == "Work out 3^2 + 14"
     assert out[1]["examples"][0]["item_key"] == "OLD" and old[0]["examples"][0]["item_key"] == "OLD"
-    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 2}
+    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 2, "notes": 0}
     assert extra["pictures"]["index"]["topics"] == {"9Ni.01": "9Ni.01"}
     assert len(extra["pictures"]["index"]["chapters"]["9Ni.01"]) == 2
     assert "0862" not in json.dumps(out) and "May/June" not in json.dumps(out)

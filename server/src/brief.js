@@ -75,6 +75,7 @@ function powerUpOf(value) {
   if (!value || typeof value !== 'object' || !value.description) return null;
   return { kind: KINDS[value.kind] ? value.kind : 'unsure', stage: STAGES.includes(value.stage) ? value.stage : 'spotted',
     description: str(value.description, 600), question: str(value.question, 600), answer: str(value.answer, 600),
+    passage: str(value.passage, 3000),
     cameBack: !!value.came_back };
 }
 
@@ -196,6 +197,7 @@ const AIM_ANALYSE = 'Aim to take the learner to Analyse on this objective wherev
 
 const POWER_UP = [
   'This is NOT an ordinary lesson. It is a Power Up session on ONE mistake this learner has made. Where anything above about the plan, activities, order or levels disagrees, this part wins. Keep the same screen format.',
+  'The learner cannot see the earlier lesson. When you ask about their earlier answer, first write out again, in full, the text and question it was about (given below). If an answer only makes sense with a text that is not given below, do not ask about that answer: go straight to a fresh question.',
   'CHECK (stage spotted): first ask the learner to say how they got their answer (when it is shown below), then give one fresh question that would show the same mistake and let them solve it their own way. No teaching, hint or correction until they have answered. Then tell them kindly what kind of mistake it is.',
   'TRAIN (stages checked and training): show why their way goes wrong using their own answer, give them something they can work out that shows it failing, then have them explain the right idea in their own words. For a calculation slip, teach a way to check the answer. For a question read differently, have them pick out the words that say what to do.',
   'PROOF (stage nearly, or when training is done): one new question they have not seen, with no help of any kind. For a mix-up it must be at Analyse: show someone else\'s working with the same mistake and ask what that person thought and why it is wrong. At stage nearly go straight to the proof and do not teach first.',
@@ -208,6 +210,7 @@ function powerUpBlock(charter, p) {
   const lines = Array.isArray(charter.power_up) && charter.power_up.length ? charter.power_up : POWER_UP;
   return ['<power_up>', ...lines,
     `The mistake: ${p.description}`,
+    ...(p.passage ? ['What was on the learner\'s screen then (the text and the question):', p.passage] : []),
     ...(p.question ? [`The question where it showed: ${p.question}`] : []),
     ...(p.answer ? [`What the learner wrote then: ${p.answer}`] : []),
     `Kind so far: ${KINDS[p.kind]}. Stage: ${p.stage}.`,
@@ -328,9 +331,10 @@ function studioBrief(charter, objs, chosen, shared, req, { prereq, planLines, pl
  */
 export function buildBrief(charter, lessons, req, shared = null) {
   const built = lessonBrief(charter, lessons, req, shared);
-  if (!req.powerUp) return built;
-  const text = `${built.text}\n\n${powerUpBlock(charter, req.powerUp)}`;
-  return { ...built, text, chars: text.length, power_up: true };
+  if (!req.powerUp) return { ...built, main: built.text, tail: '' };
+  const tail = powerUpBlock(charter, req.powerUp);
+  const text = `${built.text}\n\n${tail}`;
+  return { ...built, text, main: built.text, tail, chars: text.length, power_up: true };
 }
 
 function lessonBrief(charter, lessons, req, shared) {
@@ -361,17 +365,24 @@ function lessonBrief(charter, lessons, req, shared) {
       examples: 0, scope: 0, studio_prompt: true };
   }
 
+  // 0.43.0: lesson notes written in Studio from the whole material are added to the built-in teaching rules, and
+  // take the place of the pasted example questions and book pages.
+  const notes = objs.map((o) => o.notes).filter(Boolean);
+  const noted = notes.length === objs.length;
+  const withNotes = (text) => (notes.length ? [text, ...notes].join('\n\n') : text);
+
   const maxQ = (req.sessionType === 'reassessment' ? MAX_EXAMPLES_REASSESS : MAX_EXAMPLES) * objs.length;
   let examples = objs.flatMap((o) => o.examples || []).slice(0, maxQ);
   let scope = objs.flatMap((o) => (o.scope || []).slice(0, MAX_SCOPE));
   let excerpts = objs.flatMap((o) => o.excerpts || []);
   if (req.subject === 'ENG') excerpts = excerpts.filter((e) => e.item_type === 'passage').slice(0, 2);
+  if (noted) { examples = []; scope = []; excerpts = []; }
   const qNote = (id) => (examples.length ? charter.examples_note : charter.examples_none);
 
   // An objective with an approved lesson prompt (Studio, 7 Dec 2026) is taught from: shared rules + that prompt +
   // this student's record. No example questions or book pages are sent. All chosen objectives need one.
   if (hasLessonPrompts(charter, objs)) {
-    const text = promptBrief(charter, objs, req, { prereq, planLines, plan });
+    const text = withNotes(promptBrief(charter, objs, req, { prereq, planLines, plan }));
     return { text, omitted: [], template_version: charter.template_version || '', chars: text.length,
       examples: 0, scope: 0, lesson_prompt: true };
   }
@@ -395,7 +406,7 @@ function lessonBrief(charter, lessons, req, shared) {
     report: reportLines(charter, req, plan),
   });
 
-  const limit = Number(charter.char_limit) || 30000;
+  const limit = (Number(charter.char_limit) || 30000);
   const omitted = [];
   let text = render();
   while (text.length > limit && (excerpts.length || scope.length > 1 || examples.length > 1)) {
@@ -404,6 +415,7 @@ function lessonBrief(charter, lessons, req, shared) {
     else { const q = examples.pop(); omitted.push({ ref: q.item_key, kind: 'example question' }); }
     text = render();
   }
+  text = withNotes(text);
   return { text, omitted, template_version: charter.template_version || '', chars: text.length,
     examples: examples.length, scope: scope.length };
 }
@@ -447,6 +459,9 @@ export function lessonProblem(o) {
       return `${o.lo_code}: the Studio prompt is not complete.`;
     }
     if (JSON.stringify(o.studio).length > 120000) return `${o.lo_code}: the Studio prompt is too long.`;
+  }
+  if (o.notes !== undefined && (typeof o.notes !== 'string' || o.notes.length > 30000)) {
+    return `${o.lo_code}: the lesson notes are too long.`;
   }
   for (const k of ['examples', 'scope', 'excerpts', 'prerequisites', 'before', 'after']) {
     if (o[k] !== undefined && !Array.isArray(o[k])) return `${o.lo_code}: "${k}" must be a list.`;

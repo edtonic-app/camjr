@@ -53,6 +53,11 @@ Copy out what is taught and what is asked, in order.
    "diagram": "<what a figure, graph or table shows, with every value on it, or \\"\\">", "page": <page number>, "uncertain": false}}]}}
 Leave out page headers, footers and page numbers."""
 
+INSERT_PROMPT = """These are pages {pages} of the INSERT (the reading texts) of a question paper ({subject}).
+Copy out every text the questions are about, whole and in the printed order, keeping its paragraphs.
+{{"items": [{{"title": "<the text's title or label, else \\"\\">", "text": "<exact wording>", "page": <page number>, "uncertain": false}}]}}
+Leave out page headers, footers, line numbers and instructions to the candidate."""
+
 GENERATE_PROMPT = """Below is what a {kind} chapter teaches ({subject}: {title}).
 Write {count} NEW practice questions on it, none copied from it. Solve each one carefully and give the marking points.
 {{"items": [{{"text": "<question>", "answer": "<answer>", "marking_points": ["..."], "marks": 2}}]}}
@@ -64,7 +69,7 @@ class ProcessError(Exception):
     pass
 
 
-def parse_reply(text: str) -> dict:
+def parse_reply(text: str, need_items: bool = True) -> dict:
     """The JSON object in a reply, tolerating code fences and stray backslashes from maths."""
     t = (text or "").strip()
     start, end = t.find("{"), t.rfind("}")
@@ -76,7 +81,7 @@ def parse_reply(text: str) -> dict:
             data = json.loads(candidate, strict=False)
         except ValueError:
             continue
-        if isinstance(data, dict) and isinstance(data.get("items"), list):
+        if isinstance(data, dict) and (not need_items or isinstance(data.get("items"), list)):
             return data
     raise ValueError("unreadable JSON")
 
@@ -194,7 +199,27 @@ def read_paper(ai, render, lib: Library, r: dict, model, progress, replies) -> t
     out = list(items.values())
     for q in out:
         q["key"] = key_of(q["number"], q["sub"])
+    out += read_insert(ai, render, lib, r, model, progress, replies)
     return out, {"total": total, "unmatched": unmatched}
+
+
+def read_insert(ai, render, lib: Library, r: dict, model, progress, replies) -> list[dict]:
+    """The reading texts that come with a paper. Without them a question about "the writer" means nothing."""
+    f = (r.get("files") or {}).get("insert")
+    if not f:
+        return []
+    make = lambda pages: INSERT_PROMPT.format(pages=pages, subject=SUBJECTS[r["subject"]])      # noqa: E731
+    out: list[dict] = []
+    for data, first in _read_file(ai, render, lib.path(f["path"]), make, r["subject"], f["name"], model, progress, replies):
+        for raw in data["items"]:
+            text = _clean(raw.get("text"))
+            if not text:
+                continue
+            n = len(out) + 1
+            out.append({"key": f"passage-{n}", "type": "passage", "number": "", "sub": _clean(raw.get("title"))[:80],
+                        "text": text, "marks": None, "diagram": "", "page": _number(raw.get("page")) or first,
+                        "uncertain": bool(raw.get("uncertain"))})
+    return out
 
 
 def read_book(ai, render, lib: Library, r: dict, model, progress, replies) -> list[dict]:
@@ -244,7 +269,7 @@ def item_flags(item: dict, *, paper: bool, has_ms: bool, stems: set[str], page_t
     missing = numbers_not_in_pdf(item, page_texts)
     if missing:
         flags.append({"code": "number", "text": f"Check these numbers against the page: {', '.join(missing[:8])}."})
-    if paper:
+    if paper and item.get("type") != "passage":
         stem = not item.get("sub") and item.get("number") in stems and item.get("marks") is None
         if not stem:
             if item.get("marks") is None:

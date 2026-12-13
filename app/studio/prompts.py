@@ -14,7 +14,7 @@ from __future__ import annotations
 import difflib
 import re
 
-from app.studio import extract, mapping
+from app.studio import extract, mapping, notes
 from app.studio.library import SUBJECTS, Library
 from app.studio.store import now
 
@@ -270,6 +270,10 @@ def curriculum_text(lib: Library, o: dict, mat: dict) -> str:
     if o.get("after"):
         lines.append("Leads to: " + "; ".join(o["after"]))
     lines.append("</objective>")
+    written = notes.block(lib, o["lo_code"])
+    if written:                      # lesson notes written from the whole material replace the pasted pieces
+        lines.append(written)
+        return "\n".join(lines)
     if mat["books"]:
         lines.append("<what_is_taught>\nFor you only. Teach this in your own words; do not read it out.\n\n"
                      + "\n\n".join(mat["books"]) + "\n</what_is_taught>")
@@ -376,20 +380,39 @@ def state(lib: Library, lo_code: str, mode_id: str) -> dict:
     return {"state": "changed" if why else "approved", "why": why, "version": v["n"]}
 
 
+def published_notes(lib: Library) -> dict:
+    """{lo_code: text} of lesson notes, for the server to add to whatever teaches that objective today.
+
+    An approved Studio prompt already carries its notes; this is for every other lesson, which keeps the built-in
+    teaching rules and gets the notes (and the approved persona) on top."""
+    from app.studio import persona
+    tutor = persona.shared_part(lib, True)[1]
+    out = {}
+    for o in lib.curriculum()["objectives"]:
+        block = notes.block(lib, o["lo_code"])
+        if block:
+            out[o["lo_code"]] = f"{tutor}\n\n{block}" if tutor else block
+    return out
+
+
 def published(lib: Library) -> tuple[dict, dict]:
     """({lo_code: {default, modes}}, {ref: text}) of everything approved: what goes to the server."""
     shared: dict[str, str] = {}
     out: dict[str, dict] = {}
     mode_list = {m["id"]: m for m in modes(lib)}
     order = list(mode_list)
-    known = {o["lo_code"] for o in lib.curriculum()["objectives"]}
+    objectives = {o["lo_code"]: o for o in lib.curriculum()["objectives"]}
+    known = set(objectives)
     for rec in lib.store.all("prompt"):
         v = approved_version(rec)
         code, mid = rec.get("lo_code"), rec.get("mode")
         if not v or mid not in mode_list or code not in known:
             continue
+        content = v["content"]
+        if content.get("curriculum") and notes.text_of(lib, code):      # newer notes replace what was frozen at approval
+            content = {**content, "curriculum": curriculum_text(lib, objectives[code], {"books": [], "questions": []})}
         parts = []
-        for p in assemble(lib, code, mid, approved_shared=True, content=v["content"]):
+        for p in assemble(lib, code, mid, approved_shared=True, content=content):
             if p["ref"]:
                 shared[p["ref"]] = p["text"]
                 parts.append({"ref": p["ref"]})

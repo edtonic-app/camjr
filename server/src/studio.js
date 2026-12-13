@@ -17,7 +17,8 @@ export const DEFAULT_CONF = { cap_inr: 2000, reserve_inr: 3, roles: DEFAULT_ROLE
 const TOKEN_SECONDS = 30 * 86400;          // the user is checked against the list on every request as well
 const IST = 19800;                          // the cap and the monthly totals go by Indian time
 const TASKS = { extract: 'process', mapping: 'process', generate: 'process', maths_test: 'process',
-  prompt_test: 'prompts_edit', simulate: 'persona_edit' };
+  prompt_test: 'prompts_edit', simulate: 'persona_edit',
+  notes: 'process', notes_check: 'process', exam_style: 'process' };
 const MAX_OUT = 32000;
 
 export async function studioConf(env) {
@@ -121,13 +122,16 @@ async function studioAi(request, env, h, user) {
     .bind(String(why).slice(0, 300), id).run();
 
   const maxTokens = Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? Math.min(body.max_tokens, MAX_OUT) : 4000;
+  // 0.43.0: thinking level, only when Studio asks for one. Without it the call is exactly as before.
+  const thinking = ['low', 'medium', 'high'].includes(body.thinking) ? body.thinking : '';
   let data;
   try {
     const res = await fetch(env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
         'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr Studio' },
-      body: JSON.stringify({ model, messages: body.messages, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages: body.messages, max_tokens: maxTokens,
+        ...(thinking ? { reasoning: { effort: thinking, exclude: true } } : {}) }),
       signal: AbortSignal.timeout(240000),
     });
     data = await res.json().catch(() => null);
@@ -238,6 +242,14 @@ async function conf(request, env, h, user) {
   return h.reply({ ...(await studioConf(env)), permissions: PERMISSIONS });
 }
 
+// 0.43.0: what learners marked as wrong in a lesson. Studio gets the question and the objective, not who sent it.
+async function learnerReports(env, h, user) {
+  need(user, h, 'process');
+  const rows = await env.DB.prepare(`SELECT id, at, subject, lo_code, question FROM learner_reports
+      ORDER BY id DESC LIMIT 300`).all();
+  return h.reply({ reports: rows.results });
+}
+
 export async function studioRoutes(request, env, path, h) {
   const user = await studioUser(request, env, h);
   const m = request.method;
@@ -251,6 +263,7 @@ export async function studioRoutes(request, env, path, h) {
   }
   if (path === '/v1/studio/ai' && m === 'POST') return studioAi(request, env, h, user);
   if (path === '/v1/studio/usage' && m === 'GET') return usageList(request, env, h, user);
+  if (path === '/v1/studio/reports' && m === 'GET') return learnerReports(env, h, user);
   if (path === '/v1/studio/accounting' && m === 'GET') return accounting(request, env, h, user);
   if (path === '/v1/studio/users' && (m === 'GET' || m === 'PUT')) return users(request, env, h, user);
   if (path === '/v1/studio/conf' && (m === 'GET' || m === 'PUT')) return conf(request, env, h, user);

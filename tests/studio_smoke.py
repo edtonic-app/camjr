@@ -102,12 +102,15 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 check(until(lambda: js("document.body.dataset.ready") == "1"), "the new Studio started (a background request answered)")
-check(js("document.querySelectorAll('#tabs button').length") == 7, "six tabs and pictures")
+check(js("document.querySelectorAll('#tabs button').length") == 8, "updates, six tabs and pictures")
 check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
 shot("00-new-studio")
-for view, words in (("pictures", "Lesson visuals"), ("prompts", "Shared parts"), ("persona", "Communication and voice"), ("review", "Review required"), ("settings", "Maths test")):
+for view, words in (("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Shared parts"), ("persona", "Communication and voice"), ("review", "Review required"), ("settings", "Maths test")):
     js(f"document.querySelector('[data-view={view}]').click()")
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
+check(until(lambda: js("!!document.querySelector('[data-act=maths-run]')")), "the maths test runs by itself from Settings")
+js("document.querySelector('[data-act=maths-run]').click()")
+check(until(lambda: "Maths test" in (js("document.querySelector('#job').innerText") or "")), "the maths test sheet is drawn and sent")
 js("document.querySelector('[data-act=app-settings]').click()")
 check(until(lambda: win._right.isVisible()), "the app settings page opens under the tabs")
 check(win._right.geometry().top() >= webshell.STUDIO_HEADER - 1, "and the tabs stay visible")

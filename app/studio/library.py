@@ -39,7 +39,7 @@ def _safe(name: str) -> str:
 
 
 # ------------------------------------------------------------------ reading what an official file name says
-_CAIE = re.compile(r"(?P<code>\d{4})[_ -](?P<s>[msw])(?P<yy>\d{2})[_ -](?P<kind>qp|ms)[_ -](?P<paper>\d)(?P<variant>\d)?", re.I)
+_CAIE = re.compile(r"(?P<code>\d{4})[_ -](?P<s>[msw])(?P<yy>\d{2})[_ -](?P<kind>qp|ms|in)[_ -](?P<paper>\d)(?P<variant>\d)?", re.I)
 _CODE_SUBJECT = {"0862": "MATH", "0861": "ENG", "0893": "SCI", "1112": "MATH", "1111": "ENG", "1113": "SCI"}
 
 
@@ -50,11 +50,13 @@ def guess_paper(filename: str) -> dict:
     m = _CAIE.search(low)
     if m:
         out.update(year=2000 + int(m["yy"]), session={"m": "Feb/March", "s": "May/June", "w": "Oct/Nov"}[m["s"].lower()],
-                   paper=m["paper"], variant=m["variant"] or "", role=m["kind"].lower())
+                   paper=m["paper"], variant=m["variant"] or "", role={"in": "insert"}.get(m["kind"].lower(), m["kind"].lower()))
         if m["code"] in _CODE_SUBJECT:
             out["subject"] = _CODE_SUBJECT[m["code"]]
         return out
-    if _MS_SCHEME.search(low):
+    if _INSERT.search(low):
+        out["role"] = "insert"
+    elif _MS_SCHEME.search(low):
         out["role"] = "ms"
     elif _QP_NAMED.search(low):
         out["role"] = "qp"
@@ -70,10 +72,11 @@ def guess_paper(filename: str) -> dict:
 
 # words that say which half of a pair a file is (and that are left out when comparing two names)
 _MS_SCHEME = re.compile(r"mark(ing)?[ _-]*(scheme|guide)")
+_INSERT = re.compile(r"(^|[^a-z])(insert|reading[ _-]*(booklet|passage|text)s?)([^a-z]|$)")
 _QP_NAMED = re.compile(r"question[ _-]*paper|(^|[^a-z])qp([^a-z]|$)")
 _MS_WORDS = re.compile(r"(^|[^a-z])(ms|memo|answers?|solutions?)([^a-z]|$)")
 _QP_WORDS = re.compile(r"question|paper|exam|(^|[^a-z])qp([^a-z]|$)")
-_ROLE_NOISE = re.compile(r"mark(ing)?[ _-]*(scheme|guide)|question[ _-]*paper|(?<![a-z])(qp|ms|memo|answers?|solutions?)(?![a-z])")
+_ROLE_NOISE = re.compile(r"mark(ing)?[ _-]*(scheme|guide)|question[ _-]*paper|(?<![a-z])(qp|ms|memo|answers?|solutions?|insert)(?![a-z])")
 
 
 def _name_key(name: str) -> str:
@@ -95,6 +98,8 @@ def pair_files(paths: list[str]) -> list[dict]:
     Exact matches first. Then a question paper and a mark scheme that are left over are paired when their names are
     alike, or when they are the only two left. Whatever still has no partner stays single (the screen lets a person pair it)."""
     groups: dict[str, dict] = {}
+    inserts = [p for p in paths if guess_paper(Path(p).name).get("role") == "insert"]
+    paths = [p for p in paths if p not in inserts]
     for p in paths:
         name = Path(p).name
         g = guess_paper(name)
@@ -130,7 +135,25 @@ def pair_files(paths: list[str]) -> list[dict]:
             joined.add(best)
             out[m][1]["ms"] = ""
             out[m][1]["_gone"] = True
-    return [s for _, s in out if not s.get("_gone")]
+    pairs = [s for _, s in out if not s.get("_gone")]
+    for s in pairs:
+        s["insert"] = ""
+    for path in inserts:
+        g, key = guess_paper(Path(path).name), _name_key(Path(path).name)
+        free = [s for s in pairs if not s["insert"]]
+
+        def fit(s):
+            score = _similar(key, _name_key(Path(s["qp"] or s["ms"]).name))
+            want = tuple(g.get(k) for k in ("year", "session", "paper", "variant"))
+            if g.get("year") and want == tuple(s["guess"].get(k) for k in ("year", "session", "paper", "variant")):
+                score += 1
+            return score
+        best = max(free, key=fit, default=None)
+        if best is not None and (fit(best) >= 0.5 or len(pairs) == len(inserts) == 1):
+            best["insert"] = path
+        else:
+            pairs.append({"qp": "", "ms": "", "insert": path, "guess": {k: v for k, v in g.items() if k != "role"}})
+    return pairs
 
 
 class Library:
@@ -172,7 +195,7 @@ class Library:
         return None
 
     def add_paper(self, qp: str = "", ms: str = "", *, origin: str = "official", subject: str, year=None, session="",
-                  paper="", variant="", title="", chapter="", source_link="") -> dict:
+                  paper="", variant="", title="", chapter="", source_link="", insert="") -> dict:
         if subject not in SUBJECTS:
             raise LibraryError("Choose the subject.")
         if not qp and not ms:
@@ -187,7 +210,7 @@ class Library:
             year = session = paper = variant = None
         else:
             raise LibraryError("Say whether it is an official or a school paper.")
-        for f in (qp, ms):
+        for f in (qp, ms, insert):
             if f:
                 found = self.same_file(sha256(Path(f)))
                 if found:
@@ -195,6 +218,8 @@ class Library:
                                        "Open that file and use Join, or remove it first.")
         rid = new_id("R")
         files = {"qp": self._copy(rid, "qp", qp) if qp else None, "ms": self._copy(rid, "ms", ms) if ms else None}
+        if insert:
+            files["insert"] = self._copy(rid, "insert", insert)
         return self.store.write("resource", rid, {
             "type": "qp", "origin": origin, "subject": subject, "year": int(year) if year else None, "session": session or "",
             "paper": str(paper or ""), "variant": str(variant or ""), "title": title.strip(), "chapter": chapter,
@@ -215,8 +240,9 @@ class Library:
                                "Open that file and use Join, or remove it first.")
         files = dict(r.get("files") or {})
         files[role] = self._copy(rid, role, path)
+        added = {"ms": "mark scheme added", "qp": "question paper added", "insert": "insert added"}[role]
         return self.store.write("resource", rid, {"files": files, "state": "new" if r["state"] == "new" else "changed",
-                                                  "verdict": ""}, action="mark scheme added" if role == "ms" else "question paper added")
+                                                  "verdict": ""}, action=added)
 
     def _partner(self, role: str, kw: dict) -> dict | None:
         """The paper already in the library that has everything but this half, and is the same paper."""
@@ -233,15 +259,21 @@ class Library:
                 return r
         return None
 
-    def add_or_join(self, qp: str = "", ms: str = "", **kw) -> tuple[dict, bool]:
+    def add_or_join(self, qp: str = "", ms: str = "", insert: str = "", **kw) -> tuple[dict, bool]:
         """Add a paper. A file chosen alone goes into the same paper if the library already holds it without that half,
         so a paper and its mark scheme stay one record even when they are uploaded on different days."""
+        if insert and not qp and not ms:                # an insert uploaded later goes to its paper
+            partner = self._partner("insert", kw)
+            if not partner:
+                raise LibraryError("Upload the question paper first, or together with its insert.")
+            return self.add_side(partner["id"], "insert", insert), True
         if bool(qp) != bool(ms):
             role, path = ("qp", qp) if qp else ("ms", ms)
             partner = self._partner(role, kw)
             if partner:
-                return self.add_side(partner["id"], role, path), True
-        return self.add_paper(qp, ms, **kw), False
+                got = self.add_side(partner["id"], role, path)
+                return (self.add_side(partner["id"], "insert", insert) if insert else got), True
+        return self.add_paper(qp, ms, insert=insert, **kw), False
 
     def join_candidates(self, rid: str) -> list[dict]:
         """Papers that hold the half this one lacks (and nothing else), best guess first."""
@@ -272,6 +304,8 @@ class Library:
         role = "ms" if (o.get("files") or {}).get("ms") else "qp"
         files = dict(r.get("files") or {})
         files[role] = o["files"][role]
+        if (o.get("files") or {}).get("insert") and not files.get("insert"):
+            files["insert"] = o["files"]["insert"]
         with self.store.batch():
             for kind in ("item", "mapping"):
                 for x in self.store.all(kind, resource=other):

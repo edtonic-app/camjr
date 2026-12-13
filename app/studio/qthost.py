@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, Qt, Signal, Slot
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPainter, QTextDocument
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 from app.config import APP_VERSION
@@ -137,6 +137,20 @@ class QtHost:
     def copy_text(self, text: str) -> None:
         QApplication.clipboard().setText(text)
 
+    def maths_sheet(self, html: str) -> str:
+        """The maths test sheet as a page picture."""
+        document = QTextDocument()
+        document.setHtml(html)
+        document.setTextWidth(900)
+        size = document.size().toSize()
+        image = QImage(size.width() + 80, size.height() + 80, QImage.Format_RGB32)
+        image.fill(Qt.white)
+        painter = QPainter(image)
+        painter.translate(40, 40)
+        document.drawContents(painter)
+        painter.end()
+        return _url(_jpeg(image, 92))
+
     def page_image(self, path: Path, page: int) -> dict:
         from app.knowledge.pages import PdfRenderer
         renderer = PdfRenderer(path)
@@ -169,7 +183,7 @@ class QtHost:
 
 
 # actions that wait for the server: run off the window's thread so the screen never freezes
-SLOW = {"boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
+SLOW = {"updates", "boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
         "page", "sync_wait"}
 
 

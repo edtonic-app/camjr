@@ -172,7 +172,8 @@ def parse(content: str, cue: bool = True) -> dict:
 
 # what the app itself sends for its buttons: these are not answers, so nothing can have been learned from them
 HINT, DUNNO = "Give me a hint.", "I don't know this."      # the server knows these words (0.38.0)
-COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.", HINT, DUNNO)
+WRONG = "Something is wrong with this question."           # ... and this one (0.43.0)
+COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.", HINT, DUNNO, WRONG)
 
 
 def is_answer(text: str) -> bool:

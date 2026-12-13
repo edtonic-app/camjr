@@ -1332,3 +1332,55 @@ test('welcome offer (0.38.0): off until switched on; then ₹50 in total, once p
     await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
   }
 });
+
+test('Something is wrong: a learner can report a question, Studio sees it without the account (0.43.0)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-WRG'), hex('board-WRG'));
+  const body = { subject: 'MATH', lo_code: 'M2.1', question: 'What is x^3 times x^4?' };
+  assert.equal((await call('/v1/report-wrong', { method: 'POST', body })).status, 401);
+  assert.equal((await call('/v1/report-wrong', { method: 'POST', token: a.data.token, body: { ...body, question: '' } })).status, 400);
+  assert.equal((await call('/v1/report-wrong', { method: 'POST', token: a.data.token, body })).status, 200);
+  const got = (await studio('reports', { admin: ADMIN })).data.reports;
+  assert.equal(got[0].question, body.question);
+  assert.equal(got[0].lo_code, 'M2.1');
+  assert.ok(!('account_id' in got[0]));
+});
+
+test('lessons: the Power Up rules are last and carry the earlier text (0.43.0)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-PU2'), hex('board-PU2'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  ai.calls.length = 0;
+  await lessonMsg(a.data.token, { screen: 'notebook3', power_up: { kind: 'reading', stage: 'spotted', description: 'misreads tone',
+    passage: 'THE-OLD-PASSAGE', question: 'Which word shows it?', answer: 'aloof' } });
+  await lessonMsg(a.data.token, { screen: 'notebook3', messages: [{ role: 'user', content: 'Something is wrong with this question.' }] });
+  const [power, wrong] = ai.calls.map((c) => c.body.messages[0].content);
+  assert.ok(power.trimEnd().endsWith('</power_up>') && power.includes('THE-OLD-PASSAGE') && power.includes('never ask') === false);
+  assert.ok(power.includes('write out again, in full'));
+  assert.ok(wrong.includes('THE LEARNER SAYS SOMETHING IS WRONG'));
+});
+
+test('Studio: notes jobs are allowed and a thinking level is passed on only when asked (0.43.0)', async () => {
+  ai.calls.length = 0;
+  const ask = (extra) => studio('ai', { method: 'POST', admin: ADMIN, body: { task: 'notes', messages: [{ role: 'user', content: 'x' }], ...extra } });
+  assert.equal((await ask({})).status, 200);
+  assert.equal((await ask({ thinking: 'high' })).status, 200);
+  assert.ok(!('reasoning' in ai.calls[0].body));
+  assert.deepEqual(ai.calls[1].body.reasoning, { effort: 'high', exclude: true });
+});
+
+test('lessons: notes are added to the built-in rules and replace the pasted pieces (0.43.0)', async () => {
+  await publish();
+  const ask = (extra) => call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {
+    subject: 'MATH', lo_codes: ['M2.1'], session_type: 'tutoring', session_ref: 'S9-MATH-NOTES', ...extra } });
+  const plain = (await ask({})).data.text;
+  assert.ok(!plain.includes('THE-LESSON-NOTES'));
+  const { buildBrief, cleanRequest } = await import('../src/brief.js');
+  const req = cleanRequest({ subject: 'MATH', lo_codes: ['M2.1'], session_type: 'tutoring', session_ref: 'x' }, charter);
+  const o = { ...lesson('M2.1', 'MATH'), examples: [{ item_key: 'q1', body_text: 'PASTED-EXAMPLE' }], notes: '<lesson_notes>THE-LESSON-NOTES</lesson_notes>' };
+  const got = buildBrief(charter, { 'M2.1': o }, req).text;
+  const without = buildBrief(charter, { 'M2.1': { ...o, notes: undefined } }, req).text;
+  assert.ok(got.includes('THE-LESSON-NOTES') && !got.includes('PASTED-EXAMPLE') && without.includes('PASTED-EXAMPLE'));
+});

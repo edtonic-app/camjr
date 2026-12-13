@@ -13,13 +13,14 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, infograph, library, mapping, persona, picprompt, prompts, publish, sync
+from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
+from app.studio import prompts, publish, sync
 from app.studio.store import Store, StoreError
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
 ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError, prompts.PromptError, persona.PersonaError,
-          StoreError, PremiumError)
+          StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError)
 
 
 class ApiError(Exception):
@@ -359,7 +360,8 @@ class StudioApi:
                                       "updated_at", "cost_inr", "error", "model")} | {
             "status": extract.document_status(r, items), "items": len(own), "generated": len(items) - len(own),
             "waiting": sum(i.get("status") == "review" for i in own), "doubts": sum(i.get("status") == "doubt" for i in own),
-            "checks": [c["text"] for c in checks], "has_qp": bool(files.get("qp")), "has_ms": bool(files.get("ms"))}
+            "checks": [c["text"] for c in checks], "has_qp": bool(files.get("qp")), "has_ms": bool(files.get("ms")),
+            "has_insert": bool(files.get("insert"))}
 
     def _items_by_resource(self) -> dict:
         out: dict = {}
@@ -427,11 +429,11 @@ class StudioApi:
                 r, was_joined = self.lib.add_or_join(p.get("qp", ""), p.get("ms", ""), origin=p.get("origin", "official"),
                                        subject=p.get("subject", ""), year=p.get("year"), session=p.get("session", ""),
                                        paper=p.get("paper", ""), variant=p.get("variant", ""), title=p.get("title", ""),
-                                       chapter=p.get("chapter", ""), source_link=p.get("source_link", ""))
+                                       chapter=p.get("chapter", ""), source_link=p.get("source_link", ""), insert=p.get("insert", ""))
                 done.append(r["id"])
                 joined += was_joined
             except (library.LibraryError, OSError, ValueError) as exc:
-                problems.append(f"{Path(p.get('qp') or p.get('ms') or '?').name}: {exc}")
+                problems.append(f"{Path(p.get('qp') or p.get('ms') or p.get('insert') or '?').name}: {exc}")
         return {"added": done, "problems": problems, "joined": joined}
 
     @needs("upload")
@@ -470,6 +472,13 @@ class StudioApi:
         files = self.host.choose_files("Choose the mark scheme", "PDF files (*.pdf)", False)
         if files:
             self.lib.add_mark_scheme(rid, files[0])
+        return bool(files)
+
+    @needs("upload")
+    def do_add_insert(self, rid: str):
+        files = self.host.choose_files("Choose the insert (the reading texts)", "PDF files (*.pdf)", False)
+        if files:
+            self.lib.add_side(rid, "insert", files[0])
         return bool(files)
 
     @needs("upload")
@@ -521,9 +530,9 @@ class StudioApi:
             for n, rid in enumerate(rids, start=1):
                 head = f"{n} of {len(rids)}: " if len(rids) > 1 else ""
                 try:
-                    extract.process(self.lib, rid, self.client.ai, self.host.render, self.host.page_texts, model=model or None,
+                    extract.process(self.lib, rid, self._ai(), self.host.render, self.host.page_texts, model=model or None,
                                     progress=lambda t: progress(head + t))
-                    mapping.suggest(self.lib, rid, self.client.ai, progress=lambda t: progress(head + t))
+                    mapping.suggest(self.lib, rid, self._ai(), progress=lambda t: progress(head + t))
                 except PremiumError as exc:
                     if exc.code in ("cap_reached", "offline", "studio_signed_out", "not_a_member"):
                         raise
@@ -540,7 +549,7 @@ class StudioApi:
         r = self.lib.require(rid)
 
         def work(progress):
-            got = mapping.suggest(self.lib, rid, self.client.ai, progress=progress)
+            got = mapping.suggest(self.lib, rid, self._ai(), progress=progress)
             return f"{got['mapped']} matched, {got['check']} to check"
         return self._start(f"Matching {r['title']}", work)
 
@@ -548,7 +557,142 @@ class StudioApi:
     def do_generate(self, rid: str, count: int = 8):
         r = self.lib.require(rid)
         return self._start(f"Drafting questions for {r['title']}",
-                           lambda progress: f"{extract.generate(self.lib, rid, self.client.ai, max(1, min(20, int(count))))} drafts to check")
+                           lambda progress: f"{extract.generate(self.lib, rid, self._ai(), max(1, min(20, int(count))))} drafts to check")
+
+    # ------------------------------------------------------------- updates: what changed, what it costs, run
+    def _ai(self):
+        return modelchoice.chosen_ai(self.client.ai, modelchoice.get(self.lib))
+
+    def _page_picture(self, path, page: int) -> str:
+        return (self.host.page_image(path, page) or {}).get("image", "") if hasattr(self.host, "page_image") else ""
+
+    def _unread(self) -> list[dict]:
+        """Files that are new, have changed, or could not be read."""
+        out = []
+        items = self._items_by_resource()
+        for r in self.lib.store.all("resource"):
+            status = extract.document_status(r, items.get(r["id"], []))
+            why = {"not_processed": "New", "failed": "Reading failed"}.get(status) or ("Changed" if r.get("state") == "changed" else "")
+            if why:
+                out.append({"rid": r["id"], "title": r["title"], "subject": r["subject"], "type": r["type"], "why": why,
+                            "pages": sum((f or {}).get("pages") or 0 for f in (r.get("files") or {}).values())})
+        return sorted(out, key=lambda x: (x["subject"], x["type"], x["title"]))
+
+    def _fetch_reports(self) -> None:
+        """What learners reported as wrong, copied into the library. No AI, no cost."""
+        try:
+            got = self.client.reports()
+        except (PremiumError, AttributeError):
+            return                                   # offline, or a server not updated yet
+        have = {r["id"] for r in self.lib.store.all("report", include_deleted=True)}
+        with self.lib.store.batch():
+            for r in got:
+                rid = f"P{r.get('id')}"
+                if rid not in have:
+                    self.lib.store.write("report", rid, {k: r.get(k) for k in ("at", "lo_code", "subject", "question", "said")},
+                                         action="reported by a learner")
+
+    @needs("process")
+    def do_updates(self):
+        self.lib.store.refresh()
+        self._fetch_reports()
+        try:
+            usage = self.client.studio_usage(0)
+        except (PremiumError, AttributeError):
+            usage = {}
+        reports = sorted(self.lib.store.all("report"), key=lambda r: str(r.get("at")), reverse=True)
+        return {"files": self._unread(), "rows": notes.overview(self.lib), "ai": modelchoice.screen(self.lib),
+                "spent": usage.get("spent_inr"), "cap": usage.get("cap_inr"), "reports": reports[:50],
+                "maths_test": self.lib.store.get("config", "maths_test") or {}}
+
+    @needs("process")
+    def do_estimate(self, rids: list, los: list):
+        rows = [r for r in notes.overview(self.lib) if r["lo_code"] in set(los)]
+        files = [f for f in self._unread() if f["rid"] in set(rids)]
+        return notes.estimate(rows, files, modelchoice.get(self.lib))
+
+    @needs("process", "settings")
+    def do_save_ai_choice(self, jobs: dict):
+        modelchoice.save(self.lib, jobs)
+        return True
+
+    @needs("process")
+    def do_run_updates(self, rids: list, los: list):
+        """Nothing is sent to the AI until this is pressed. Notes reach learners only when the owner publishes."""
+        titles = {rid: self.lib.require(rid)["title"] for rid in rids}
+        if not rids and not los:
+            raise ApiError("Tick what you want to run.")
+        stop = ("cap_reached", "offline", "studio_signed_out", "not_a_member")
+
+        def work(progress):
+            ai, failed, written = self._ai(), [], 0
+            for n, rid in enumerate(rids, start=1):
+                head = f"Reading {n} of {len(rids)}: "
+                try:
+                    extract.process(self.lib, rid, ai, self.host.render, self.host.page_texts, progress=lambda t: progress(head + t))
+                    mapping.suggest(self.lib, rid, ai, progress=lambda t: progress(head + t))
+                except PremiumError as exc:
+                    if exc.code in stop:
+                        raise
+                    failed.append(f"{titles[rid]}: {exc}")
+                except ERRORS as exc:
+                    failed.append(f"{titles[rid]}: {exc}")
+            for n, code in enumerate(los, start=1):
+                head = f"Notes {n} of {len(los)}: "
+                try:
+                    got = notes.write(self.lib, code, ai, page_picture=self._page_picture, progress=lambda t: progress(head + t))
+                    if got["ok"]:
+                        written += 1
+                    else:
+                        failed.append(f"{code}: did not pass the check, old notes kept")
+                except PremiumError as exc:
+                    if exc.code == "bad_task":
+                        raise ApiError("The server has not been updated for lesson notes yet. Run “Deploy credits server”, then try again.")
+                    if exc.code in stop:
+                        raise
+                    failed.append(f"{code}: {exc}")
+                except ERRORS as exc:
+                    failed.append(f"{code}: {exc}")
+            done = f"{len(rids)} file(s) read, notes written for {written} objective(s). Press Publish when you want learners to get them."
+            if failed:
+                raise ApiError(f"{done} Problems: " + "; ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else ""))
+            return done
+        return self._start("Running the AI", work)
+
+    @needs()
+    def do_notes(self, lo_code: str):
+        o = prompts.objective_of(self.lib, lo_code)
+        found = notes.sources(self.lib, o)
+        have = notes.get(self.lib, lo_code) or {}
+        return {"text": have.get("text", ""), "version": have.get("version"), "built_at": have.get("built_at"),
+                "model": have.get("model", ""), "cost_inr": have.get("cost_inr", 0), "failed": have.get("failed"),
+                "versions": [{k: v[k] for k in ("n", "at", "by", "model")} for v in have.get("versions") or []],
+                "built_from": [{"title": s["title"], "type": s["type"]} for s in notes.fingerprint(found).values()],
+                **notes.changes(self.lib, o, found)}
+
+    @needs("prompts_edit")
+    def do_restore_notes(self, lo_code: str, n: int):
+        notes.restore(self.lib, lo_code, int(n))
+        return True
+
+    @needs("process", "settings")
+    def do_run_maths_test(self):
+        """Studio draws a sheet with known maths and checks what the reading model copies from it."""
+        if not hasattr(self.host, "maths_sheet"):
+            raise ApiError("The test sheet can only be drawn in the Studio window.")
+        picture = self.host.maths_sheet(mathstest.sheet_html())          # drawn on the window's thread
+        choice = modelchoice.of(modelchoice.get(self.lib), "extract", "MATH")
+
+        def work(progress):
+            progress("Reading the test sheet")
+            got = mathstest.run(self._ai(), picture, choice.get("model") or None)
+            note = "" if got["passed"] else f"Lines read wrongly: {', '.join(map(str, got['wrong']))}"
+            self.lib.store.write("config", "maths_test", {"passed": got["passed"], "model": got["model"][:100], "note": note,
+                                                          "by": "automatic"}, action="maths test", note=note)
+            if not got["passed"]:
+                return f"Not passed. {note}. Choose Sonnet for reading Maths."
+            return "Passed: every line was read correctly."
+        return self._start("Maths test", work)
 
     # ------------------------------------------------------------- review
     @needs("review", "approve")
@@ -905,13 +1049,6 @@ class StudioApi:
             done = self.client.publish_lessons(ch, objectives, counts, progress, menu=menu, studio=extra)
             return f"Published version {done['version']}: {done['objectives']} objectives"
         return self._start("Publishing to learners", work)
-
-    @needs("settings", "approve")
-    def do_maths_test(self, passed: bool, model: str = "", note: str = ""):
-        """A person's verdict after comparing a maths chapter and paper side by side with what the AI read."""
-        self.lib.store.write("config", "maths_test", {"passed": bool(passed), "model": model.strip()[:100], "note": note[:300],
-                                                      "by": self.lib.store.user}, action="maths test", note=note)
-        return True
 
     # ------------------------------------------------------------- the old library
     @needs("upload")

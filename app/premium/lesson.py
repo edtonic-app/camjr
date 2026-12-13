@@ -11,6 +11,7 @@ report (the same report the copy-paste tutor wrote) and the app's own checker ac
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 from app.config import Settings
@@ -76,6 +77,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     if m:
         body["power_up"] = {"kind": m["kind"], "stage": m["stage"], "description": mistakes.title_of(db, m),
                             "question": m["example_question"], "answer": m["example_answer"],
+                            "passage": mistakes.passage(db, m),
                             "came_back": bool(m["came_back"])}
     return body
 
@@ -211,9 +213,25 @@ class LessonChat:
         return r
 
     def send(self, text: str, net=None, report: bool = False, picture: str = "") -> Reply:
+        if text.strip() == notebook.WRONG:
+            self._report_wrong()
         body = self.prepare(text, report, picture)
         r = (net or self.deliver)(body)
         return self.accept(noted(text.strip()) if picture else text, r)
+
+    def _report_wrong(self) -> None:
+        """Tell Studio which question the learner says is wrong. Never holds up or breaks the lesson."""
+        said = next((m["content"] for m in reversed(self.messages) if m["role"] == "assistant"), "")
+        s = sessions.get_session(self.db, self.session_id)
+        subject, codes = s["subject_code"], [o["lo_code"] for o in s["objectives"]]
+
+        def post():
+            try:
+                self.client.report_wrong(subject, codes[0], said)
+            except Exception as exc:                                  # noqa: BLE001
+                get_logger().warning("Could not send the report of a wrong question: %s", type(exc).__name__)
+        if said and codes:
+            threading.Thread(target=post, daemon=True).start()
 
     def begin(self, net=None) -> Reply:
         return self.send(START_TEXT, net)

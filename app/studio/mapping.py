@@ -40,7 +40,7 @@ def suggest(lib: Library, rid: str, ai, *, model: str | None = None, auto_accept
         raise MappingError("The syllabus is not in the shared folder yet. Open Studio once on the computer that holds your library.")
     codes = {o["lo_code"] for o in objectives}
     todo = [i for i in extract.items_of(lib, rid)
-            if i.get("status") != "rejected" and of(lib, i["id"])["status"] not in _HUMAN]
+            if i.get("status") != "rejected" and i.get("type") != "passage" and of(lib, i["id"])["status"] not in _HUMAN]
     if not todo:
         return {"mapped": 0, "check": 0}
     listing = "\n".join(f"{o['lo_code']}: {o['lo_text']}" for o in objectives)

@@ -144,6 +144,8 @@ const CHANGE_NOW = 'THE LEARNER HAS JUST DROPPED THE CURRENT QUESTION. This repl
 // 0.38.0: the app's "Hint" and "I don't know this" buttons send exactly these.
 const HINT_TEXT = 'Give me a hint.';
 const HINT_NOW = 'THE LEARNER HAS ASKED FOR A HINT on the question now on the screen. Give one small clue that moves them a single step, without the answer or the full method. Keep the question (notebook action keep, state open). In the session report, whatever they answer to this question afterwards was done with help, not alone.';
+const WRONG_TEXT = 'Something is wrong with this question.';
+const WRONG_NOW = 'THE LEARNER SAYS SOMETHING IS WRONG with the question now on the screen, or with how it was marked. Check it honestly. If it was faulty, unclear, had more than one fair answer or was marked wrongly, say so plainly and do not defend it; if it was sound, say why in one kind sentence. Either way drop it and give a different question with everything needed to answer it (action next). In the session report it is not an item, nothing the learner did on it goes in errors_observed, and it never counts against them.';
 const DUNNO_TEXT = "I don't know this.";
 const DUNNO_NOW = 'THE LEARNER HAS SAID THEY DO NOT KNOW THIS. It is not a wrong try and never counts against them. Teach the missing idea in a few plain words with one small worked example that is not the same question, then write a clearly easier question (action next) that lets them use it. In the session report, the dropped question is not an item, and work done straight after this teaching was done with help.';
 
@@ -649,8 +651,10 @@ async function chat(request, env, lessonHook = null) {
       dropped ? CHANGE_NOW : '',
       asked(HINT_TEXT) ? HINT_NOW : '',
       asked(DUNNO_TEXT) ? DUNNO_NOW : '',
-      stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
-    brief = [await lessonHook(body), ...extra].join('\n\n');
+      asked(WRONG_TEXT) ? WRONG_NOW : '',
+      stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !asked(WRONG_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
+    const built = await lessonHook(body);
+    brief = [built.main, ...extra, built.tail].filter(Boolean).join('\n\n');   // the Power Up rules are last: they win
   }
   watch.mark('lesson');
 
@@ -810,7 +814,7 @@ function lessonHook(env) {
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
       const { charter, lessons, shared } = await loadLesson(env, codes);
-      return buildBrief(charter, lessons, cleanRequest(body, charter), shared).text;
+      return buildBrief(charter, lessons, cleanRequest(body, charter), shared);
     } catch (e) { throw briefFailure(e); }
   };
 }
@@ -836,10 +840,30 @@ async function studioPreview(request, env) {
     const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type, mode: body.mode,
       session_ref: 'studio-test', snapshot: body.snapshot }, charter);
     const built = buildBrief(charter, { [o.lo_code]: o }, req, body.shared || null);
-    const text = [SAFETY_PROMPT, built.text, screenStyle('notebook3'), o.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES]
+    const text = [SAFETY_PROMPT, built.main, screenStyle('notebook3'), o.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES, built.tail]
       .filter(Boolean).join('\n\n');
     return reply({ text, chars: text.length });
   } catch (e) { throw briefFailure(e); }
+}
+
+// 0.43.0: "Something is wrong" in a lesson. No free text from the child: only the question the tutor asked.
+async function reportWrong(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const body = await readJson(request);
+  const loCode = String(body.lo_code || '').slice(0, 20);
+  const question = String(body.question || '').trim().slice(0, 2000);
+  if (!SUBJECTS.includes(body.subject) || !/^[A-Za-z0-9.-]{3,20}$/.test(loCode) || !question) {
+    throw new HttpError(400, 'bad_report', 'There is no question to report.');
+  }
+  const t = now();
+  const today = await env.DB.prepare('SELECT COUNT(*) AS n FROM learner_reports WHERE account_id = ? AND at > ?')
+    .bind(acc.id, t - 86400).first();
+  if (today.n < 20) {
+    await env.DB.prepare('INSERT INTO learner_reports (at, account_id, subject, lo_code, question) VALUES (?, ?, ?, ?, ?)')
+      .bind(t, acc.id, body.subject, loCode, question).run();
+  }
+  return reply({ ok: true });
 }
 
 async function lessonChat(request, env) {
@@ -1686,6 +1710,7 @@ export default {
       if (path.startsWith('/v1/pictures/') && request.method === 'GET') return await learnerPictures(request, env, path.slice(13));
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);
       if (path === '/v1/lesson' && request.method === 'POST') return await lessonChat(request, env);
+      if (path === '/v1/report-wrong' && request.method === 'POST') return await reportWrong(request, env);
       if (path === '/v1/topup' && request.method === 'POST') return await topupCreate(request, env);
       if (path.startsWith('/v1/topup/') && request.method === 'GET') return await topupStatus(request, env, decodeURIComponent(path.slice(10)));
       if (path.startsWith('/v1/studio/')) return await studioRoutes(request, env, path, STUDIO);

@@ -33,7 +33,8 @@ def merge(lib: Library, objectives: list[dict]) -> tuple[list[dict], dict, dict]
     """(objectives to send, extra for publish_lessons, counts). `objectives` come from lesson_export.build_export."""
     by_code = mapping.usable_by_outcome(lib)
     prompt_map, shared = prompts.published(lib)
-    out, new_content, with_prompt = [], 0, 0
+    note_map = prompts.published_notes(lib)
+    out, new_content, with_prompt, with_notes = [], 0, 0, 0
     for o in objectives:
         o = copy.deepcopy(o)
         found = by_code.get(o["lo_code"], [])
@@ -48,10 +49,14 @@ def merge(lib: Library, objectives: list[dict]) -> tuple[list[dict], dict, dict]
         if o["lo_code"] in prompt_map:
             o["studio"] = prompt_map[o["lo_code"]]
             with_prompt += 1
+        if o["lo_code"] in note_map:
+            o["notes"] = note_map[o["lo_code"]]
+            with_notes += 1
         out.append(o)
     pictures = pictures_for(lib, {o["lo_code"] for o in out})
     extra = {"shared": {"parts": shared}, "pictures": pictures}
-    counts = {"studio_content": new_content, "studio_prompts": with_prompt, "pictures": len(pictures["files"])}
+    counts = {"studio_content": new_content, "studio_prompts": with_prompt, "pictures": len(pictures["files"]),
+              "notes": with_notes}
     return out, extra, counts
 
 

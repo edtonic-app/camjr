@@ -269,6 +269,8 @@ const Lesson = (() => {
     const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
     $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof; $("dunno").hidden = !askedNow || proof;
     $("onOwn").hidden = !proof;
+    // also after answering, when it is the marking that looks wrong
+    $("wrong").hidden = !(ready && viewing === null && data.state !== "finished" && data.board.some((b) => b.type === "question"));
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
     $("mute").classList.toggle("on", !!data.voiceOn);
     const voiceWords = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on: press to turn it off" : "Turn voice on";
@@ -418,6 +420,7 @@ const Lesson = (() => {
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
   $("dunno").addEventListener("click", () => send("I don't know this."));
+  $("wrong").addEventListener("click", () => send("Something is wrong with this question."));
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("again").addEventListener("click", () => Voice.say(data.say));

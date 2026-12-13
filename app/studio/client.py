@@ -152,11 +152,16 @@ class StudioClient(AdminClient):
         return self._admin("GET", "/v1/studio/me")
 
     def ai(self, task: str, messages: list, *, subject: str = "", file: str = "", pages: int = 0, max_tokens: int = 4000,
-           model: str | None = None) -> dict:
+           model: str | None = None, thinking: str = "") -> dict:
         body = {"task": task, "messages": messages, "subject": subject, "file": file, "pages": pages, "max_tokens": max_tokens}
         if model:
             body["model"] = model
+        if thinking:
+            body["thinking"] = thinking
         return self._admin("POST", "/v1/studio/ai", body, timeout=AI_TIMEOUT)
+
+    def reports(self) -> list[dict]:
+        return self._admin("GET", "/v1/studio/reports")["reports"]
 
     def studio_usage(self, month: int = 0) -> dict:
         return self._admin("GET", f"/v1/studio/usage?month={int(month)}")
