@@ -269,6 +269,10 @@ const Lesson = (() => {
     const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
     $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof; $("dunno").hidden = !askedNow || proof;
     $("onOwn").hidden = !proof;
+    // Power Up: this part is done, so the session goes on to its next one (or ends)
+    const parts = data.plan;
+    $("nextPart").hidden = !(parts && parts.offer && !data.waiting && viewing === null);
+    $("nextPart").textContent = parts && parts.next ? "Next part" : "Finish session";
     // also after answering, when it is the marking that looks wrong
     $("wrong").hidden = !(ready && viewing === null && data.state !== "finished" && data.board.some((b) => b.type === "question"));
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
@@ -283,7 +287,19 @@ const Lesson = (() => {
     work();
   }
   /* ---------------------------------------------------------------- Power Up: where this mistake has got to */
+  function drawParts() {
+    const p = data.plan, ol = $("parts");
+    ol.hidden = !p;
+    if (!p) return;
+    ol.textContent = "";
+    p.parts.forEach((part, i) => {
+      const li = el("li", part.done ? "done" : i === p.at ? "now" : "", part.label);
+      if (i === p.at) li.setAttribute("aria-current", "step");
+      ol.appendChild(li);
+    });
+  }
   function drawStrip() {
+    drawParts();
     const p = data.power, ol = $("strip");
     ol.hidden = !p;
     if (!p) return;
@@ -417,6 +433,7 @@ const Lesson = (() => {
     work();
   });
   $("next").addEventListener("click", () => send("Next, please."));
+  $("nextPart").addEventListener("click", () => { Voice.stop(false); post({ type: "next_part" }); });
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
   $("dunno").addEventListener("click", () => send("I don't know this."));

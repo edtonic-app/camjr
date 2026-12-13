@@ -67,7 +67,7 @@ export function cleanRequest(body, charter) {
 }
 
 const KINDS = { misconception: 'a mix-up (a wrong idea)', method: 'a method step', calculation: 'a calculation slip',
-  reading: 'the question read differently', unsure: 'not checked yet' };
+  reading: 'the question read differently', writing: 'a writing slip (capitals, punctuation or sentences)', unsure: 'not checked yet' };
 const STAGES = ['spotted', 'checked', 'training', 'nearly', 'cracked'];
 
 /** 0.42.0: a Power Up session is on one mistake. */
@@ -185,7 +185,8 @@ function englishLines(spec) {
 
 const KIND_NOTE = 'In errors_observed give each mistake a "kind": misconception (a wrong idea), method (the right idea, '
   + 'with a wrong or missing step), calculation (an arithmetic or copying slip), reading (answered something other than '
-  + 'what was asked) or unsure. Never call a calculation slip a misconception.';
+  + 'what was asked), writing (in English, grammar, capitals, punctuation or spelling; in Maths or Science only when '
+  + 'a sentence is so unclear that the meaning is lost) or unsure. Never call a calculation slip a misconception.';
 
 // 0.42.0: learning leads, not the clock. Minutes in a plan are no longer passed on.
 const NO_TIME_LIMIT = 'There is no time limit. Never hurry, cut short or close the lesson because of time, and ignore any '
@@ -199,11 +200,11 @@ const POWER_UP = [
   'This is NOT an ordinary lesson. It is a Power Up session on ONE mistake this learner has made. Where anything above about the plan, activities, order or levels disagrees, this part wins. Keep the same screen format.',
   'The learner cannot see the earlier lesson. When you ask about their earlier answer, first write out again, in full, the text and question it was about (given below). If an answer only makes sense with a text that is not given below, do not ask about that answer: go straight to a fresh question.',
   'CHECK (stage spotted): first ask the learner to say how they got their answer (when it is shown below), then give one fresh question that would show the same mistake and let them solve it their own way. No teaching, hint or correction until they have answered. Then tell them kindly what kind of mistake it is.',
-  'TRAIN (stages checked and training): show why their way goes wrong using their own answer, give them something they can work out that shows it failing, then have them explain the right idea in their own words. For a calculation slip, teach a way to check the answer. For a question read differently, have them pick out the words that say what to do.',
+  'TRAIN (stages checked and training): show why their way goes wrong using their own answer, give them something they can work out that shows it failing, then have them explain the right idea in their own words. For a calculation slip, teach a way to check the answer. For a question read differently, have them pick out the words that say what to do. For a writing slip, have them find and put right the same slip in a new sentence.',
   'PROOF (stage nearly, or when training is done): one new question they have not seen, with no help of any kind. For a mix-up it must be at Analyse: show someone else\'s working with the same mistake and ask what that person thought and why it is wrong. At stage nearly go straight to the proof and do not teach first.',
   'When the proof answer is right, tell them, set state finished. When it is wrong, go back to TRAIN, then give a different proof question.',
   'Be warm and positive: a mistake is something to crack. Say "mix-up", not "misconception". Never mention marks or scores.',
-  'End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|none"/>. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake); otherwise leave found out. On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished; a correct first part stays state open.',
+  'End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake); otherwise leave found out. On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished; a correct first part stays state open.',
 ];
 
 function powerUpBlock(charter, p) {
@@ -231,7 +232,7 @@ function reportExample(charter, req, plan) {
   e.session_type = req.sessionType;
   e.objectives_addressed = req.codes;
   e.activities = plan.map((a) => ({ activity_id: a.id, status: charter.report.activity_status, note: null }));
-  for (const x of e.errors_observed || []) x.kind = 'misconception|method|calculation|reading|unsure';
+  for (const x of e.errors_observed || []) x.kind = 'misconception|method|calculation|reading|writing|unsure';
   return e;
 }
 

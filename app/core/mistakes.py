@@ -2,8 +2,8 @@
 
 A lesson's report only *spots* a mistake: what it calls it is provisional. A Power Up session then checks it (is it a
 mix-up, a method step, a calculation slip or a question read wrongly?), trains it, and asks for proof. A mistake is
-cracked only after a right answer with no help on two different days, and one that pops up again is reopened with its
-history kept. Nothing here shows marks: the cost of a kind of mistake is how often it happened in recent answers.
+cracked only after a right answer with no help, then two check-backs about two and six weeks later, and one that pops up
+again is reopened with its history kept. Nothing here shows marks: the cost of a kind of mistake is how often it happened in recent answers.
 
 Records live in student_error_log. Older rows have no kind or stage; they are worked out when read.
 """
@@ -11,31 +11,37 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from app.core import curriculum, scoring
 from app.db.connection import Database, now_iso
 from app.premium import notebook
 
-KINDS = {
+KINDS = {   # in the order of what matters most
     "misconception": {"name": "Mix-ups", "single": "Mix-up", "line": "An idea to put right"},
+    "method": {"name": "Method steps", "single": "Method step", "line": "Your idea works; fix the steps"},
     "reading": {"name": "Read it right", "single": "Read it right", "line": "Answer exactly what is asked"},
     "calculation": {"name": "Calculation slips", "single": "Calculation slip",
                     "line": "Your method works; check the sums"},
-    "method": {"name": "Method steps", "single": "Method step", "line": "Your idea works; fix the steps"},
+    "writing": {"name": "Writing accuracy", "single": "Writing slip", "line": "Capitals, punctuation and sentences"},
     "unsure": {"name": "Not sure yet", "single": "Not sure yet", "line": "A quick check will tell"},
 }
 _ALIASES = {"misconception": "misconception", "conceptual": "misconception",
             "method": "method", "method_error": "method", "procedural": "method",
             "calculation": "calculation", "calculation_slip": "calculation", "calculation_error": "calculation",
             "reading": "reading", "reading_interpretation": "reading", "not_as_asked": "reading",
+            "writing": "writing", "writing_accuracy": "writing", "grammar": "writing", "punctuation": "writing",
+            "capitalisation": "writing", "spelling": "writing", "sentence": "writing",
             "unsure": "unsure", "uncertain": "unsure", "not_sure": "unsure"}
 
 STAGES = ("spotted", "checked", "training", "nearly", "cracked")
-STAGE_WORD = {"spotted": "Spotted", "checked": "Checked", "training": "Training", "nearly": "Nearly there",
+STAGE_WORD = {"spotted": "Spotted", "checked": "Checked", "training": "Practising", "nearly": "Check-back",
               "cracked": "Cracked"}
 CLEARED = "cleared"          # not a mistake after all; kept in the database, not shown
-PROOF_DAYS = 2
+CHECK_BACK_DAYS = (14, 42)   # days after the last right answer before each check-back counts
+PROOFS = 1 + len(CHECK_BACK_DAYS)
+# what the student sees: where a mistake is on the way to Cracked
+JOURNEY = ("Spotted", "Checked", "Practice", "Check-back 1", "Check-back 2", "Cracked")
 RECENT = 40                  # the share of a kind of mistake is out of this many recent answers
 SESSION_REASON = "Power Up"
 
@@ -260,15 +266,17 @@ def follow(db: Database, error_id: int, messages: list[dict], today: str | None 
     found = now.get("found")
 
     def prove() -> None:
-        if today in m["proofs"]:
+        if today in m["proofs"] or today < (check_due(m) or ""):      # too soon to show that it has stayed
             return
         m["proofs"].append(today)
-        if len(m["proofs"]) >= PROOF_DAYS:
+        if len(m["proofs"]) >= PROOFS:
             m["stage"], m["cracked_at"] = "cracked", now_iso()
-            m["history"].append(_entry("cracked", "Cracked. Right on your own on two different days.", detail=detail))
+            m["history"].append(_entry("cracked", "Cracked. Right on your own, and again weeks later.", detail=detail))
         else:
             m["stage"] = "nearly"
-            m["history"].append(_entry("proof", "Right on your own (day 1 of 2).", detail=detail))
+            said_ = ("Right on your own. Check-back 1 comes in about two weeks." if len(m["proofs"]) == 1
+                     else "Check-back 1 passed. One more in about six weeks.")
+            m["history"].append(_entry("proof", said_, detail=detail))
 
     if m["stage"] == "cracked":
         return "cracked"
@@ -288,10 +296,10 @@ def follow(db: Database, error_id: int, messages: list[dict], today: str | None 
             prove()
         elif wrong:
             m["stage"], m["proofs"] = "training", []
-            m["history"].append(_entry("retry", "Not yet. A bit more training.", detail=detail))
+            m["history"].append(_entry("retry", "Not yet. A bit more practice.", detail=detail))
     if now.get("phase") == "train" and m["stage"] in ("spotted", "checked"):
         m["stage"] = "training"
-        m["history"].append(_entry("trained", "Started training."))
+        m["history"].append(_entry("trained", "Started practising."))
     if (m["stage"], m["kind"], len(m["proofs"]), len(m["history"])) != start:
         _save(db, m)
     return m["stage"]
@@ -302,39 +310,77 @@ def proven_today(m: dict, today: str | None = None) -> bool:
     return (today or date.today().isoformat()) in m["proofs"]
 
 
+def check_due(m: dict) -> str | None:
+    """The day from which the next check-back counts; None when the mistake is not waiting for one."""
+    if m["stage"] != "nearly" or not m["proofs"]:
+        return None
+    days = CHECK_BACK_DAYS[min(len(m["proofs"]), len(CHECK_BACK_DAYS)) - 1]
+    try:
+        return (date.fromisoformat(m["proofs"][-1]) + timedelta(days=days)).isoformat()
+    except ValueError:
+        return None
+
+
+def is_due(m: dict, today: str | None = None) -> bool:
+    """Is there something to do on this mistake now?"""
+    today = today or date.today().isoformat()
+    return m["stage"] != "cracked" and not proven_today(m, today) and today >= (check_due(m) or "")
+
+
+def journey(m: dict) -> int:
+    """Where this mistake is in JOURNEY."""
+    if m["stage"] == "cracked":
+        return len(JOURNEY) - 1
+    if m["stage"] == "nearly":
+        return 2 + min(max(len(m["proofs"]), 1), 2)
+    return STAGES.index(m["stage"])
+
+
+def _date_words(day: str) -> str:
+    try:
+        d = date.fromisoformat(day)
+    except ValueError:
+        return day
+    return f"{d.day} {d:%B}"
+
+
 def next_step(m: dict, today: str | None = None) -> str:
+    today = today or date.today().isoformat()
     stage = m["stage"]
     if stage == "cracked":
-        return "Cracked. Well done. If it pops up in a lesson, it will come back here."
+        return "Cracked. Well done. If it shows up in a lesson, it will come back here."
     if stage == "nearly":
-        if proven_today(m, today):
-            return "You showed it today. One more right answer on your own on another day cracks it."
-        return "Get it right on your own on one more day and it is cracked."
+        day = check_due(m)
+        if day and day > today:
+            return f"Your check-back is on {_date_words(day)}."
+        return "Check-back due: one more, on your own."
     if stage == "training":
-        return "Finish your training, then show it on your own."
+        return "Finish practising, then show it on your own."
     if stage == "checked":
-        return "Training: see why it goes wrong, then explain it yourself."
+        return "Practise it: see why it goes wrong, then explain it yourself."
     kind = m.get("kind") or "unsure"
     if kind == "unsure":
         return "A quick check will show what kind of mistake this is."
-    guess = {"misconception": "a mix-up", "reading": "a question read differently",
+    guess = {"misconception": "a mix-up", "reading": "a question read differently", "writing": "a writing slip",
              "calculation": "a calculation slip", "method": "a method step"}[kind]
     return f"First guess: {guess}. A quick check will confirm it."
 
 
-def button(m: dict) -> str:
-    return {"spotted": "Check it", "checked": "Start training", "training": "Carry on",
-            "nearly": "Finish it", "cracked": "See it"}[m["stage"]]
+def button(m: dict, today: str | None = None) -> str:
+    if m["stage"] == "nearly":
+        return "Check back" if is_due(m, today) else ""
+    return {"spotted": "Start", "checked": "Start", "training": "Continue", "cracked": ""}[m["stage"]]
 
 
 def queue(items: list[dict], today: str | None = None) -> list[dict]:
-    """Open mistakes in the order the app advises: popped up again, then closest to cracked, then the most seen.
-    One already shown right today waits until another day."""
+    """Open mistakes in the order of what matters most: ones with something to do now, then by kind (mix-ups first),
+    then check-backs, ones that popped up again, the closest to cracked and the most seen."""
+    rank = {k: n for n, k in enumerate(KINDS)}
     order = {"nearly": 0, "training": 1, "checked": 2, "spotted": 3}
     live = [m for m in items if m["stage"] != "cracked"]
     live.sort(key=lambda m: str(m.get("last_seen_at") or ""), reverse=True)
-    live.sort(key=lambda m: (proven_today(m, today), 0 if m["came_back"] else 1, order[m["stage"]],
-                             -int(m.get("recurrence_count") or 1)))
+    live.sort(key=lambda m: (not is_due(m, today), rank[m["kind"]], 0 if m["stage"] == "nearly" else 1,
+                             0 if m["came_back"] else 1, order[m["stage"]], -int(m.get("recurrence_count") or 1)))
     return live
 
 

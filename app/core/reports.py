@@ -207,7 +207,7 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
         "items": [item],
         "errors_observed": [{"item_id": item["item_id"], "lo_code": lo, "error_type": "<short label>",
                              "description": "<what the student did>", "diagnosis_status": "|".join(DIAG_STATUS),
-                             "kind": "misconception|method|calculation|reading|unsure"}],
+                             "kind": "misconception|method|calculation|reading|writing|unsure"}],
         "summary": {"practised": "", "strengths": "", "gaps": "", "next_step": ""},
         "uncertainty_notes": [],
     }

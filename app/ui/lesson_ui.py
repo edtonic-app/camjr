@@ -109,7 +109,7 @@ class LessonPanel(QWidget):
         s = sessions.get_session(db, session_id)
         self.session = s
         self.view.ending(None)
-        self.view.power = None
+        self.view.power, self.view.plan = None, None
         title, wording = web_api.lesson_title(db, s)
         self.head.setText(f"{s['subject_name']}: {title}")
         self.view.title = f"{s['subject_name']} · {title}"
@@ -240,8 +240,40 @@ class LessonPanel(QWidget):
         m = mistakes.get(self.ctx.db, error_id) if error_id else None
         if not m or m["stage"] == mistakes.CLEARED:
             return None
-        return {"steps": [mistakes.STAGE_WORD[k] for k in mistakes.STAGES], "now": mistakes.STAGES.index(m["stage"]),
+        return {"steps": list(mistakes.JOURNEY), "now": mistakes.journey(m),
                 "proof": mistakes.phase_now(self.chat.messages) == "proof"}
+
+    def _plan(self) -> dict | None:
+        """The parts of a Power Up session: which is on screen, which are done, and whether to offer the next."""
+        planned = getattr(self.page.window(), "power_plan", None) or []
+        error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
+        ids = [p["id"] for p in planned]
+        if error_id not in ids:
+            return None
+        parts, done = [], []
+        for part in planned:
+            m = mistakes.get(self.ctx.db, part["id"])
+            done.append(not m or m["stage"] in ("cracked", mistakes.CLEARED) or mistakes.proven_today(m))
+            parts.append(f"{part['subject_name']} · {part['single']}")
+        at = ids.index(error_id)
+        done[at] = done[at] or notebook.screen(self.chat.messages)["finished"]
+        later = [i for i in range(at + 1, len(ids)) if not done[i]]
+        return {"parts": [{"label": label_, "done": d} for label_, d in zip(parts, done)], "at": at,
+                "offer": done[at], "next": ids[later[0]] if later else None}
+
+    def _next_part(self) -> None:
+        plan = self._plan()
+        web = getattr(self.page.window(), "web", None)
+        if not plan or not plan["next"] or web is None:
+            self._later()
+            return
+        self.chat.save()                     # this part stays on record; "Update my progress" counts it
+        self.page.session_id = None
+        try:
+            web.bridge.next_part(plan["next"])
+        except Exception as exc:  # noqa: BLE001 - a part that will not open must not strand the learner
+            toast(self, str(exc))
+            self._leave()
 
     def show_ending(self, screen: dict) -> None:
         """An end screen, with its way out named after the menu the lesson was opened from."""
@@ -260,6 +292,7 @@ class LessonPanel(QWidget):
 
     def _render(self, pending: str | None = None, waiting: bool = False, animate: bool = False) -> None:
         self.view.power = self._power()
+        self.view.plan = self._plan()
         self.view.show_chat(self.chat.shown() if self.chat else [], pending, waiting, animate)
 
     def _level_picked(self, *_):
@@ -425,7 +458,9 @@ class LessonPanel(QWidget):
         if self.busy:
             return
         self.view.ending(None)
-        if action == "retry":
+        if action == "next_part":
+            self._next_part()
+        elif action == "retry":
             self._finish()
         elif action == "home":
             self._leave()

@@ -85,6 +85,7 @@ class ChatView(QWidget):
         self.subject = ""
         self.levels: dict | None = None
         self.power: dict | None = None  # Power Up: the mistake's stages, and whether this question is the proof
+        self.plan: dict | None = None   # Power Up: the parts of this session, when it has more than the one mistake
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
         self.quick = ""                 # the objective's one-page reference (a data URL), "" when it has none
@@ -143,7 +144,7 @@ class ChatView(QWidget):
             bar.setValue(bar.maximum())
             return
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
-                      "subject": self.subject, "levels": self.levels, "power": self.power, "tools": self.tools, "pictures": self.pictures, "quick": bool(self.quick),
+                      "subject": self.subject, "levels": self.levels, "power": self.power, "plan": self.plan, "tools": self.tools, "pictures": self.pictures, "quick": bool(self.quick),
                       "waiting": waiting, "speak": animate}
         self._push()
 
@@ -279,6 +280,8 @@ class ChatView(QWidget):
             self.send.emit(m["text"][:4000])
         elif kind == "ending" and m.get("action") in ("again", "home", "retry", "back"):
             self.chosen.emit(m["action"])
+        elif kind == "next_part":
+            self.chosen.emit("next_part")
         elif kind == "end":
             self.end.emit()
         elif kind == "later":

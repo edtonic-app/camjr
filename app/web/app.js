@@ -5,7 +5,7 @@ const S = {
   shell: null, active: "today", wallet: { state: "off" }, ledgerAll: false, range: null,
   map: { data: null, subject: "", query: "" }, hist: { data: null, subject: "", status: "", query: "" },
   familyAll: false, settings: null, plan: null, updateStatus: "", token: 0,
-  practice: null, pu: { kind: "", stage: "", record: null, subject: "" },
+  practice: null, pu: { page: "", kind: "", record: null, subject: "" },
 };
 let bridge = null;
 
@@ -406,48 +406,79 @@ async function preview(loId) {
 }
 
 // ------------------------------------------------------------------ Power Up (0.42.0): the mistakes, and cracking them
-// S.pu: which page of Power Up is on show (home, one kind, one stage list, or one mistake's record)
+// S.pu: which page of Power Up is on show (the next session, its brief, everything to pick from, one kind, or one record)
 const puSubject = () => (S.pu.subject ? S.practice.items.filter((i) => i.subject_code === S.pu.subject) : S.practice.items);
-const puKind = (key) => S.practice.kinds.find((k) => k.key === key);
+const puKind = (key) => S.practice.meter.find((k) => k.key === key);
 const puChip = (i) => (i.came_back ? chipS("One more round", "learning") : chipS(i.stage_word, { cracked: "mastered", nearly: "mastered", training: "provisional", checked: "learning" }[i.stage] || ""));
-const puGo = (i, cls = "secondary sm") => (i.stage === "cracked" ? "" : `<button class="btn ${cls}" data-power="${i.id}">${esc(i.button)}</button>`);
+const puGo = (i, cls = "secondary sm") => (!i.button ? "" : `<button class="btn ${cls}" data-power="${i.id}">${esc(i.button)}</button>`);
 const puStrip = (steps, now) => `<ol class="pu-strip">${steps.map((n, k) => `<li class="${k < now || now === steps.length - 1 ? "done" : k === now ? "now" : ""}" ${k === now ? 'aria-current="step"' : ""}>${esc(n)}${k === now && k < steps.length - 1 ? " (now)" : ""}</li>`).join("")}</ol>`;
 const puBack = (text = "Power Up") => `<button class="link-btn pu-back" data-pu-back>← ${esc(text)}</button>`;
 const puRow = (i) => `<article class="card gap-bottom line-card"><div class="grow"><strong>${esc(i.text)}</strong><span class="subtle block">${puChip(i)} ${esc(i.subject_name)}` +
   `${i.times > 1 ? ` · seen ${i.times} times` : ""}${i.last ? ` · last ${esc(i.last)}` : ""}</span></div><button class="link-btn" data-pu-record="${i.id}">My record</button>${puGo(i)}</article>`;
-const PU_PATTERN = { reading: "you answered a slightly different question", calculation: "a sum slipped", method: "a step went wrong" };
-const puList = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
-function puHome() {
-  const d = S.practice, head = `<div class="home-head"><div><h1>Power Up</h1><p class="page-desc">Every mix-up you crack makes you stronger.</p></div></div>`;
-  if (!d.items.length) {
-    return head + `<article class="card line-card"><span class="grow">Nothing to crack right now. Mistakes spotted in your Study lessons show up here.</span><button class="btn" data-nav="curriculum">Go to Study</button></article>`;
+// 0.44.0: the next session first, filled by what matters most; picking for yourself is one press away
+const puBar = (bar) => (bar ? `<span class="pu-bar" aria-hidden="true">${Array.from({ length: 10 }, (_, n) => `<i class="${n < bar ? "on" : ""}"></i>`).join("")}</span>` : `<span class="pu-bar none" aria-hidden="true"></span>`);
+const puMeter = (meter) => `<article class="card pu-meter"><div class="eyebrow">Your progress</div>` + meter.map((k) =>
+  `<div class="pu-vital"><div><span><strong>${esc(k.name)}</strong> <span class="subtle">${esc(k.scope)}</span></span><span class="subtle">${esc(k.word)}</span></div>${puBar(k.bar)}</div>`).join("") +
+  `<p class="subtle">Shows only what has been checked. It is not a mark.</p></article>`;
+const puPart = (p) => `<li><span class="pu-subject">${esc(p.subject_name)}</span><span class="grow"><strong>${esc(p.text)}</strong><span class="subtle block">${esc(p.next)}</span></span>` +
+  `<span class="subtle">${p.questions} questions · ${p.minutes} min</span></li>`;
+const PU_WHY = {
+  unchecked: ["We have not checked you yet", () => "There are too few answers to find what needs work. This does not mean there is nothing to work on.", "curriculum", "Go to Study"],
+  waiting: ["Nothing is due yet", (r) => `What is open is waiting for a check-back${r.date ? `. The next one is on ${r.date}` : ""}. Asking sooner would not show that it has stayed.`, "manage", "Manage on my own"],
+  clear: ["No open mistakes", () => "Nothing found so far is waiting. This covers only what has been checked.", "curriculum", "Go to Study"],
+};
+function puPlanCard(d) {
+  if (!d.plan.length) {
+    const [title, words, to, label] = PU_WHY[(d.reason || { key: "unchecked" }).key];
+    return `<article class="card pu-next"><div class="eyebrow">No session right now</div><h2>${esc(title)}</h2><p>${esc(words(d.reason || {}))}</p>` +
+      `<button class="btn lg" ${to === "manage" ? "data-pu-manage" : `data-nav="${to}"`}>${label}</button></article>`;
   }
-  const p = d.pattern;
-  const pattern = p ? `<div class="card pu-pattern gap-bottom"><strong>Your biggest boost right now: ${esc(p.name.toLowerCase())}.</strong> In ${p.answers} of your last ${d.total} answers${p.subjects.length ? `, in ${esc(puList(p.subjects))}` : ""}, ${PU_PATTERN[p.key]}.</div>` : "";
-  const n = d.items.find((i) => i.id === d.next);
-  const next = n ? `<article class="card pu-next gap-bottom"><div class="grow"><div class="eyebrow">Your next win</div><strong class="pu-title">${esc(n.text)}</strong>` +
-    `<span class="subtle block">${esc(n.subject_name)} · ${esc(puKind(n.kind).single)} · ${puChip(n)} ${esc(n.next)}</span></div><button class="link-btn" data-pu-record="${n.id}">My record</button>${puGo(n, "lg")}</article>` : "";
-  const card = (k) => {
-    let big = k.open, unit = `${k.open === 1 ? "one" : "ones"} to crack`, more = k.line;
-    if (k.key === "misconception") unit = `mix-up${k.open === 1 ? "" : "s"} to crack`;
-    else if (k.answers) { big = `${k.percent}%`; unit = `${k.answers} of ${d.total} answers`; more = `${k.line}${k.open ? ` · ${k.open} to crack` : ""}`; }
-    return `<button class="card pu-kind" data-pu-kind="${k.key}"><strong>${esc(k.name)}</strong><span class="pu-big">${big}</span><span class="subtle">${unit}</span><span class="pu-line">${esc(more)}</span></button>`;
-  };
-  const tally = (stage, count, words) => `<button class="card line-card pu-tally" data-pu-stage="${stage}"><strong>${count} ${stage}</strong><span class="subtle">${words}</span></button>`;
-  return head + pattern + next + `<div class="eyebrow">Or pick your own</div><div class="pu-grid gap-bottom">${d.kinds.map(card).join("")}</div>` +
-    `<div class="pu-grid">${tally("spotted", d.spotted, "waiting for a check")}${tally("cracked", d.cracked, d.cracked ? "well done" : "your first is waiting")}</div>`;
+  const main = d.plan.filter((p) => p.kind === "misconception"), rest = d.plan.filter((p) => p.kind !== "misconception");
+  const group = (title, note, parts) => (parts.length ? `<div class="pu-group"><strong>${title}</strong><span class="subtle">${note}</span></div><ul class="pu-parts">${parts.map(puPart).join("")}</ul>` : "");
+  return `<article class="card pu-next"><div class="eyebrow">Your plan</div><h2>About ${d.minutes} minutes · about ${d.questions} questions</h2>` +
+    group("First: mix-ups", "What matters most", main) +
+    group(main.length ? "Then: a little of the rest" : "What matters most now", "More comes in later sessions", rest) +
+    `<div class="pu-start"><button class="btn lg" data-pu-brief>Get started</button><span class="subtle">Can't finish? Don't worry. The rest comes next session. Long gaps make it harder to keep.</span></div></article>`;
+}
+const PU_DO = {
+  misconception: ["See why the idea goes wrong, then explain it yourself.", "you can say how you know which is which."],
+  method: ["Find the step that goes wrong, then work one yourself.", "every step is there and in order."],
+  reading: ["Pick out the words that say what to do, then answer.", "your answer does what the question asks."],
+  calculation: ["Learn a way to check the answer, then use it.", "you catch a slip before you hand it in."],
+  writing: ["Find the slip, then put it right in a new sentence.", "your sentences say clearly what you mean."],
+  unsure: ["One quick question shows what needs work.", "we both know what to practise."],
+};
+function puBrief() {
+  const d = S.practice;
+  const part = (p) => `<article class="card gap-bottom"><div class="eyebrow">${esc(p.subject_name)} · ${esc(p.single)} · ${p.minutes} min</div><strong>${esc(p.text)}</strong>` +
+    `<p>${PU_DO[p.kind][0]}</p><p class="subtle">Better looks like: ${PU_DO[p.kind][1]}</p></article>`;
+  return puBack() + `<div class="home-head"><div><h1>What we will cover</h1><p class="page-desc">About ${d.minutes} minutes · about ${d.questions} questions. Each part is complete on its own.</p></div></div>` +
+    d.plan.map(part).join("") + `<p><strong>One right answer is a start.</strong> Check-backs later show that it has stayed with you.</p>` +
+    `<button class="btn lg" data-pu-start>Start</button>`;
+}
+function puHome() {
+  const d = S.practice;
+  return `<div class="home-head"><div><h1>Power Up</h1><p class="page-desc">Your next session. Take as many as you like.</p></div>` +
+    `<button class="link-btn" data-pu-manage>Manage on my own</button></div><div class="pu-layout">${puMeter(d.meter)}${puPlanCard(d)}</div>`;
+}
+function puManage() {
+  const d = S.practice;
+  const card = (k) => `<button class="card pu-kind" data-pu-kind="${k.key}"><strong>${esc(k.name)}</strong><span class="subtle">${esc(k.scope)}</span><span class="pu-word">${esc(k.word)}</span>${puBar(k.bar)}</button>`;
+  const tabs = `<div class="tab-group gap-bottom" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${S.pu.subject === c ? "active" : ""}" role="tab" aria-selected="${S.pu.subject === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
+  const mine = puSubject(), open = mine.filter((i) => i.stage !== "cracked"), done = mine.filter((i) => i.stage === "cracked");
+  return puBack() + `<div class="home-head"><div><h1>Manage on my own</h1><p class="page-desc">Listed by what matters most.</p></div></div>` +
+    `<div class="pu-grid gap-bottom">${d.meter.map(card).join("")}</div>` + tabs +
+    (open.map(puRow).join("") || `<p class="subtle">Nothing open here.</p>`) +
+    (done.length ? `<div class="eyebrow">Cracked (${done.length})</div>${done.map(puRow).join("")}` : "");
 }
 function puKindPage() {
-  const d = S.practice, stage = S.pu.stage, k = stage ? null : puKind(S.pu.kind);
+  const k = puKind(S.pu.kind);
   const tabs = `<div class="tab-group gap-bottom" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${S.pu.subject === c ? "active" : ""}" role="tab" aria-selected="${S.pu.subject === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
-  const mine = puSubject().filter((i) => (stage ? i.stage === stage : i.kind === S.pu.kind));
+  const mine = puSubject().filter((i) => i.kind === S.pu.kind);
   const open = mine.filter((i) => i.stage !== "cracked"), done = mine.filter((i) => i.stage === "cracked");
-  const title = stage ? (stage === "cracked" ? "Cracked" : "Waiting for a check") : k.name;
-  const desc = stage ? "" : k.key === "misconception" ? `${k.open} idea${k.open === 1 ? "" : "s"} ready to crack.`
-    : k.answers ? `${k.answers} of your last ${d.total} answers (${k.percent}%). ${k.line}.` : `${k.line}.`;
-  return puBack() + `<div class="home-head"><div><h1>${esc(title)}</h1><p class="page-desc">${esc(desc)}</p></div></div>` + tabs +
-    (open.map(puRow).join("") || (stage === "cracked" ? "" : `<p class="subtle">Nothing to crack here.</p>`)) +
-    (done.length ? `${stage ? "" : `<div class="eyebrow">Cracked (${done.length})</div>`}${done.map(puRow).join("")}` : stage === "cracked" ? `<p class="subtle">Your cracked ones will collect here.</p>` : "");
+  return puBack("Back") + `<div class="home-head"><div><h1>${esc(k.name)}</h1><p class="page-desc">${esc(k.line)}.</p></div></div>` + tabs +
+    (open.map(puRow).join("") || `<p class="subtle">Nothing open here.</p>`) +
+    (done.length ? `<div class="eyebrow">Cracked (${done.length})</div>${done.map(puRow).join("")}` : "");
 }
 function puRecord(i) {
   const d = S.practice;
@@ -461,8 +492,8 @@ function puRecord(i) {
 }
 function drawPractice() {
   const record = S.pu.record && S.practice.items.find((i) => i.id === S.pu.record);
-  const listed = S.pu.stage || (S.pu.kind && puKind(S.pu.kind));
-  put(record ? puRecord(record) : listed ? puKindPage() : puHome());
+  const page = S.pu.kind && puKind(S.pu.kind) ? puKindPage : S.pu.page === "brief" && S.practice.plan.length ? puBrief : S.pu.page === "manage" ? puManage : puHome;
+  put(record ? puRecord(record) : page());
 }
 
 // ------------------------------------------------------------------ session history
@@ -690,17 +721,20 @@ function renderHelp() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-stage],[data-pu-record],[data-pu-back],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-brief],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
-  if (ds.nav) { if (ds.nav === "practice") S.pu = { kind: "", stage: "", record: null, subject: "" }; go(ds.nav); return; }
+  if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
   if (ds.power) { t.disabled = true; await api("power_up", { error_id: Number(ds.power) }); t.disabled = false; return; }
-  if (ds.puKind) { S.pu = { kind: ds.puKind, stage: "", record: null, subject: "" }; drawPractice(); $("#view").scrollTop = 0; return; }
-  if (ds.puStage) { S.pu = { kind: "", stage: ds.puStage, record: null, subject: "" }; drawPractice(); $("#view").scrollTop = 0; return; }
-  if (ds.puRecord) { S.pu.record = Number(ds.puRecord); drawPractice(); $("#view").scrollTop = 0; return; }
+  if (ds.puStart !== undefined) { t.disabled = true; await api("power_plan"); t.disabled = false; return; }
+  const puShow = (change) => { Object.assign(S.pu, change); drawPractice(); $("#view").scrollTop = 0; };
+  if (ds.puBrief !== undefined) { puShow({ page: "brief" }); return; }
+  if (ds.puManage !== undefined) { puShow({ page: "manage", kind: "", record: null, subject: "" }); return; }
+  if (ds.puKind) { puShow({ page: "manage", kind: ds.puKind, record: null, subject: "" }); return; }
+  if (ds.puRecord) { puShow({ record: Number(ds.puRecord) }); return; }
   if (ds.puBack !== undefined) {
-    if (S.pu.record) S.pu.record = null; else S.pu = { kind: "", stage: "", record: null, subject: "" };
-    drawPractice(); $("#view").scrollTop = 0; return;
+    puShow(S.pu.record ? { record: null } : S.pu.kind ? { kind: "" } : { page: "", subject: "" });
+    return;
   }
   if (ds.level) { await api("set_level", { level: ds.level }); return; }
   if (ds.video) { api("play_video", { kind: ds.video }); return; }

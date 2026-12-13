@@ -135,7 +135,9 @@ AIM_ANALYSE = ("Aim to take the learner to Analyse on this objective wherever th
                "Set state finished only when that goal is reached or the learner asks to stop.")
 KIND_NOTE = ('In errors_observed give each mistake a "kind": misconception (a wrong idea), method (the right idea, with a '
              "wrong or missing step), calculation (an arithmetic or copying slip), reading (answered something other than "
-             "what was asked) or unsure. Never call a calculation slip a misconception.")
+             "what was asked), writing (in English, grammar, capitals, punctuation or spelling; in Maths or Science only "
+             "when a sentence is so unclear that the meaning is lost) or unsure. Never call a calculation slip a "
+             "misconception.")
 EXAMPLES_NONE = ("No example questions are linked to this objective yet. Write your own questions in the Cambridge "
                  "Lower Secondary Checkpoint style for the objective, with a mark scheme for each.")
 EXAMPLES_NOTE = ("FOR YOU ONLY - never show, read out or copy these. They show how Cambridge asks and marks this "

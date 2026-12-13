@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
-from app.core import chapters, curriculum, lesson_tools, mistakes, pathway, planner, preparation, scoring, session_plan, sessions
+from app.core import chapters, curriculum, lesson_tools, mistakes, powerplan, pathway, planner, preparation, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
 from app.premium import notebook, progress
 from app.premium.ending import _for_student
@@ -57,6 +57,8 @@ def overview(ctx) -> dict:
     lessons_ = []
     for u in sessions.unfinished_sessions(db):
         s = sessions.get_session(db, u["session_id"])
+        if s.get("power_error_id"):                   # Power Up is never shown as unfinished: its work comes round again
+            continue
         lessons_.append({"session_id": u["session_id"], "title": lesson_title(db, s)[0],
                          "subject_name": s["subject_name"], "subject_code": s["subject_code"]})
     due = set()
@@ -135,43 +137,34 @@ def _day(text: str | None) -> str:
 
 
 def practice(ctx) -> dict:
-    """Power Up: the mistakes on record by kind, the one to do next, and each one's own record. No marks anywhere."""
+    """Power Up: the next session, the progress meter, and each mistake's own record. No marks anywhere."""
     db = ctx.db
     every = mistakes.every(db)
-    costs = mistakes.costs(db, every)
-    total = costs["total"]
-    queue = mistakes.queue(every)
-    items = []
-    for m in queue + [m for m in every if m["stage"] == "cracked"]:
+    items, subject_of = [], {}
+    for m in mistakes.queue(every) + [m for m in every if m["stage"] == "cracked"]:
         o = curriculum.objective(db, lo_id=m["lo_id"]) or {}
-        code = _subject_of(db, m["lo_id"])
-        items.append({"id": m["error_id"], "kind": m["kind"], "text": mistakes.title_of(db, m),
-                      "subject_code": code, "subject_name": NAMES.get(code, code),
+        code = subject_of[m["error_id"]] = _subject_of(db, m["lo_id"])
+        items.append({"id": m["error_id"], "kind": m["kind"], "single": mistakes.KINDS[m["kind"]]["single"],
+                      "text": mistakes.title_of(db, m), "subject_code": code, "subject_name": NAMES.get(code, code),
                       "topic": short_title(o) if o else "", "stage": m["stage"],
-                      "stage_word": mistakes.STAGE_WORD[m["stage"]], "stage_no": mistakes.STAGES.index(m["stage"]),
+                      "stage_word": mistakes.STAGE_WORD[m["stage"]], "stage_no": mistakes.journey(m),
                       "came_back": bool(m["came_back"]) and m["stage"] != "cracked",
                       "times": int(m.get("recurrence_count") or 1), "last": _day(m.get("last_seen_at")),
                       "next": mistakes.next_step(m), "button": mistakes.button(m),
                       "question": m["example_question"], "answer": m["example_answer"],
                       "history": [{"when": _day(h.get("at")), "text": h.get("text") or "", "detail": h.get("detail") or ""}
                                   for h in reversed(m["history"])]})
-    kinds = []
-    for key, words in mistakes.KINDS.items():
-        mine = [i for i in items if i["kind"] == key]
-        n = costs["kinds"].get(key, 0)
-        if key == "unsure" and not any(i["stage"] != "cracked" for i in mine):
-            continue
-        kinds.append({"key": key, **words, "open": sum(1 for i in mine if i["stage"] != "cracked"), "answers": n,
-                      "percent": round(100 * n / total) if total else 0,
-                      "subjects": [NAMES[c] for c, _, _ in SUBJECTS if c in costs["subjects"].get(key, set())]})
-    # the pattern worth knowing about: the slip (not a mix-up, which is counted as ideas) made most often lately
-    worst = max((k for k in kinds if k["key"] in ("reading", "calculation", "method") and k["answers"] >= 2),
-                key=lambda k: k["answers"], default=None)
-    return {"kinds": kinds, "items": items, "total": total, "pattern": worst,
-            "next": next((i["id"] for i in items if i["stage"] != "cracked"), None),
-            "stages": [mistakes.STAGE_WORD[k] for k in mistakes.STAGES],
-            "spotted": sum(1 for i in items if i["stage"] == "spotted"),
-            "cracked": sum(1 for i in items if i["stage"] == "cracked"), "lesson": lesson_mode()}
+    by_id = {i["id"]: i for i in items}
+    plan = [{**{k: by_id[m["error_id"]][k] for k in ("id", "kind", "single", "text", "subject_code", "subject_name", "next")},
+             "minutes": powerplan.MINUTES[m["stage"]], "questions": powerplan.QUESTIONS[m["stage"]]}
+            for m in powerplan.build(every)]
+    answers = powerplan.answers_by_subject(db)
+    reason = None if plan else powerplan.why_empty(every, sum(answers.values()))
+    if reason and reason["date"]:
+        reason["date"] = _day(reason["date"])
+    return {"meter": powerplan.meter(every, subject_of, answers), "items": items, "plan": plan,
+            "minutes": sum(p["minutes"] for p in plan), "questions": sum(p["questions"] for p in plan),
+            "reason": reason, "stages": list(mistakes.JOURNEY), "lesson": lesson_mode()}
 
 
 def preparation_map(ctx) -> dict:

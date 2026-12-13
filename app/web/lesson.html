@@ -16,6 +16,7 @@
       <span class="tier-pill" id="tier"></span>
     </div>
   </header>
+  <ol class="strip parts" id="parts" aria-label="This session" hidden></ol>
   <ol class="strip" id="strip" aria-label="Where you are" hidden></ol>
   <main class="stage">
     <section class="voice-column">
@@ -62,6 +63,7 @@
         <div id="answer" class="answer" role="textbox" aria-multiline="true" aria-label="Your answer" contenteditable="true" spellcheck="true"
              data-placeholder="Type an answer, ask a question, or say you are stuck" title="Enter sends · Shift+Enter new line"></div>
         <button class="box-btn next" id="next" hidden>Next</button>
+        <button class="box-btn next" id="nextPart" hidden>Next part</button>
         <button class="box-btn send" id="send">Send</button>
       </div>
       <div class="keyboard" id="symbols" hidden></div>

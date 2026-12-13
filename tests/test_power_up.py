@@ -1,10 +1,10 @@
-"""0.42.0 - Power Up: each mistake's kind, stage and history, the proof on two different days, and no lesson links."""
+"""0.42.0 - Power Up: each mistake's kind, stage and history, and no lesson links. 0.44.0: check-backs, the plan."""
 from __future__ import annotations
 
 import json
 from types import SimpleNamespace
 
-from app.core import curriculum, mistakes, sessions
+from app.core import curriculum, mistakes, powerplan, sessions
 from app.core.prompts import default_plan
 from app.premium import notebook
 from app.premium.client import Reply
@@ -48,7 +48,7 @@ def test_a_report_spots_a_mistake_with_its_kind_and_no_stage_beyond_that(env):
     assert slip["kind"] == "calculation", "a calculation slip is never shown as a mix-up"
 
 
-def test_cracked_only_after_right_answers_without_help_on_two_different_days(env):
+def test_cracked_only_after_a_proof_and_two_check_backs_weeks_apart(env):
     db, *_ = env
     m, _ = _spot(db, kind="unsure")
     eid = m["error_id"]
@@ -66,7 +66,14 @@ def test_cracked_only_after_right_answers_without_help_on_two_different_days(env
     assert mistakes.follow(db, eid, chat, "2026-12-01") == "nearly", "the same day does not count twice"
     chat += [_you("Next, please."), _say("proof")]
     chat += [_you("add the powers"), _say("proof", heard="right", state="finished", new=False)]
-    assert mistakes.follow(db, eid, chat, "2026-12-02") == "cracked"
+    assert mistakes.follow(db, eid, chat, "2026-12-02") == "nearly", "too soon for a check-back"
+    assert mistakes.get(db, eid)["proofs"] == ["2026-12-01"]
+    assert mistakes.check_due(mistakes.get(db, eid)) == "2026-12-15"
+    assert mistakes.follow(db, eid, chat, "2026-12-15") == "nearly"
+    m = mistakes.get(db, eid)
+    assert mistakes.check_due(m) == "2027-01-26" and mistakes.journey(m) == 4
+    assert not mistakes.is_due(m, "2027-01-25") and mistakes.is_due(m, "2027-01-26")
+    assert mistakes.follow(db, eid, chat, "2027-01-26") == "cracked"
     m = mistakes.get(db, eid)
     assert m["status"] == "resolved" and m["cracked_at"] and m["history"][-1]["event"] == "cracked"
 
@@ -85,7 +92,7 @@ def test_help_or_a_wrong_try_means_the_answer_is_not_proof(env):
 def test_a_cracked_mistake_that_pops_up_again_is_reopened_with_its_history(env):
     db, *_ = env
     m, _ = _spot(db)
-    for day in ("2026-11-25", "2026-11-27"):
+    for day in ("2026-10-01", "2026-10-15", "2026-11-26"):
         mistakes.follow(db, m["error_id"], [_you("hi"), _say("proof"), _you("add"),
                                             _say("proof", heard="right", state="solved", new=False)], day)
     assert mistakes.get(db, m["error_id"])["stage"] == "cracked"
@@ -119,8 +126,9 @@ def test_power_up_screen_data_has_counts_and_no_marks(env):
     m, _ = _spot(db)
     ctx = SimpleNamespace(db=db, settings=settings)
     d = web_pages.practice(ctx)
-    assert d["next"] == m["error_id"] and d["kinds"][0]["name"] == "Mix-ups" and d["kinds"][0]["open"] >= 1
-    assert d["stages"] == ["Spotted", "Checked", "Training", "Nearly there", "Cracked"]
+    assert d["plan"][0]["id"] == m["error_id"] and d["reason"] is None and d["minutes"] <= powerplan.BUDGET
+    assert d["meter"][0]["name"] == "Mix-ups" and d["meter"][0]["open"] >= 1
+    assert d["stages"] == list(mistakes.JOURNEY)
     text = json.dumps(d).lower()
     assert "marks" not in text and "score" not in text and "misconception\": \"" not in text
 
@@ -165,3 +173,43 @@ def test_deleting_the_spotting_lesson_lets_go_of_its_power_up_session(env):
     sessions.delete_session(db, spotted_in)
     s = sessions.get_session(db, sid)
     assert s["power_error_id"] is None and s["status"] == "abandoned"
+
+
+def _m(n, kind, stage="spotted", proofs=(), times=1):
+    return {"error_id": n, "kind": kind, "stage": stage, "proofs": list(proofs), "came_back": 0,
+            "recurrence_count": times, "last_seen_at": f"2026-11-{n:02d}"}
+
+
+def test_the_next_session_is_mix_ups_first_then_a_little_of_the_rest():
+    items = [_m(1, "calculation"), _m(2, "misconception"), _m(3, "reading", "checked"), _m(4, "misconception", "checked"),
+             _m(5, "misconception"), _m(6, "writing", "nearly", ["2026-11-01"])]
+    plan = powerplan.build(items, "2026-12-13")
+    kinds = [m["kind"] for m in plan]
+    assert kinds[:2] == ["misconception", "misconception"] and kinds.count("misconception") < len(kinds)
+    assert sum(powerplan.MINUTES[m["stage"]] for m in plan) <= powerplan.BUDGET
+    ranks = [list(mistakes.KINDS).index(k) for k in kinds]
+    assert ranks == sorted(ranks)
+
+
+def test_with_no_mix_ups_the_others_fill_the_session():
+    items = [_m(n, k) for n, k in enumerate(("method", "reading", "calculation", "writing"), 1)]
+    plan = powerplan.build(items, "2026-12-13")
+    assert [m["kind"] for m in plan] == ["method", "reading", "calculation"]
+
+
+def test_why_there_is_no_session_and_a_meter_that_never_flatters():
+    waiting = [_m(1, "misconception", "nearly", ["2026-12-13"])]
+    assert powerplan.build(waiting, "2026-12-13") == []
+    assert powerplan.why_empty(waiting, 5, "2026-12-13") == {"key": "waiting", "date": "2026-12-27"}
+    assert powerplan.why_empty([], 0, "2026-12-13")["key"] == "unchecked"
+    assert powerplan.why_empty([_m(1, "method", "cracked")], 5, "2026-12-13")["key"] == "clear"
+    bars = {k["key"]: k for k in powerplan.meter([], {}, {"MATH": 0, "ENG": 9, "SCI": 0})}
+    assert bars["writing"] == {**bars["writing"], "bar": None, "word": "Not checked yet"}
+    assert bars["calculation"]["word"] == "Not checked yet" and bars["reading"]["word"] == "None found yet"
+    assert all(k["bar"] is None for k in bars.values()) and "unsure" not in bars
+
+
+def test_grammar_is_a_writing_slip(env):
+    db, *_ = env
+    m, _ = _spot(db, "capitals", "punctuation", what="Starts a sentence without a capital")
+    assert m["kind"] == "writing"

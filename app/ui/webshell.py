@@ -430,7 +430,24 @@ class Bridge(QObject):
         return True
 
     def api_power_up(self, error_id):
-        """Power Up: carry on the session on this mistake, or start one."""
+        """Power Up, on one mistake the learner picked."""
+        self.window.power_plan = []
+        return self._power_up(error_id)
+
+    def api_power_plan(self):
+        """Power Up: the next session, one mistake after another, in the order of what matters most."""
+        from app.ui import web_pages
+        self.window.power_plan = web_pages.practice(self.ctx)["plan"]
+        if not self.window.power_plan:
+            raise Notice("There is nothing to do right now.")
+        return self._power_up(self.window.power_plan[0]["id"])
+
+    def next_part(self, error_id):
+        """The lesson screen's "Next part": the same session goes on with its next mistake."""
+        return self._power_up(error_id)
+
+    def _power_up(self, error_id):
+        """Carry on the session on this mistake, or start one."""
         from app.core import sessions
         from app.premium import lesson, notebook, progress
         if not lesson.lesson_mode():
