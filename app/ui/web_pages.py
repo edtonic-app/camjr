@@ -5,11 +5,11 @@ Like web_api: plain Python on top of app.core, no Qt, JSON-ready dicts, and only
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
-from app.core import chapters, curriculum, lesson_tools, pathway, planner, preparation, scoring, session_plan, sessions
+from app.core import chapters, curriculum, lesson_tools, mistakes, pathway, planner, preparation, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
 from app.premium import notebook, progress
 from app.premium.ending import _for_student
@@ -123,28 +123,55 @@ def curriculum_map(ctx) -> dict:
     return {"rows": rows, "strands": list(strands.values()), "links": links}
 
 
+def _day(text: str | None) -> str:
+    """A saved time as "13 Dec", on this computer's clock."""
+    try:
+        d = datetime.fromisoformat(str(text))
+    except ValueError:
+        return ""
+    if d.tzinfo is not None:
+        d = d.astimezone()
+    return f"{d.day} {d:%b}"
+
+
 def practice(ctx) -> dict:
+    """Power Up: the mistakes on record by kind, the one to do next, and each one's own record. No marks anywhere."""
     db = ctx.db
-    recommended, subjects, topics = [], [], []
-    for code, _, _ in SUBJECTS:
-        mine = curriculum.objectives(db, code)
-        subjects.append({"code": code, "name": NAMES[code], "total": len(mine)})
-        topics += [{"lo_id": o["lo_id"], "code": o["lo_code"], "title": short_title(o), "text": o.get("lo_text") or "",
-                    "subject_code": code, "strand": chapters.strand_of(code, o["lo_code"], o.get("topic_name") or "")}
-                   for o in mine]
-        for r in pathway.recommend(db, code, limit=5):
-            o = curriculum.objective(db, lo_id=r["lo_id"])
-            if o:
-                recommended.append({"lo_id": r["lo_id"], "code": o["lo_code"], "title": short_title(o),
-                                    "subject_code": code, "subject_name": NAMES[code], "reason": r["reason"],
-                                    "session_type": r["session_type"], "action": r["action"]})
-    mistakes = [{"lo_id": e["lo_id"], "code": e["lo_code"], "subject_code": _subject_of(db, e["lo_id"]),
-                 "text": e["description"], "times": e["recurrence_count"]} for e in _open_errors(db)]
-    titles = {t["lo_id"]: t["title"] for t in topics}
-    for m in mistakes:
-        m["subject_name"] = NAMES.get(m["subject_code"], m["subject_code"])
-        m["title"] = titles.get(m["lo_id"], m["code"])
-    return {"recommended": recommended, "mistakes": mistakes, "subjects": subjects, "topics": topics}
+    every = mistakes.every(db)
+    costs = mistakes.costs(db, every)
+    total = costs["total"]
+    queue = mistakes.queue(every)
+    items = []
+    for m in queue + [m for m in every if m["stage"] == "cracked"]:
+        o = curriculum.objective(db, lo_id=m["lo_id"]) or {}
+        code = _subject_of(db, m["lo_id"])
+        items.append({"id": m["error_id"], "kind": m["kind"], "text": mistakes.title_of(db, m),
+                      "subject_code": code, "subject_name": NAMES.get(code, code),
+                      "topic": short_title(o) if o else "", "stage": m["stage"],
+                      "stage_word": mistakes.STAGE_WORD[m["stage"]], "stage_no": mistakes.STAGES.index(m["stage"]),
+                      "came_back": bool(m["came_back"]) and m["stage"] != "cracked",
+                      "times": int(m.get("recurrence_count") or 1), "last": _day(m.get("last_seen_at")),
+                      "next": mistakes.next_step(m), "button": mistakes.button(m),
+                      "question": m["example_question"], "answer": m["example_answer"],
+                      "history": [{"when": _day(h.get("at")), "text": h.get("text") or "", "detail": h.get("detail") or ""}
+                                  for h in reversed(m["history"])]})
+    kinds = []
+    for key, words in mistakes.KINDS.items():
+        mine = [i for i in items if i["kind"] == key]
+        n = costs["kinds"].get(key, 0)
+        if key == "unsure" and not any(i["stage"] != "cracked" for i in mine):
+            continue
+        kinds.append({"key": key, **words, "open": sum(1 for i in mine if i["stage"] != "cracked"), "answers": n,
+                      "percent": round(100 * n / total) if total else 0,
+                      "subjects": [NAMES[c] for c, _, _ in SUBJECTS if c in costs["subjects"].get(key, set())]})
+    # the pattern worth knowing about: the slip (not a mix-up, which is counted as ideas) made most often lately
+    worst = max((k for k in kinds if k["key"] in ("reading", "calculation", "method") and k["answers"] >= 2),
+                key=lambda k: k["answers"], default=None)
+    return {"kinds": kinds, "items": items, "total": total, "pattern": worst,
+            "next": next((i["id"] for i in items if i["stage"] != "cracked"), None),
+            "stages": [mistakes.STAGE_WORD[k] for k in mistakes.STAGES],
+            "spotted": sum(1 for i in items if i["stage"] == "spotted"),
+            "cracked": sum(1 for i in items if i["stage"] == "cracked"), "lesson": lesson_mode()}
 
 
 def preparation_map(ctx) -> dict:

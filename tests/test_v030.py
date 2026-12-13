@@ -43,18 +43,6 @@ def test_only_a_real_picture_is_accepted():
     assert noted("x = 3").startswith("x = 3\n")
 
 
-def test_practice_covers_every_subject(env):
-    ctx = _ctx(env)
-    d = web_pages.practice(ctx)
-    assert [s["code"] for s in d["subjects"]] == ["MATH", "ENG", "SCI"]
-    for s in d["subjects"]:
-        assert s["total"] == len(curriculum.objectives(ctx.db, s["code"]))
-        if s["total"]:
-            assert any(r["subject_code"] == s["code"] for r in d["recommended"])
-            assert any(t["subject_code"] == s["code"] for t in d["topics"])
-    json.dumps(d)
-
-
 def test_pages_load_the_new_scripts():
     page = (WEB / "lesson.html").read_text(encoding="utf-8")
     assert page.index('src="science.js"') < page.index('src="subjects.js"') < page.index('src="lesson.js"')

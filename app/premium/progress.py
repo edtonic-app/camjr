@@ -73,6 +73,9 @@ def carry_on(db: Database, old_id: int, chat: list[dict], level: str, marks: dic
         db, s["subject_code"], s["session_type"], [o["lo_id"] for o in s["objectives"]], s["provider"], s["plan"],
         json.loads(s["english_spec_json"]) if s.get("english_spec_json") else None,
         s.get("selection_reason") or "", bool(s.get("recommended")))
+    if s.get("power_error_id"):
+        db.student.execute("UPDATE learning_sessions SET power_error_id=? WHERE session_id=?",
+                           (s["power_error_id"], new_id))
     sessions.save_draft(db, new_id, {"chat": chat, "level": level, "lesson": True, "marks": marks,
                                      "reported": len(chat)})
     sessions.mark_started(db, new_id)

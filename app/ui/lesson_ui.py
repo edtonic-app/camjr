@@ -14,7 +14,7 @@ import time
 from PySide6.QtCore import QEventLoop, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from app.core import chapter_pictures, lesson_tools, sessions
+from app.core import chapter_pictures, lesson_tools, mistakes, sessions
 from app.logging_setup import get_logger
 from app.premium import rupees
 from app.ui.lesson_view import ChatView
@@ -109,6 +109,7 @@ class LessonPanel(QWidget):
         s = sessions.get_session(db, session_id)
         self.session = s
         self.view.ending(None)
+        self.view.power = None
         title, wording = web_api.lesson_title(db, s)
         self.head.setText(f"{s['subject_name']}: {title}")
         self.view.title = f"{s['subject_name']} · {title}"
@@ -118,7 +119,8 @@ class LessonPanel(QWidget):
         self.view.loading(ending.opening(0, self.view.title, new))      # 0.31.0: say what is happening
         self.chat.level = web_api.tutor_level(self.ctx.settings)     # one level, chosen in the sidebar or here
         self.view.subject = s["subject_code"]
-        self.view.levels = web_api.thinking_steps(db, s["subject_code"], s["objectives"][0]["lo_id"])
+        self.view.levels = None if s.get("power_error_id") else \
+            web_api.thinking_steps(db, s["subject_code"], s["objectives"][0]["lo_id"])
         self.view.tier = self.chat.level.capitalize()
         self.view.tools = lesson_tools.chosen(self.ctx.settings, s["subject_code"])
         self.view.pictures, self.view.picture, self._picture = True, "", ""
@@ -232,7 +234,32 @@ class LessonPanel(QWidget):
             text += f" (that message cost {rupees(charge)})"
         self.balance.setText(text)
 
+    def _power(self) -> dict | None:
+        """For a Power Up session: where its mistake has got to, shown at the top of the same lesson screen."""
+        error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
+        m = mistakes.get(self.ctx.db, error_id) if error_id else None
+        if not m or m["stage"] == mistakes.CLEARED:
+            return None
+        return {"steps": [mistakes.STAGE_WORD[k] for k in mistakes.STAGES], "now": mistakes.STAGES.index(m["stage"]),
+                "proof": mistakes.phase_now(self.chat.messages) == "proof"}
+
+    def show_ending(self, screen: dict) -> None:
+        """An end screen, with its way out named after the menu the lesson was opened from."""
+        back = getattr(self.page.window(), "lesson_back_label", None)
+        buttons = [b if b["id"] != "home" or back is None else {**b, "label": back()} for b in screen.get("buttons", [])]
+        self.view.ending({**screen, "buttons": buttons} if buttons else screen)
+
+    def _leave(self) -> None:
+        """Back to the menu the lesson was opened from (Home when that is not known)."""
+        leave = getattr(self.page.window(), "leave_lesson", None)
+        if leave is not None:
+            leave()
+        else:
+            self.ctx.navigate.emit("home", None)
+        self.page.go(0)
+
     def _render(self, pending: str | None = None, waiting: bool = False, animate: bool = False) -> None:
+        self.view.power = self._power()
         self.view.show_chat(self.chat.shown() if self.chat else [], pending, waiting, animate)
 
     def _level_picked(self, *_):
@@ -346,12 +373,12 @@ class LessonPanel(QWidget):
     def _finish(self) -> None:
         self.busy = True
         self._enable(False)
-        self.view.ending(ending.saving())
+        self.show_ending(ending.saving())
         busy_text = None if self.view.web else "Saving your lesson..."
         res = None
 
         def reached(n):
-            self.view.ending(ending.saving(n))
+            self.show_ending(ending.saving(n))
             if n:
                 self._beat(500)
 
@@ -381,7 +408,7 @@ class LessonPanel(QWidget):
         self.busy = True                                       # nothing else starts while the last ticks show
         try:
             for n in (2, 3):
-                self.view.ending(ending.saving(n))
+                self.show_ending(ending.saving(n))
                 self._beat(500)
         finally:
             self.busy = False
@@ -389,7 +416,7 @@ class LessonPanel(QWidget):
 
     def _failed(self, why: str) -> None:
         if self.view.web is not None:
-            self.view.ending(ending.failed(why))
+            self.show_ending(ending.failed(why))
         else:
             warn(self, "Lesson not finished", f"{why}\n\nNothing was lost: the chat is saved.")
 
@@ -401,9 +428,8 @@ class LessonPanel(QWidget):
         if action == "retry":
             self._finish()
         elif action == "home":
-            self.page.go(0)
+            self._leave()
             self.ctx.notify("session")
-            self.ctx.navigate.emit("home", None)
         elif action == "again":
             subject = self.session["subject_code"]
             self.page.go(0)
@@ -413,9 +439,8 @@ class LessonPanel(QWidget):
         if self.chat:
             self.chat.save()                  # the session stays open: Home > Unfinished sessions brings the chat back
         self.page.session_id = None                   # left properly: starting another lesson asks nothing
-        self.page.go(0)
+        self._leave()                                 # back where the learner was, no questions
         self.ctx.notify("session")
-        self.ctx.navigate.emit("home", None)          # 0.39.0: straight to Overview, no questions
         web = getattr(self.page.window(), "web", None)
         if web is not None and self.chat and self.chat.started:
             web.bridge.auto_progress()

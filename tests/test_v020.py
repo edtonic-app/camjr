@@ -211,7 +211,7 @@ def test_7_upgrade_preserves_data_and_settings(tmp_path, monkeypatch):
     settings2 = Settings(paths.settings)
     info = upgrade.detect_and_record(db, settings2, True, holder.get("b"))
     try:
-        assert db.student.execute("PRAGMA user_version").fetchone()[0] == Database.STUDENT_TARGET == 2
+        assert db.student.execute("PRAGMA user_version").fetchone()[0] == Database.STUDENT_TARGET == 3
         assert info and info["from"] == "0.1.0" and info["to"] == APP_VERSION
         assert holder["b"].exists() and backup.verify_backup(holder["b"])[0]
         assert backup.read_manifest(holder["b"])["schema"]["student"] == 1

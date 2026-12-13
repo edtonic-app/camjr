@@ -410,6 +410,22 @@ class MainWindow(QMainWindow):
         self.pages[key].refresh()
         self.web.bridge.send("active", {"group": self.WEB_GROUP[gkey]})
 
+    # the menu a lesson was opened from, and what the app calls it
+    LESSON_BACK = {"home": ("today", "Home"), "objectives": ("curriculum", "Study"), "practice": ("practice", "Power Up"),
+                   "preparation": ("preparation", "My progress"), "history": ("history", "history"),
+                   "parent": ("family", "For parents"), "settings": ("settings", "Settings")}
+
+    def lesson_back_label(self) -> str:
+        return f"Back to {self.LESSON_BACK.get(getattr(self, 'lesson_from', ''), ('today', 'Home'))[1]}"
+
+    def leave_lesson(self) -> None:
+        """Exit from a lesson goes back to the menu it was opened from."""
+        came = getattr(self, "lesson_from", "")
+        if self.web is not None and not self.studio_web:
+            self.show_web(self.LESSON_BACK.get(came, ("today", ""))[0])
+        else:
+            self.show_page(came if came in self.pages and came != "session" else "home")
+
     def lesson_fills_window(self, on: bool):
         """0.28.0: a lesson uses the whole window; the sidebar comes back when it is left."""
         if self.web is None or self.studio_web:
@@ -438,7 +454,13 @@ class MainWindow(QMainWindow):
             key = next((k for k in ("evidence", "issues") if counts.get(k)), key)
         self.show_page(key)
 
+    def _reveal(self) -> None:
+        if self.web is not None and self._right.isVisible():
+            self._right.raise_()
+
     def show_page(self, key: str, args=None):
+        if key == "session" and self.current != "session":
+            self.lesson_from = self.current
         if self.learning_hidden() and PAGE_GROUP.get(key) in LEARNER_GROUPS:
             key, args = "overview", None             # v0.16.1: CamJr Studio has no learning screens
         if PAGE_GROUP.get(key) == "review" and not support.shown():
@@ -466,8 +488,15 @@ class MainWindow(QMainWindow):
                 self.lesson_fills_window(False)
                 self.show_web("curriculum")
                 return
-            self._right.show()
-            self._right.raise_()
+            if key == "session" and not self._right.isVisible():
+                # A lesson page shown for the first time is black until it has drawn. It draws behind the menu screen
+                # first, and comes forward a moment later.
+                self._right.show()
+                self._right.stackUnder(self.web)
+                QTimer.singleShot(220, self._reveal)
+            else:
+                self._right.show()
+                self._right.raise_()
             self.web.bridge.send("active", {"group": self.WEB_GROUP.get(PAGE_GROUP[key], "today")})
             self.lesson_fills_window(key == "session" and page.in_lesson())
         self.current = key

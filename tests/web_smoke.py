@@ -48,6 +48,20 @@ settings.set("wellbeing", {"enabled": False, "rest_day": 6, "curfew": "21:00", "
 db = Database(paths, demo=True)
 db.open()
 demo.load_demo(db, settings)
+# some mistakes for Power Up to hold, as a lesson report would record them
+from app.core import curriculum, mistakes, sessions  # noqa: E402
+from app.core.prompts import default_plan  # noqa: E402
+
+_me = curriculum.get_student(db)["student_id"]
+for _code, _kind, _what, _when in (
+        ("DEMO-M1.1", "misconception", "Multiplies the powers when multiplying terms", "2026-11-20T10:00:00+00:00"),
+        ("DEMO-M1.1", "calculation", "Sign slip when subtracting a negative", "2026-11-22T10:00:00+00:00"),
+        ("DEMO-M1.1", "reading", "Gives the area when the perimeter is asked", "2026-11-24T10:00:00+00:00"),
+        ("DEMO-M1.1", "method", "Adds before multiplying in a two-step sum", "2026-11-25T10:00:00+00:00")):
+    _lo = curriculum.objective(db, lo_code=_code)["lo_id"]
+    _sid = sessions.create_session(db, "MATH", "tutoring", [_lo], "claude", default_plan("MATH", "tutoring"))
+    sessions.abandon_session(db, _sid) if hasattr(sessions, "abandon_session") else None
+    mistakes.seen(db, _me, _lo, _sid, {"error_type": _what.lower(), "kind": _kind, "description": _what}, _when)
 
 from app.ui.main_window import MainWindow, apply_theme  # noqa: E402
 from app.ui.widgets import AppContext  # noqa: E402
@@ -147,19 +161,38 @@ js("showProgress({state:'busy'})"); shot("01d-updating"); js("showProgress({stat
 
 for screen, ready, name in (
         ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 0", "02-curriculum"),
-        ("practice", "!!document.querySelector('.focus-card')", "03-practice"),
+        ("practice", "!!document.querySelector('.pu-next') && !!document.querySelector('.pu-kind')", "03-power-up"),
         ("history", "!!document.querySelector('#histList')", "04-history"),
         ("family", "document.querySelector('#page').textContent.includes('Readiness to move on')", "05-family")):
     js(f"go('{screen}')" if screen == "history" else f"document.querySelector('#side [data-nav={screen}]').click()")
     check(until(lambda: js(ready)), f"{screen} is shown")
     check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
     moves = {"curriculum": "document.querySelectorAll('[data-map-unit]').length > 3",
-             "practice": "document.querySelectorAll('[data-orb]').length > 0", "history": "!!document.getElementById('timeRoad')",
+             "practice": "document.querySelectorAll('[data-power]').length > 0", "history": "!!document.getElementById('timeRoad')",
              "family": "document.querySelectorAll('#zoomTiles button').length === 3"}
     check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
 
+js("go('preparation')")
+until(lambda: js("!!document.querySelector('[data-psubject=SCI]')"))
+check(js("!document.querySelector('#page [data-preview], #page [data-start], #page [data-act=resume], #page [data-act=start-again]')"),
+      "My progress has no lesson links")
+check(js("!!document.querySelector('#page [data-nav=practice]') && !document.querySelector('[data-act=suggested]')"),
+      "My progress leads to Power Up, and no screen offers Open learning session")
+
+js("document.querySelector('#side [data-nav=practice]').click()")
+until(lambda: js("!!document.querySelector('[data-pu-kind]')"))
+js("document.querySelector('[data-pu-kind=misconception]').click()")
+check(until(lambda: js("!!document.querySelector('[data-pu-back]') && !!document.querySelector('[data-pu-record]')")), "a kind of mistake opens its list")
+shot("03b-power-up-kind")
+js("document.querySelector('[data-pu-record]').click()")
+check(until(lambda: js("document.querySelectorAll('.pu-strip li').length === 5 && document.querySelectorAll('.pu-history li').length >= 1")),
+      "each one has a record: where it is, what next, history")
+shot("03c-power-up-record")
+js("applyTheme('light', false)"); shot("03d-power-up-record-light")
+js("document.querySelector('#side [data-nav=practice]').click()")
+until(lambda: js("!!document.querySelector('.pu-next')")); shot("03e-power-up-light"); js("applyTheme('dark', false)")
 js("go('preparation')")
 until(lambda: js("!!document.querySelector('[data-psubject=SCI]')"))
 js("document.querySelector('[data-psubject=SCI]').click()")
@@ -241,20 +274,18 @@ js("S.shell = Object.assign({}, S.shell, {update: null}); showUpdateBox()")
 os.environ["CAMJR_LESSONS"] = "1"
 js("go('settings')")
 check(until(lambda: js("document.querySelectorAll('#planCard .sp-row').length === 4")), "Settings shows the four practice activities")
-check(js("document.querySelector('#planTotal').value") == "40", "the learner's parts add up to 40 minutes (Close and report is the software's)")
-check(js("!!document.querySelector('#planCard .sp-row.fixed') && document.querySelector('#planCard .sp-row.fixed input') === null"), "Close and report has no minutes or tick to set")
+check(js("!document.querySelector('#planCard [data-plan-min]') && !document.querySelector('#planTotal') && !document.getElementById('blocks')"),
+      "no minutes anywhere: lessons are not timed")
+check(js("!!document.querySelector('#planCard .sp-row.fixed') && document.querySelector('#planCard .sp-row.fixed input') === null"), "Close and report has no tick to set")
 check(js("document.querySelector('.sp-row [data-dir=\"-1\"]').disabled"), "the first activity cannot move up")
 js("document.querySelector('#planCard').scrollIntoView()")
 shot("07-settings-plan")
 js("document.querySelector('[data-plan-move=\"0\"][data-dir=\"1\"]').click()")
-js("var m=document.querySelector('[data-plan-min=\"0\"]'); m.value=20; m.dispatchEvent(new Event('input', {bubbles: true}))")
-check(js("(function(){var t=0,rows=document.querySelectorAll('#planCard [data-plan-min]');rows.forEach(function(r,i){if(document.querySelector('[data-plan-do=\\\"'+i+'\\\"]').checked) t+=Number(r.value)});return t===Number(document.querySelector('#planTotal').value) && document.querySelector('[data-plan-min=\\\"1\\\"]').value!=='20'})()"), "one part longer changes only the total, not another part")
 js("var c=document.querySelector('[data-plan-do=\"2\"]'); c.click()")
 js("document.querySelector('[data-act=plan-save]').click()")
 check(until(lambda: bool(settings.get("session_plans"))), "the plan is saved")
 saved = (settings.get("session_plans") or {}).get("MATH/practice") or []
-check([r["id"] for r in saved][:2] == ["P2", "P1"] and saved[0]["minutes"] == 20 and saved[2]["skip"],
-      "order, minutes and ticks are kept")
+check([r["id"] for r in saved][:2] == ["P2", "P1"] and saved[2]["skip"], "order and ticks are kept")
 js("document.querySelector('#view').scrollTop = 0")
 shot("08-settings-top")
 os.environ.pop("CAMJR_LESSONS", None)
@@ -427,6 +458,24 @@ view.show_chat(reading, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("document.querySelectorAll('.b-passage .line').length === 18")), "the passage has numbered lines")
 lesson_shot("12-lesson-reading")
+# 0.42.0: Power Up uses the same lesson screen, with where the mistake has got to along the top
+steps = [mistakes.STAGE_WORD[k] for k in mistakes.STAGES]
+view.title, view.levels = "Mathematics · Power Up: Index laws", None
+view.power = {"steps": steps, "now": 1, "proof": False}
+view.show_chat(first, animate=False)
+view.set_controls(True, True)
+check(until(lambda: run_js("document.querySelectorAll('#strip li').length === 5 && !document.getElementById('strip').hidden")),
+      "a Power Up lesson shows its five stages")
+check(run_js("!document.getElementById('hint').hidden && document.getElementById('onOwn').hidden"), "help is there while training")
+lesson_shot("12b-power-up-lesson")
+view.power = {"steps": steps, "now": 2, "proof": True}
+view.show_chat(first, animate=False)
+check(until(lambda: run_js("!document.getElementById('onOwn').hidden && document.getElementById('hint').hidden && document.getElementById('dunno').hidden && document.getElementById('change').hidden")),
+      "on the proof question there is no help")
+lesson_shot("12c-power-up-proof")
+view.power = None
+view.show_chat(first, animate=False)
+check(until(lambda: run_js("document.getElementById('strip').hidden && document.getElementById('onOwn').hidden")), "an ordinary lesson has no stages")
 check(run_js("document.getElementById('send').getBoundingClientRect().bottom <= innerHeight"), "the answer box is on screen")
 view.handle({"type": "ready"})
 run_js("Lesson.set({title: 'n', turns: 9, speak: true, waiting: false, say: 'It is 1.25 metres. Good.'})")

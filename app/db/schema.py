@@ -910,4 +910,16 @@ ALTER TABLE learning_sessions ADD COLUMN report_attached_at TEXT;
 ALTER TABLE learning_sessions ADD COLUMN report_attached_late INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_sessions_status ON learning_sessions(status, ended_without_report);
 """),
+    # Power Up (0.42.0): each mistake has a kind, a stage and a history; a session can be on one mistake.
+    (3, r"""
+ALTER TABLE student_error_log ADD COLUMN kind TEXT;
+ALTER TABLE student_error_log ADD COLUMN stage TEXT;
+ALTER TABLE student_error_log ADD COLUMN came_back INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE student_error_log ADD COLUMN proofs_json TEXT;
+ALTER TABLE student_error_log ADD COLUMN history_json TEXT;
+ALTER TABLE student_error_log ADD COLUMN example_question TEXT;
+ALTER TABLE student_error_log ADD COLUMN example_answer TEXT;
+ALTER TABLE student_error_log ADD COLUMN cracked_at TEXT;
+ALTER TABLE learning_sessions ADD COLUMN power_error_id INTEGER;
+"""),
 ]

@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.42.0** - Power Up replaces the practice screen: mistakes by kind, stages from Spotted to Cracked (two right answers on your own on different days), a record for each. Study (was Curriculum map). No lesson timings; lessons aim for Analyse. My progress has no lesson links. **Needs a server deploy** (Actions > Deploy credits server). Learner app only (no Studio installer).
 - **0.41.0** - Quick reference (and the other helps) can be docked, floated, moved, resized and filled out; on by default for settings saved before it existed. Home and menu trimmed. New tutor and light/dark switches. No server deploy. Learner app only (no Studio installer).
 - **0.40.0** - New Home, shorter menu, My progress by unit, Curriculum list with the dot map behind Map, For parents week summary, teacher wording removed. Levels (Recall, Explain, Use, Work it out, Make my own) are calculated in the app from marked answers (app/core/preparation.py; numbers in Studio > Premium settings). One Update now for all lessons; automatic update counts answers across lessons. **Server deploy needed.** Studio installer published too.
 - **0.39.0** - One Exit (no confirm box or saving screen; the lesson stays open). Update my progress: a checked report on new answers only, the lesson continuing in a new session with the same chat; suggested at 5 new answers, automatic at 15 (Studio > Premium settings). My preparation map replaces Passed once / Mastered. Exam tips. **Server deploy needed.** Studio installer published too.

@@ -48,5 +48,6 @@ def test_overview_and_practice_data(env):
     family = web_pages.family(ctx)
     assert set(family["week"]) == {"answers", "topics", "strongest", "needs"}
     p = web_pages.practice(ctx)
-    assert len(p["mistakes"]) == len(web_pages._open_errors(ctx.db)) and all(m["title"] for m in p["mistakes"])
+    open_ = [i for i in p["items"] if i["stage"] != "cracked"]
+    assert len(open_) == len(web_pages._open_errors(ctx.db)) and all(i["text"] and i["topic"] for i in open_)
     json.dumps([o, p, web_pages.history(ctx)])

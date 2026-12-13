@@ -56,7 +56,7 @@ ENVELOPE = [
         f("activity_id", "str"), f("status", "enum", enum=ACTIVITY_STATUS), f("note", "text", required=False)]),
     f("items", "list_obj"),
     f("errors_observed", "list_obj", required=False, of=[
-        f("item_id", "str", required=False), f("lo_code", "str"), f("error_type", "str"),
+        f("item_id", "str", required=False), f("lo_code", "str"), f("error_type", "str"), f("kind", "str", required=False),
         f("description", "text"), f("diagnosis_status", "enum", enum=DIAG_STATUS)]),
     f("summary", "obj", of=[f("practised", "text"), f("strengths", "text"), f("gaps", "text"),
                             f("next_step", "text"),
@@ -206,7 +206,8 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
         "activities": [{"activity_id": a, "status": "|".join(ACTIVITY_STATUS), "note": None} for a in activity_ids],
         "items": [item],
         "errors_observed": [{"item_id": item["item_id"], "lo_code": lo, "error_type": "<short label>",
-                             "description": "<what the student did>", "diagnosis_status": "|".join(DIAG_STATUS)}],
+                             "description": "<what the student did>", "diagnosis_status": "|".join(DIAG_STATUS),
+                             "kind": "misconception|method|calculation|reading|unsure"}],
         "summary": {"practised": "", "strengths": "", "gaps": "", "next_step": ""},
         "uncertainty_notes": [],
     }
