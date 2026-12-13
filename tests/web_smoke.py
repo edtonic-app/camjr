@@ -461,18 +461,21 @@ view.show_chat(reading, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("document.querySelectorAll('.b-passage .line').length === 18")), "the passage has numbered lines")
 lesson_shot("12-lesson-reading")
-# Power Up uses the same lesson screen: the question only, with no progress bars beside it (0.44.1)
+# Power Up uses the same lesson screen, with the session's timeline on top
 view.title, view.levels = "Mathematics · Power Up: Index laws", None
 view.power = {"proof": False}
 view.show_chat(first, animate=False)
 view.set_controls(True, True)
-check(until(lambda: run_js("!document.getElementById('hint').hidden && document.getElementById('onOwn').hidden && !document.querySelector('.strip')")),
-      "help is there while training, and there are no progress bars")
+check(until(lambda: run_js("!document.getElementById('hint').hidden && document.getElementById('onOwn').hidden && document.getElementById('parts').hidden")),
+      "help is there while training, and one mistake alone has no timeline")
 lesson_shot("12b-power-up-lesson")
-view.plan = {"offer": True, "next": 2}
+view.plan = {"parts": [{"label": "Science · Mix-up", "done": True}, {"label": "Mathematics · Method step", "done": False}],
+             "at": 0, "offer": False, "next": 2}
 view.show_chat(first, animate=False)
-check(until(lambda: run_js("!document.getElementById('nextPart').hidden")), "a finished part offers the next")
-lesson_shot("12b2-power-up-next-part")
+check(until(lambda: run_js("document.querySelectorAll('#parts li').length === 2 && !document.getElementById('parts').hidden")),
+      "a session of two parts shows its timeline")
+check(run_js("document.getElementById('moreTools').hidden"), "the maths tools start closed")
+lesson_shot("12b2-power-up-timeline")
 view.plan = None
 view.power = {"proof": True}
 view.show_chat(first, animate=False)
@@ -481,7 +484,7 @@ check(until(lambda: run_js("!document.getElementById('onOwn').hidden && document
 lesson_shot("12c-power-up-proof")
 view.power = None
 view.show_chat(first, animate=False)
-check(until(lambda: run_js("document.getElementById('onOwn').hidden && document.getElementById('nextPart').hidden")), "an ordinary lesson has no Power Up controls")
+check(until(lambda: run_js("document.getElementById('onOwn').hidden && document.getElementById('parts').hidden")), "an ordinary lesson has no Power Up controls")
 check(run_js("document.getElementById('send').getBoundingClientRect().bottom <= innerHeight"), "the answer box is on screen")
 view.handle({"type": "ready"})
 run_js("Lesson.set({title: 'n', turns: 9, speak: true, waiting: false, say: 'It is 1.25 metres. Good.'})")

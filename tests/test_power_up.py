@@ -213,3 +213,23 @@ def test_grammar_is_a_writing_slip(env):
     db, *_ = env
     m, _ = _spot(db, "capitals", "punctuation", what="Starts a sentence without a capital")
     assert m["kind"] == "writing"
+
+
+def test_session_plans_are_numbered_through_the_day(env):
+    *_, settings = env
+    assert powerplan.number(settings, "2026-12-13") == 1
+    powerplan.completed(settings, "2026-12-13")
+    assert powerplan.number(settings, "2026-12-13") == 2
+    assert powerplan.number(settings, "2026-12-14") == 1
+
+
+def test_earlier_questions_go_with_the_request_so_they_are_not_asked_again(env):
+    db, _, settings = env
+    _, eid = _spot(db)
+    first = power_up_session(db, settings, eid)
+    sessions.save_draft(db, first, {"chat": [{"role": "assistant",
+                                              "content": "<say>Go.</say><notebook action=\"next\">\n? What is 3 squared?\n</notebook>"}]}, None)
+    sessions.abandon_session(db, first)
+    second = power_up_session(db, settings, eid)
+    used = lesson_body(db, second, "standard", [])["power_up"]["used"]
+    assert used == ["What is 3 squared?"]

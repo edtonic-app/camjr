@@ -1092,6 +1092,9 @@ test('lessons: a Power Up session is on one mistake and says how to mark its pro
     assert.ok(t.includes(want), `missing in brief: ${want}`);
   }
   assert.ok(!t.includes('STRETCH-LINE') && !t.includes('Aim to take the learner to Analyse'));
+  assert.ok(t.includes('NEW QUESTIONS ONLY') && !t.includes('Already asked in earlier sessions'));
+  const again = (await ask({ kind: 'calculation', stage: 'training', description: 'adds wrongly', used: ['What is 7 + 8 + 9?'] })).data.text;
+  assert.ok(again.includes('Already asked in earlier sessions') && again.includes('- What is 7 + 8 + 9?'));
   const plain = (await ask(undefined)).data.text;
   assert.ok(!plain.includes('<power_up>') && plain.includes('Aim to take the learner to Analyse'));
 });

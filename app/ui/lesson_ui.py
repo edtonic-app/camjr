@@ -14,7 +14,7 @@ import time
 from PySide6.QtCore import QEventLoop, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from app.core import chapter_pictures, lesson_tools, mistakes, sessions
+from app.core import chapter_pictures, lesson_tools, mistakes, powerplan, sessions
 from app.logging_setup import get_logger
 from app.premium import rupees
 from app.ui.lesson_view import ChatView
@@ -243,28 +243,58 @@ class LessonPanel(QWidget):
         return {"proof": mistakes.phase_now(self.chat.messages) == "proof"}
 
     def _plan(self) -> dict | None:
-        """In a Power Up session of several parts: whether to offer the way on, and the next part's mistake."""
-        planned = getattr(self.page.window(), "power_plan", None) or []
+        """A Power Up session's timeline: its parts in order, the one on screen, and whether that one is done."""
         error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
-        ids = [p["id"] for p in planned]
-        if error_id not in ids:
+        if not error_id:
             return None
+        planned = getattr(self.page.window(), "power_plan", None) or []
+        if error_id not in [p["id"] for p in planned]:      # one mistake, picked by the learner
+            planned = [{"id": error_id, "single": "", "subject_name": ""}]
+        ids = [p["id"] for p in planned]
+        at = ids.index(error_id)
 
         def done(i):
             m = mistakes.get(self.ctx.db, i)
             return not m or m["stage"] in ("cracked", mistakes.CLEARED) or mistakes.proven_today(m)
 
-        later = [i for i in ids[ids.index(error_id) + 1:] if not done(i)]
-        return {"offer": done(error_id) or notebook.screen(self.chat.messages)["finished"],
-                "next": later[0] if later else None}
+        over = done(error_id) or notebook.screen(self.chat.messages)["finished"]
+        parts = [{"label": " · ".join(x for x in (p["subject_name"], p["single"]) if x),
+                  "done": i < at or (over if i == at else done(p["id"]))} for i, p in enumerate(planned)]
+        later = [i for n, i in enumerate(ids) if n > at and not parts[n]["done"]]
+        return {"parts": parts, "at": at, "offer": over, "next": later[0] if later else None}
 
     def _next_part(self) -> None:
+        """The part on screen is done: show the timeline moving on, then open the next part or go back to Power Up."""
         plan = self._plan()
-        web = getattr(self.page.window(), "web", None)
-        if not plan or not plan["next"] or web is None:
-            self._later()
+        if not plan or not plan["offer"]:
             return
+        window = self.page.window()
+        web = getattr(window, "web", None)
         self.chat.save()                     # this part stays on record; "Update my progress" counts it
+        labels = [p["label"] for p in plan["parts"]]
+        if plan["next"]:
+            screen, pause = ending.next_part(labels, plan["at"], plan["at"] + 1), 2500
+        else:
+            planned = [p["id"] for p in getattr(window, "power_plan", None) or []]
+            number = None
+            if self.session["power_error_id"] in planned:
+                number = powerplan.number(self.ctx.settings)
+                powerplan.completed(self.ctx.settings)
+                window.power_plan = []
+            screen, pause = ending.session_over(number, labels if len(labels) > 1 else []), 3000
+        self.busy = True                     # nothing else starts while it is on screen
+        try:
+            self.show_ending(screen)
+            self._beat(pause)
+        finally:
+            self.busy = False
+        self.view.ending(None)
+        if not plan["next"]:
+            window.lesson_from = "practice"
+            self._later()
+            if web is not None:
+                window.show_web("practice", home=True)
+            return
         self.page.session_id = None
         try:
             web.bridge.next_part(plan["next"])

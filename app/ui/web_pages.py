@@ -164,7 +164,7 @@ def practice(ctx) -> dict:
         reason["date"] = _day(reason["date"])
     return {"meter": powerplan.meter(every, subject_of, answers), "items": items, "plan": plan,
             "minutes": sum(p["minutes"] for p in plan), "questions": sum(p["questions"] for p in plan),
-            "reason": reason, "stages": list(mistakes.JOURNEY), "lesson": lesson_mode()}
+            "number": powerplan.number(ctx.settings), "reason": reason, "stages": list(mistakes.JOURNEY), "lesson": lesson_mode()}
 
 
 def preparation_map(ctx) -> dict:

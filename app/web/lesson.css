@@ -459,3 +459,18 @@ body.light .notebook::before { display: none; }
 /* Power Up (0.42.0): the same lesson screen, with where the mistake has got to along the top */
 .on-own { margin: 0; font-size: 13px; font-weight: 700; color: var(--amber); }
 .on-own[hidden] { display: none; }
+/* Power Up: the session's timeline */
+.strip { flex: 0 0 auto; list-style: none; margin: 0; padding: 10px 28px 0; display: flex; gap: 6px; }
+.strip[hidden] { display: none; }
+.strip li { flex: 1 1 0; border-top: 6px solid var(--line2); padding-top: 5px; font-size: 12px; font-weight: 600; color: var(--muted); transition: border-color .6s, color .6s; }
+.strip li.done { border-top-color: var(--good); color: var(--text); }
+.strip li.now { border-top-color: var(--amber); color: var(--text); font-weight: 700; }
+.ending[data-kind="move"] .end-ring, .ending[data-kind="over"] .end-ring { border-color: var(--good); }
+/* Send, with "include drawings and writing" inside it when there is something on the page */
+.send-box { display: flex; flex-direction: column; flex: none; }
+.send-box.with { background: var(--cyan); border-radius: 12px; padding-bottom: 6px; }
+.send-box .box-btn.send { width: 100%; }
+.send-box.with .box-btn.send { height: 36px; }
+.with-work { display: flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.with-work[hidden] { display: none; }
+.with-work input { width: 15px; height: 15px; margin: 0; accent-color: var(--bg); }

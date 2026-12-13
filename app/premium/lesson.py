@@ -65,6 +65,20 @@ def snapshot(db: Database, session_id: int) -> dict:
             "approach_change": approach}
 
 
+def asked_before(db: Database, error_id: int, session_id: int) -> list[str]:
+    """The questions earlier Power Up sessions on this mistake have put on the screen, so none is asked again."""
+    rows = db.student.execute("SELECT session_id FROM learning_sessions WHERE power_error_id=? AND session_id<>? "
+                              "ORDER BY session_id", (error_id, session_id)).fetchall()
+    asked: dict[str, None] = {}
+    for row in rows:
+        for m in sessions.kept_chat(db, row[0]):
+            if m["role"] == "assistant":
+                for b in notebook.parse(m["content"], cue=False)["blocks"]:
+                    if b["type"] == "question":
+                        asked[b["text"][:200]] = None
+    return list(asked)[-10:]
+
+
 def lesson_body(db: Database, session_id: int, level: str, messages: list[dict]) -> dict:
     s = sessions.get_session(db, session_id)
     body = {"level": level, "subject": s["subject_code"], "lo_codes": [o["lo_code"] for o in s["objectives"]],
@@ -77,7 +91,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
     if m:
         body["power_up"] = {"kind": m["kind"], "stage": m["stage"], "description": mistakes.title_of(db, m),
                             "question": m["example_question"], "answer": m["example_answer"],
-                            "passage": mistakes.passage(db, m),
+                            "passage": mistakes.passage(db, m), "used": asked_before(db, m["error_id"], session_id),
                             "came_back": bool(m["came_back"])}
     return body
 

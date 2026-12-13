@@ -18,15 +18,23 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.44.2"
+APP_VERSION = "0.44.3"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
-STUDIO_RELEASE = True
+STUDIO_RELEASE = False
 # Updates are published as GitHub Releases of this public repository (no account or key needed).
 GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.44.3": [
+        "Power Up asks a new question each time, not the one where the mistake showed.",
+        "Power Up: a finished part moves on by itself, with your session's timeline at the top.",
+        "When the last part is done, you go back to Power Up.",
+        "Your plan is now numbered: session plan 1 for today, then 2.",
+        "Drawings go to the tutor only when you tick the box under Send.",
+        "The maths tools start closed.",
+    ],
     "0.44.2": [
         "Studio: after a run, every file and objective shows what happened to it and why.",
         "Studio: the run messages are at the top and easy to read, and a run stops at once if the AI key is empty.",

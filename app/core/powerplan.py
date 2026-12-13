@@ -62,6 +62,17 @@ def why_empty(items: list[dict], answers: int, today: str | None = None) -> dict
     return {"key": "clear", "date": ""}
 
 
+def number(settings, today: str | None = None) -> int:
+    """Which session plan of the day this is: 1, then 2 after the first is completed, and so on."""
+    kept = settings.get("power_sessions") or {}
+    return (int(kept.get("done", 0)) if kept.get("day") == (today or date.today().isoformat()) else 0) + 1
+
+
+def completed(settings, today: str | None = None) -> None:
+    today = today or date.today().isoformat()
+    settings.set("power_sessions", {"day": today, "done": number(settings, today)})
+
+
 def answers_by_subject(db: Database) -> dict[str, int]:
     return {code: sum(1 for r in scoring.evidence_rows(db, code) if r["review_status"] == "accepted")
             for code in _SHORT}

@@ -85,7 +85,7 @@ class ChatView(QWidget):
         self.subject = ""
         self.levels: dict | None = None
         self.power: dict | None = None  # Power Up: whether this question is the proof
-        self.plan: dict | None = None   # Power Up: whether to offer the next part of the session
+        self.plan: dict | None = None   # Power Up: the session's timeline, and whether this part is done
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
         self.quick = ""                 # the objective's one-page reference (a data URL), "" when it has none

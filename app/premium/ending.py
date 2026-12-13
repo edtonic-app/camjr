@@ -56,6 +56,18 @@ def power_up(m: dict | None, topic: str) -> dict:
             "buttons": [{"id": "home", "label": "Back to Power Up", "primary": True}]}
 
 
+def next_part(parts: list[str], at: int, then: int) -> dict:
+    """Power Up: one part is done, and the next one opens by itself."""
+    return {"kind": "move", "title": f"Part {at + 1} of {len(parts)} done", "steps": parts, "step": then,
+            "note": "The next part opens by itself."}
+
+
+def session_over(number: int | None, parts: list[str]) -> dict:
+    """Power Up: the last part is done. Shown for a moment, then back to Power Up."""
+    return {"kind": "over", "title": f"Session plan {number} done" if number else "Done",
+            "steps": parts, "step": len(parts), "note": "Exiting this Power Up session. Taking you to Power Up."}
+
+
 def pending(held: bool) -> dict:
     note = ("I couldn't mark this lesson, so it hasn't counted yet." if held else
             "I couldn't mark this lesson, so nothing has been counted. You'll find it on Home.")

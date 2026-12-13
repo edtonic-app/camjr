@@ -76,6 +76,7 @@ function powerUpOf(value) {
   return { kind: KINDS[value.kind] ? value.kind : 'unsure', stage: STAGES.includes(value.stage) ? value.stage : 'spotted',
     description: str(value.description, 600), question: str(value.question, 600), answer: str(value.answer, 600),
     passage: str(value.passage, 3000),
+    used: (Array.isArray(value.used) ? value.used : []).slice(-10).map((q) => str(q, 200)).filter(Boolean),
     cameBack: !!value.came_back };
 }
 
@@ -207,9 +208,13 @@ const POWER_UP = [
   'End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake); otherwise leave found out. On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished; a correct first part stays state open.',
 ];
 
+// 0.44.2: said after the published lines, so it holds whatever they say
+const NEW_QUESTIONS = 'NEW QUESTIONS ONLY, and this outranks the lines above. The mistake and the old answer below tell you what goes wrong; they are not material to teach from again. Never ask the learner to redo, explain or judge that old question, and never reuse its numbers, names or claim. Every question uses different numbers and a different setting that would catch the same mistake. Where the lines above say to use their answer, use the answer they give in this session. The one exception: at stage spotted, when no earlier questions are listed, you may ask once, in your first message, how they got the old answer.';
+
 function powerUpBlock(charter, p) {
   const lines = Array.isArray(charter.power_up) && charter.power_up.length ? charter.power_up : POWER_UP;
-  return ['<power_up>', ...lines,
+  return ['<power_up>', ...lines, NEW_QUESTIONS,
+    ...(p.used.length ? ['Already asked in earlier sessions on this mistake. Ask none of these again, nor one with only small changes:', ...p.used.map((q) => `- ${q}`)] : []),
     `The mistake: ${p.description}`,
     ...(p.passage ? ['What was on the learner\'s screen then (the text and the question):', p.passage] : []),
     ...(p.question ? [`The question where it showed: ${p.question}`] : []),

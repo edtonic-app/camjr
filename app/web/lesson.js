@@ -240,19 +240,16 @@ const Lesson = (() => {
     ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
   }
   function grow() {}                               // the answer box grows by itself
-  /* the learner's work goes to the tutor as a picture, with the answer, when there is something new in it */
-  let withWork = true, sentWork = {};
+  /* the learner's work goes to the tutor as a picture, with the answer, only when the learner ticks the box */
+  let lastAttach = false;
   function work() {
-    const b = $("workBtn"), here = viewing === null && Tools.worked();
-    b.hidden = !here;
-    if (!here) { withWork = true; return; }
-    const same = sentWork[data.title + "|" + (data.page || 0)] === Tools.signature();
-    if (data.pictures === false) { b.disabled = true; b.setAttribute("aria-pressed", "false"); b.textContent = "This tutor level cannot see drawings"; return; }
-    b.disabled = false;
-    const on = withWork && !same;
-    b.setAttribute("aria-pressed", String(on));
-    b.textContent = on ? "✓ My drawing and writing go too" : same ? "Drawing already sent · send again" : "Send my drawing and writing too";
-    b.dataset.same = same ? "1" : "";
+    const box = $("workBox"), tick = $("workChk"), here = viewing === null && Tools.worked();
+    box.hidden = !here;
+    $("sendBox").classList.toggle("with", here);
+    if (!here) { tick.checked = false; return; }
+    tick.disabled = data.pictures === false;
+    if (tick.disabled) tick.checked = false;
+    $("workWords").textContent = tick.disabled ? "This tutor level cannot see drawings" : "Include drawings and writing";
   }
   function insert(text) { MathBox.insert(text); }
 
@@ -269,10 +266,9 @@ const Lesson = (() => {
     const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
     $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof; $("dunno").hidden = !askedNow || proof;
     $("onOwn").hidden = !proof;
-    // Power Up: this part is done, so the session goes on to its next one (or ends)
-    const parts = data.plan;
-    $("nextPart").hidden = !(parts && parts.offer && !data.waiting && viewing === null);
-    $("nextPart").textContent = parts && parts.next ? "Next part" : "Finish session";
+    // Power Up: a finished part moves on by itself
+    if (data.plan && data.plan.offer) $("next").hidden = true;
+    moveOn();
     // also after answering, when it is the marking that looks wrong
     $("wrong").hidden = !(ready && viewing === null && data.state !== "finished" && data.board.some((b) => b.type === "question"));
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
@@ -286,7 +282,35 @@ const Lesson = (() => {
     document.body.classList.toggle("light", data.theme === "light");
     work();
   }
-  /* ---------------------------------------------------------------- Power Up: where this mistake has got to */
+  /* ---------------------------------------------------------------- Power Up: the timeline, and moving along it */
+  let moveTimer = 0;
+  const moveDue = () => !!(data.plan && data.plan.offer && !data.waiting && viewing === null);
+  function moveOn() {
+    if (!moveDue()) { clearTimeout(moveTimer); moveTimer = 0; return; }
+    if (moveTimer) return;
+    // long enough to read what the tutor said last
+    const words = String(data.say || "").split(/\s+/).length;
+    const wait = (ms) => {
+      moveTimer = setTimeout(() => {
+        moveTimer = 0;
+        if (!moveDue() || !$("ending").hidden) return;
+        if (Voice.speaking || answer.value.trim()) { wait(1000); return; }     // still talking, or the learner is writing
+        post({ type: "next_part" });
+      }, ms);
+    };
+    wait(Math.min(12000, Math.max(4000, words * 300)));
+  }
+  function drawParts() {
+    const p = data.plan, ol = $("parts");
+    ol.hidden = !p || p.parts.length < 2;
+    ol.textContent = "";
+    if (ol.hidden) return;
+    p.parts.forEach((part, i) => {
+      const li = el("li", part.done ? "done" : i === p.at ? "now" : "", part.label);
+      if (i === p.at) li.setAttribute("aria-current", "step");
+      ol.appendChild(li);
+    });
+  }
 
   /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
   // each step lights as it is reached and ticks when done; while opening, the one running counts its seconds (not while saving)
@@ -356,9 +380,15 @@ const Lesson = (() => {
     $("topic").textContent = data.title || "";
     $("tier").textContent = data.tier || "";
     app.classList.toggle("opening", !data.board.length);
-    if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; sentWork = {}; withWork = true; Picture.reset(); Tools.load(d.marks || {}); }
+    if (d.fresh_lesson) {
+      answer.value = ""; grow(); $("calc").hidden = true; viewing = null; lastAttach = false; $("workChk").checked = false;
+      clearTimeout(moveTimer); moveTimer = 0;
+      $("moreTools").hidden = true; $("sidesMenu").hidden = true; $("moreBtn").setAttribute("aria-expanded", "false");   // tools start closed
+      Picture.reset(); Tools.load(d.marks || {});
+    }
     if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now
     if (d.waiting) viewing = null;
+    drawParts();
     drawEarlier();
     drawBoard();
     drawLearned();
@@ -383,15 +413,16 @@ const Lesson = (() => {
   function send(text, own) {
     let t = String(text || "").trim();
     if (!data.canType || data.waiting) return;
-    const b = $("workBtn"), attach = own && !b.hidden && b.getAttribute("aria-pressed") === "true";
+    const attach = own && !$("workBox").hidden && $("workChk").checked;
     const filled = own && viewing === null ? Picture.tables() : "";
-    if (!t && !attach && !filled) return;
+    if (!t && !attach && !filled) { if (own && !$("workBox").hidden) $("workChk").focus(); return; }
     if (filled) t = (t ? t + "\n\n" : "") + filled;
     const message = { type: "send", text: t || "Here is my work." };
     if (attach) {
       const picture = Picture.make();
-      if (picture) { message.picture = picture; sentWork[data.title + "|" + (data.page || 0)] = Tools.signature(); withWork = true; }
+      if (picture) message.picture = picture;
     }
+    lastAttach = attach; $("workChk").checked = false;
     Voice.stop(false);
     answer.value = ""; grow();
     post(message);
@@ -401,14 +432,7 @@ const Lesson = (() => {
   $("earlierBtn").addEventListener("click", () => openList($("earlierList").hidden));
   $("backNow").addEventListener("click", () => show(null));
   $("send").addEventListener("click", () => send(answer.value, true));
-  $("workBtn").addEventListener("click", () => {
-    const b = $("workBtn");
-    if (b.dataset.same) { delete sentWork[data.title + "|" + (data.page || 0)]; withWork = true; }
-    else withWork = b.getAttribute("aria-pressed") !== "true";
-    work();
-  });
   $("next").addEventListener("click", () => send("Next, please."));
-  $("nextPart").addEventListener("click", () => { Voice.stop(false); post({ type: "next_part" }); });
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
   $("dunno").addEventListener("click", () => send("I don't know this."));
@@ -467,7 +491,7 @@ const Lesson = (() => {
       if (was && !data.voiceOn) Voice.stop(true);
       else if (!was && data.voiceOn && data.say && !data.waiting) Voice.say(data.say);   // hear the line on screen straight away
     },
-    restore(text) { answer.value = text; sentWork = {}; Picture.reset(); grow(); work(); },
+    restore(text) { answer.value = text; Picture.reset(); grow(); work(); $("workChk").checked = lastAttach && !$("workBox").hidden; },
     hush() { Voice.stop(true); },
   };
 })();

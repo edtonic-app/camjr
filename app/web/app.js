@@ -170,6 +170,7 @@ function keepScroll(draw) { const top = $("#view").scrollTop; draw(); $("#view")
 async function go(screen, opts = {}) {
   closeMenus(); closeModal();
   if (screen === "learn") screen = "curriculum";
+  if (screen === "practice" && opts.home) S.pu = { page: "", kind: "", record: null, subject: "" };   // a finished session lands on the next plan
   S.active = screen; renderSide(); renderTop();
   if (LEGACY.includes(screen)) { api("open_legacy", { page: screen }); return; }
   if (!opts.fromApp) api("show_web", { screen });
@@ -435,7 +436,7 @@ function puPlanCard(d) {
   }
   const main = d.plan.filter((p) => p.kind === "misconception"), rest = d.plan.filter((p) => p.kind !== "misconception");
   const group = (title, note, parts) => (parts.length ? `<div class="pu-group"><strong>${title}</strong><span class="subtle">${note}</span></div><ul class="pu-parts">${parts.map(puPart).join("")}</ul>` : "");
-  return `<article class="card pu-next"><div class="eyebrow">Your plan</div><h2>About ${d.minutes} minutes · about ${d.questions} questions</h2>` +
+  return `<article class="card pu-next"><div class="eyebrow">Session plan ${d.number} for today</div><h2>About ${d.minutes} minutes · about ${d.questions} questions</h2>` +
     group("First: mix-ups", "What matters most", main) +
     group(main.length ? "Then: a little of the rest" : "What matters most now", "More comes in later sessions", rest) +
     `<div class="pu-start"><button class="btn lg" data-pu-start>Get started</button><span class="subtle">Can't finish? Don't worry. The rest comes next session. Long gaps make it harder to keep.</span></div></article>`;
