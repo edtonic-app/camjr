@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from app.core import sessions
+from app.core import mistakes, sessions
 from app.logging_setup import get_logger
 
 STEPS = ("Your tutor is writing up the lesson", "Checking your results", "Getting your summary ready")
@@ -46,6 +46,14 @@ def done(summary: dict, topic: str) -> dict:
             "note": note,   # never "strengths"/"gaps": those are notes about the student, for the adult
             "buttons": [{"id": "again", "label": "Start another lesson", "primary": True},
                         {"id": "home", "label": "Back to Home"}]}
+
+
+def power_up(m: dict | None, topic: str) -> dict:
+    """The end of a Power Up session: where the mistake stands now. No marks."""
+    cracked = bool(m) and m["stage"] == "cracked"
+    return {"kind": "done", "title": "Cracked it!" if cracked else "Nice work.", "topic": topic, "score": "",
+            "meta": "", "good": mistakes.next_step(m) if m else "", "practise": "", "note": "",
+            "buttons": [{"id": "home", "label": "Back to Power Up", "primary": True}]}
 
 
 def pending(held: bool) -> dict:

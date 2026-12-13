@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from app import edition
 from app.config import (CURRICULUM_EDITION, PARSER_VERSION, PROMPT_TEMPLATE_VERSION, REPORT_SCHEMA_VERSION,
                         Settings)
-from app.core import curriculum, pagemap, repository, scoring
+from app.core import curriculum, mistakes, pagemap, repository, scoring
 from app.core.prompts import APPROACH_CHANGE_TEXT, PromptBuild, PromptInputs, build_prompt
 from app.core.reports import (ReportParseError, SessionContext, ValidationResult, correction_prompt, extract_json,
                               validate)
@@ -328,6 +328,8 @@ def open_session_for(db: Database, lo_id: int, session_type: str | None = None) 
     for s in unfinished_sessions(db):
         if session_type and s["session_type"] != session_type:
             continue
+        if s.get("power_error_id"):        # a Power Up session is reached from its own mistake, never from "Start"
+            continue
         if db.student.execute("SELECT 1 FROM session_objectives WHERE session_id=? AND lo_id=? AND role='primary'",
                               (s["session_id"], lo_id)).fetchone():
             return s["session_id"]
@@ -411,6 +413,13 @@ def delete_session(db: Database, session_id: int) -> list[int]:
         for subj, t in scoring.TABLES.items():
             db.student.execute(f"DELETE FROM evidence_reviews WHERE subject_code=? AND evidence_id IN "
                                f"(SELECT evidence_id FROM {t} WHERE session_id=?)", (subj, session_id))
+        # a Power Up session on a mistake that goes with this lesson must not move on to another one (ids are reused)
+        gone = "SELECT error_id FROM student_error_log WHERE session_id=?"
+        db.student.execute(f"UPDATE learning_sessions SET status='abandoned', ended_at=?, updated_at=? "
+                           f"WHERE power_error_id IN ({gone}) AND status IN {OPEN_STATUSES}",
+                           (now_iso(), now_iso(), session_id))
+        db.student.execute(f"UPDATE learning_sessions SET power_error_id=NULL WHERE power_error_id IN ({gone})",
+                           (session_id,))
         db.student.execute("DELETE FROM student_error_log WHERE session_id=?", (session_id,))
         db.student.execute("DELETE FROM learning_sessions WHERE session_id=?", (session_id,))
         for lo in affected:
@@ -703,10 +712,20 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
                         "INSERT INTO english_vocabulary(session_id, lo_id, term, evidence_text, status, created_at) "
                         "VALUES (?,?,?,?,?,?)", (session_id, lo_by_code.get(v.get("lo_code")), v["term"], v.get("evidence"),
                                                  v.get("status") or "introduced", ts))
+        # Power Up follows its own mistake answer by answer (mistakes.follow), so the report does not count that one
+        # again. If the tutor never marked a reply (an older server), nothing was followed and everything counts.
+        followed = mistakes.get(db, s["power_error_id"]) if s.get("power_error_id") else None
+        if followed and not any(mistakes.tag(m.get("content", "")) for m in kept_chat(db, session_id) or []
+                                if m.get("role") == "assistant"):
+            followed = None
         for e in rep.get("errors_observed") or []:
             if not e or not e.get("lo_code") or e["lo_code"] not in lo_by_code:
                 continue
-            _merge_error(db, student["student_id"], lo_by_code[e["lo_code"]], session_id, e, ts)
+            if followed and lo_by_code[e["lo_code"]] == followed["lo_id"] and mistakes.same(
+                    followed, (e.get("error_type") or "unspecified").strip().lower(),
+                    mistakes.normalize_kind(e.get("kind")), e.get("description") or ""):
+                continue
+            mistakes.seen(db, student["student_id"], lo_by_code[e["lo_code"]], session_id, e, ts)
         # A report attached later belongs to the time the session actually happened, not the upload time.
         late = bool(s.get("ended_without_report")) or s["status"] == "abandoned"
         end_ts = s["ended_at"] if (late and s.get("ended_at")) else ts
@@ -762,23 +781,6 @@ def _insert(db: Database, table: str, row: dict) -> int:
     cols = list(row.keys())
     return db.student.execute(f"INSERT INTO {table}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                               [row[c] for c in cols]).lastrowid
-
-
-def _merge_error(db: Database, student_id: str, lo_id: int, session_id: int, e: dict, ts: str) -> None:
-    etype = (e.get("error_type") or "unspecified").strip().lower()
-    existing = db.student.execute(
-        "SELECT error_id, recurrence_count FROM student_error_log WHERE student_id=? AND lo_id=? AND lower(error_type)=? "
-        "AND status IN ('open','monitoring') ORDER BY error_id DESC LIMIT 1", (student_id, lo_id, etype)).fetchone()
-    if existing:
-        db.student.execute("UPDATE student_error_log SET recurrence_count=recurrence_count+1, last_seen_at=?, "
-                           "description=?, status='open' WHERE error_id=?",
-                           (ts, e.get("description") or "", existing["error_id"]))
-    else:
-        db.student.execute(
-            "INSERT INTO student_error_log(student_id, lo_id, session_id, report_item_id, error_type, description, "
-            "diagnosis_status, first_seen_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (student_id, lo_id, session_id, e.get("item_id"), etype, e.get("description") or "",
-             e.get("diagnosis_status") or "uncertain", ts, ts))
 
 
 # ---------------------------------------------------------------- summaries

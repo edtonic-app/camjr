@@ -265,7 +265,10 @@ const Lesson = (() => {
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     // the learner can always drop a question they find unfair or poor (0.27.0)
     const askedNow = ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question");
-    $("change").hidden = !askedNow; $("hint").hidden = !askedNow; $("dunno").hidden = !askedNow;
+    // Power Up's proof question is answered with no help at all
+    const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
+    $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof; $("dunno").hidden = !askedNow || proof;
+    $("onOwn").hidden = !proof;
     boardEl.querySelectorAll("button").forEach((b) => { b.disabled = !ready || viewing !== null; });
     $("mute").classList.toggle("on", !!data.voiceOn);
     const voiceWords = data.downloading ? "Cancel download" : data.voiceOn ? "Voice on: press to turn it off" : "Turn voice on";
@@ -277,6 +280,20 @@ const Lesson = (() => {
     document.body.classList.toggle("light", data.theme === "light");
     work();
   }
+  /* ---------------------------------------------------------------- Power Up: where this mistake has got to */
+  function drawStrip() {
+    const p = data.power, ol = $("strip");
+    ol.hidden = !p;
+    if (!p) return;
+    ol.textContent = "";
+    p.steps.forEach((name, i) => {
+      const li = el("li", i < p.now || p.now === p.steps.length - 1 ? "done" : i === p.now ? "now" : "",
+        name + (i === p.now && i < p.steps.length - 1 ? " (now)" : ""));
+      if (i === p.now) li.setAttribute("aria-current", "step");
+      ol.appendChild(li);
+    });
+  }
+
   /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
   // each step lights as it is reached and ticks when done; while opening, the one running counts its seconds (not while saving)
   function stepList(ul, steps, step, seconds = true) {
@@ -348,6 +365,7 @@ const Lesson = (() => {
     if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; sentWork = {}; withWork = true; Picture.reset(); Tools.load(d.marks || {}); }
     if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now
     if (d.waiting) viewing = null;
+    drawStrip();
     drawEarlier();
     drawBoard();
     drawLearned();

@@ -1,0 +1,167 @@
+"""0.42.0 - Power Up: each mistake's kind, stage and history, the proof on two different days, and no lesson links."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+from app.core import curriculum, mistakes, sessions
+from app.core.prompts import default_plan
+from app.premium import notebook
+from app.premium.client import Reply
+from app.premium.lesson import LessonChat, lesson_body, power_up_open, power_up_session
+from app.ui import web_pages
+
+
+def _lo(db, code="DEMO-M1.1"):
+    return curriculum.objective(db, lo_code=code)["lo_id"]
+
+
+def _spot(db, etype="index laws", kind="misconception", ts="2026-11-20T10:00:00+00:00", item="Q9",
+          what="Multiplies the powers (T1)"):
+    lo = _lo(db)
+    sid = sessions.create_session(db, "MATH", "tutoring", [lo], "claude", default_plan("MATH", "tutoring"))
+    mistakes.seen(db, curriculum.get_student(db)["student_id"], lo, sid,
+                  {"error_type": etype, "kind": kind, "description": what, "item_id": item}, ts)
+    return next(m for m in mistakes.every(db) if m["error_type"] == etype), sid
+
+
+def _say(phase, *, found="", heard="", state="open", new=True):
+    board = '<notebook action="next">\n? y^2 x y^5 = ?\n</notebook>' if new else '<notebook action="keep"></notebook>'
+    mark = f'<powerup phase="{phase}"' + (f' found="{found}"' if found else "") + "/>"
+    return {"role": "assistant", "content": f"<say>Have a go.</say>\n{board}\n<state>{state}</state>\n"
+            + (f"<heard>{heard}</heard>\n" if heard else "") + mark}
+
+
+def _you(text):
+    return {"role": "user", "content": text}
+
+
+def test_a_report_spots_a_mistake_with_its_kind_and_no_stage_beyond_that(env):
+    db, *_ = env
+    m, _ = _spot(db)
+    assert (m["kind"], m["stage"], m["status"]) == ("misconception", "spotted", "open")
+    assert mistakes.title_of(db, m) == "Multiplies the powers"
+    again, _ = _spot(db, ts="2026-11-21T10:00:00+00:00")
+    assert again["error_id"] == m["error_id"] and again["recurrence_count"] == 2
+    assert [h["event"] for h in again["history"]] == ["spotted", "again"]
+    slip, _ = _spot(db, "sign slip", "calculation_slip")
+    assert slip["kind"] == "calculation", "a calculation slip is never shown as a mix-up"
+
+
+def test_cracked_only_after_right_answers_without_help_on_two_different_days(env):
+    db, *_ = env
+    m, _ = _spot(db, kind="unsure")
+    eid = m["error_id"]
+    chat = [_you("hello"), _say("check"), _you("y^10"), _say("check", found="misconception", heard="wrong", new=False)]
+    assert mistakes.follow(db, eid, chat, "2026-12-01") == "checked"
+    assert mistakes.get(db, eid)["kind"] == "misconception"
+    chat += [_you("ok"), _say("train", heard="other")]
+    assert mistakes.follow(db, eid, chat, "2026-12-01") == "training"
+    chat += [_you("they count the letters"), _say("proof", heard="right")]
+    assert mistakes.follow(db, eid, chat, "2026-12-01") == "training", "the training answer is not the proof"
+    chat += [_you("Ravi multiplied; you add"), _say("proof", heard="right", state="solved", new=False)]
+    assert mistakes.follow(db, eid, chat, "2026-12-01") == "nearly"
+    chat += [_you("again?"), _say("proof", heard="other")]
+    chat += [_you("he should add"), _say("proof", heard="right", state="solved", new=False)]
+    assert mistakes.follow(db, eid, chat, "2026-12-01") == "nearly", "the same day does not count twice"
+    chat += [_you("Next, please."), _say("proof")]
+    chat += [_you("add the powers"), _say("proof", heard="right", state="finished", new=False)]
+    assert mistakes.follow(db, eid, chat, "2026-12-02") == "cracked"
+    m = mistakes.get(db, eid)
+    assert m["status"] == "resolved" and m["cracked_at"] and m["history"][-1]["event"] == "cracked"
+
+
+def test_help_or_a_wrong_try_means_the_answer_is_not_proof(env):
+    db, *_ = env
+    for n, help_ in enumerate((notebook.HINT, notebook.DUNNO, "wrong first")):
+        m, _ = _spot(db, f"mistake {n}", what=("Adds indices wrongly", "Drops the base", "Forgets brackets")[n])
+        nudge = _say("proof", heard="wrong" if help_ == "wrong first" else "other", new=False)
+        chat = [_you("hello"), _say("proof"), _you(help_), nudge, _you("y^7"),
+                _say("proof", heard="right", state="solved", new=False)]
+        mistakes.follow(db, m["error_id"], chat, "2026-12-01")
+        assert mistakes.get(db, m["error_id"])["proofs"] == []
+
+
+def test_a_cracked_mistake_that_pops_up_again_is_reopened_with_its_history(env):
+    db, *_ = env
+    m, _ = _spot(db)
+    for day in ("2026-11-25", "2026-11-27"):
+        mistakes.follow(db, m["error_id"], [_you("hi"), _say("proof"), _you("add"),
+                                            _say("proof", heard="right", state="solved", new=False)], day)
+    assert mistakes.get(db, m["error_id"])["stage"] == "cracked"
+    back, _ = _spot(db, ts="2026-12-12T10:00:00+00:00")
+    assert back["error_id"] == m["error_id"] and back["came_back"] == 1 and back["proofs"] == []
+    assert back["stage"] == "spotted" and back["history"][-1]["event"] == "popped"
+    fresh, _ = _spot(db, "units", what="Leaves out the units")
+    assert mistakes.queue(mistakes.every(db))[0]["error_id"] == back["error_id"], "popped up again comes first"
+
+
+def test_a_power_up_session_is_the_same_lesson_led_by_the_mistake(env):
+    db, _, settings = env
+    m, _ = _spot(db)
+    sid = power_up_session(db, settings, m["error_id"])
+    assert power_up_open(db, m["error_id"]) == sid
+    assert sessions.open_session_for(db, _lo(db), "practice") is None, "Start on the topic never opens Power Up"
+    body = lesson_body(db, sid, "lite", [_you("hello")])
+    assert body["power_up"]["kind"] == "misconception" and body["power_up"]["stage"] == "spotted"
+    assert body["power_up"]["description"] == "Multiplies the powers"
+    reply = _say("check")["content"]
+    chat = LessonChat(db, settings, SimpleNamespace(), sid)
+    chat.accept("Hello", Reply(text=reply, finish="stop", balance_paise=1, charge_paise=0))
+    chat.accept("y^10", Reply(text=_say("check", found="misconception", heard="wrong")["content"], finish="stop",
+                              balance_paise=1, charge_paise=0))
+    assert mistakes.get(db, m["error_id"])["stage"] == "checked"
+    assert "powerup" not in notebook.as_text(reply) and "powerup" not in json.dumps(notebook.screen(chat.messages))
+
+
+def test_power_up_screen_data_has_counts_and_no_marks(env):
+    db, _, settings = env
+    m, _ = _spot(db)
+    ctx = SimpleNamespace(db=db, settings=settings)
+    d = web_pages.practice(ctx)
+    assert d["next"] == m["error_id"] and d["kinds"][0]["name"] == "Mix-ups" and d["kinds"][0]["open"] >= 1
+    assert d["stages"] == ["Spotted", "Checked", "Training", "Nearly there", "Cracked"]
+    text = json.dumps(d).lower()
+    assert "marks" not in text and "score" not in text and "misconception\": \"" not in text
+
+
+def test_the_share_of_a_kind_is_out_of_recent_answers(env):
+    db, *_ = env
+    costs = mistakes.costs(db, mistakes.every(db))
+    assert costs["total"] <= mistakes.RECENT and sum(costs["kinds"].values()) <= costs["total"]
+
+
+def test_only_a_whole_unaided_answer_is_a_proof(env):
+    db, *_ = env
+    m, _ = _spot(db)
+    eid = m["error_id"]
+    chat = [_you("hello"), _say("check"), _you("y^10"), _say("check", found="misconception", heard="wrong", new=False)]
+    mistakes.follow(db, eid, chat, "2026-12-01")
+    half = chat + [_you("ok"), _say("proof", heard="other"), _you("they added"), _say("proof", heard="right", new=False)]
+    assert mistakes.follow(db, eid, half, "2026-12-01") != "nearly", "a correct step is not the proof"
+    helped = chat + [_you("ok"), _say("proof", heard="other"), _you("give me a clue"),
+                     _say("proof", heard="other", new=False), _you("y^7"), _say("proof", heard="right", state="solved", new=False)]
+    assert mistakes.follow(db, eid, helped, "2026-12-01") != "nearly", "a clue on the way is help"
+    later = chat + [_you("ok"), _say("proof", heard="other"),
+                    {"role": "assistant", "content": '<notebook action="next">\n? 2 + 2\n</notebook><state>open</state>'}]
+    assert mistakes.phase_now(later) == "", "the mark does not carry to a new question"
+
+
+def test_the_same_mistake_under_another_name_comes_back(env):
+    db, *_ = env
+    m, _ = _spot(db, "sign slip", "calculation")
+    db.student.execute("DELETE FROM student_error_log WHERE error_id != ?", (m["error_id"],))
+    db.student.execute("UPDATE student_error_log SET stage='cracked', status='resolved' WHERE error_id=?", (m["error_id"],))
+    mistakes.seen(db, m["student_id"], m["lo_id"], m["session_id"], {"error_type": "sign error", "kind": "calculation",
+                  "description": "Multiplies the powers", "item_id": "Q10"}, "2026-12-02T10:00:00+00:00")
+    [again] = mistakes.every(db)
+    assert again["error_id"] == m["error_id"] and again["stage"] == "spotted" and again["came_back"] == 1
+
+
+def test_deleting_the_spotting_lesson_lets_go_of_its_power_up_session(env):
+    db, _, settings = env
+    m, spotted_in = _spot(db)
+    sid = power_up_session(db, settings, m["error_id"])
+    sessions.delete_session(db, spotted_in)
+    s = sessions.get_session(db, sid)
+    assert s["power_error_id"] is None and s["status"] == "abandoned"

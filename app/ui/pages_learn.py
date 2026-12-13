@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from app import support
 from app.config import PROVIDERS, SUBJECT_NAMES, SUBJECTS
-from app.core import chapters, curriculum, demo, pathway, planner, repository, scoring, sessions
+from app.core import chapters, curriculum, demo, mistakes, pathway, planner, repository, scoring, sessions
 from app.core.prompts import ENGLISH_SPEC_DEFAULT, SESSION_TYPES, default_plan
 from app.core import session_plan
 from app.premium import ending
@@ -1173,7 +1173,11 @@ class SessionPage(Page):
             held = ending.hold(self.ctx.db, self.session_id, res)
         self.ctx.notify("evidence" if (summary or held) else "session")
         if self.lesson.view.web is not None:
-            self.lesson.view.ending(ending.done(summary, self._topic()) if summary else ending.pending(held))
+            s = sessions.get_session(self.ctx.db, self.session_id)
+            screen = ending.done(summary, self._topic()) if summary else ending.pending(held)
+            if summary and s.get("power_error_id"):
+                screen = ending.power_up(mistakes.get(self.ctx.db, s["power_error_id"]), self._topic())
+            self.lesson.show_ending(screen)
             return
         if summary:
             self._show_summary(summary)

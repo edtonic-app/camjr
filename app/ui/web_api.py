@@ -137,7 +137,8 @@ def lesson_title(db, session: dict) -> tuple[str, str]:
     """(a few plain words, the full wording) for a session's main objective - students never need the codes."""
     first = session["objectives"][0]
     o = curriculum.objective(db, lo_id=first["lo_id"]) or first
-    return short_title(o), (o.get("lo_text") or "").strip()
+    head = "Power Up: " if session.get("power_error_id") else ""
+    return head + short_title(o), (o.get("lo_text") or "").strip()
 
 
 def thinking_steps(db, subject: str, lo_id: int) -> dict:

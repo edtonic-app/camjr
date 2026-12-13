@@ -329,7 +329,7 @@ const Explore = (() => {
       const b = e.target.closest("[data-stop]"); if (!b) return;
       const s = shown[Number(b.dataset.stop)];
       el.querySelectorAll(".ex-stop").forEach((x) => x.classList.toggle("on", x === b));
-      picked.innerHTML = `<span class="grow"><strong>${esc(s.title)}</strong><span class="subtle block">${esc(s.code)} · ${esc(s.subject_name)} · ${esc(s.status)}</span></span><button class="btn sm" data-preview="${s.lo_id}">Start</button>`;
+      picked.innerHTML = `<span class="grow"><strong>${esc(s.title)}</strong><span class="subtle block">${esc(s.code)} · ${esc(s.subject_name)} · ${esc(s.status)}</span></span>`;
     });
   }
   function routeFilter(key) { state.route = state.route === key ? "" : key; route(S.over); }
@@ -347,7 +347,7 @@ const Explore = (() => {
       const s = order[Number(b.dataset.stop)];
       el.querySelectorAll(".ex-stop").forEach((x) => x.classList.toggle("on", x === b));
       document.getElementById("timePick").innerHTML = `<span class="grow"><strong>${esc(s.title || s.subject_name)}</strong><span class="subtle block">${esc(s.when)} · ${esc(s.subject_name)} · ${esc(s.type)} · ${esc(s.outcome)} · ${s.minutes} min</span></span>` +
-        `${s.open ? `<button class="btn sm" data-act="resume" data-id="${s.session_id}">Resume</button>` : ""}<button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>`;
+        `<button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>`;
     });
   }
 
@@ -408,88 +408,7 @@ const Explore = (() => {
     };
   }
 
-  /* ---------------------------------------------------------------- Practice studio: drag a topic to start */
-  const traySlot = () => `<div id="trayCard"><p class="subtle">Pick a topic and drag it into the tray, or tap it.</p><div class="ex-orbs" id="orbs"></div><div class="ex-tray" id="tray" aria-live="polite"></div></div>`;
-  function tray(d) {
-    const orbs = document.getElementById("orbs"); if (!orbs) return;
-    const seen = new Set();
-    const topics = d.recommended.map((r) => ({ lo_id: r.lo_id, title: r.title, subject: r.subject_code, why: r.reason }))
-      .concat(d.mistakes.map((x) => ({ lo_id: x.lo_id, title: x.code, subject: x.subject_code, why: x.text })))
-      .filter((t) => !seen.has(t.lo_id) && seen.add(t.lo_id));
-    const box = document.getElementById("tray");
-    function show() {
-      const t = topics.find((x) => x.lo_id === state.tray);
-      box.classList.toggle("full", !!t);
-      box.innerHTML = t ? `<span class="grow"><strong>${esc(t.title)}</strong><span class="subtle block">${esc(t.why)}</span></span><button class="btn secondary sm" data-tray="clear">Take out</button><button class="btn" data-preview="${t.lo_id}">Set up practice →</button>`
-        : `<span class="subtle">${topics.length ? "Drop a topic here." : "Nothing to recommend yet."}</span>`;
-    }
-    orbs.innerHTML = topics.map((t) => `<button class="ex-orb s-${esc(t.subject)}" data-orb="${t.lo_id}" title="${esc(t.why)}">${esc(t.title)}</button>`).join("");
-    const choose = (id) => { state.tray = id; show(); };
-    let drag = null;
-    orbs.addEventListener("pointerdown", (e) => { const b = e.target.closest("[data-orb]"); if (!b) return; drag = { b, x: e.clientX, y: e.clientY, ghost: null }; b.setPointerCapture(e.pointerId); });
-    orbs.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      if (!drag.ghost && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-      if (!drag.ghost) { drag.ghost = drag.b.cloneNode(true); drag.ghost.classList.add("ghost"); document.body.appendChild(drag.ghost); }
-      drag.ghost.style.left = e.clientX + "px"; drag.ghost.style.top = e.clientY + "px";
-      const r = box.getBoundingClientRect();
-      box.classList.toggle("over", e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom);
-    });
-    const end = (e) => {
-      if (!drag) return;
-      const over = box.classList.contains("over"), dragged = !!drag.ghost;
-      if (drag.ghost) drag.ghost.remove();
-      box.classList.remove("over");
-      if (e.type === "pointerup" && (over || !dragged)) choose(Number(drag.b.dataset.orb));
-      drag = null;
-    };
-    orbs.addEventListener("pointerup", end); orbs.addEventListener("pointercancel", end);
-    orbs.addEventListener("keydown", (e) => { const b = e.target.closest("[data-orb]"); if (b && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); choose(Number(b.dataset.orb)); } });
-    box.addEventListener("click", (e) => { if (e.target.closest("[data-tray]")) choose(null); });
-    show();
-  }
-
-  /* ---------------------------------------------------------------- Settings: stretch and move the lesson */
-  const stripSlot = () => `<p class="subtle">Drag a block to move it. Drag its right edge to make it longer or shorter. Then save.</p><div class="ex-blocks" id="blocks"></div>`;
-  function blocks() {
-    const box = document.getElementById("blocks"); if (!box || !S.plan) return;
-    const rows = S.plan.rows;
-    const scale = () => Math.max(90, planTotal());          // a block's length depends only on its own minutes, so stretching one never shrinks another
-    box.innerHTML = rows.map((r, i) => (r.skip || r.fixed ? "" : `<div class="ex-block" data-block="${i}" style="flex:0 0 auto;width:${Math.max(1, Number(r.minutes) || 1) / scale() * 100}%" title="${esc(r.title)}: ${r.minutes} minutes"><b>${esc(r.title)}</b><small>${r.minutes} min</small><span class="ex-grip" aria-hidden="true"></span></div>`)).join("");
-    let drag = null;
-    box.addEventListener("pointerdown", (e) => {
-      const b = e.target.closest("[data-block]"); if (!b) return;
-      const i = Number(b.dataset.block);
-      drag = { b, i, x: e.clientX, grow: !!e.target.closest(".ex-grip"), minutes: Number(rows[i].minutes) || 1, per: box.clientWidth / scale() };
-      b.setPointerCapture(e.pointerId); b.classList.add("moving"); e.preventDefault();
-    });
-    box.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      const dx = e.clientX - drag.x;
-      if (drag.grow) {
-        const v = Math.max(1, Math.min(90, Math.round(drag.minutes + dx / drag.per)));
-        rows[drag.i].minutes = v;
-        drag.b.style.width = v / scale() * 100 + "%"; drag.b.querySelector("small").textContent = v + " min";
-        document.getElementById("planTotal").value = planTotal();
-      } else drag.b.style.transform = `translateX(${dx}px)`;
-    });
-    const end = (e) => {
-      if (!drag) return;
-      if (!drag.grow && e.type === "pointerup" && Math.abs(e.clientX - drag.x) > 8) {
-        const others = [...box.children].filter((c) => c !== drag.b);
-        const after = others.filter((c) => { const r = c.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; });
-        const [moved] = rows.splice(drag.i, 1);
-        const target = after.length ? Number(after[after.length - 1].dataset.block) : null;
-        const at = target === null ? (others.length ? Number(others[0].dataset.block) - (Number(others[0].dataset.block) > drag.i ? 1 : 0) : 0) : target - (target > drag.i ? 1 : 0) + 1;
-        rows.splice(at, 0, moved);
-      }
-      drag = null;
-      keepScroll(renderSettings);
-    };
-    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
-  }
-
   window.addEventListener("resize", paint);
-  return { meaning, bindMeaning, mapSlot, map, paint, routeSlot, route, routeFilter, timeRoad, familySlot, family, monthSlot, months, traySlot, tray, stripSlot, blocks,
+  return { meaning, bindMeaning, mapSlot, map, paint, routeSlot, route, routeFilter, timeRoad, familySlot, family, monthSlot, months,
     seen: () => ({ nodes, drawn, state }) };
 })();

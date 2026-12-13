@@ -14,7 +14,8 @@ import json
 import time
 
 from app.config import Settings
-from app.core import curriculum, repository, sessions
+from app.core import curriculum, mistakes, repository, scoring, session_plan, sessions
+from app.core.prompts import ENGLISH_SPEC_DEFAULT
 from app.db.connection import Database
 from app.logging_setup import get_logger
 from app.premium import notebook
@@ -71,7 +72,34 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict])
             "snapshot": snapshot(db, session_id), "messages": messages, "screen": SCREEN}
     if s.get("english_spec_json"):
         body["english_spec"] = json.loads(s["english_spec_json"])
+    m = mistakes.get(db, s["power_error_id"]) if s.get("power_error_id") else None
+    if m:
+        body["power_up"] = {"kind": m["kind"], "stage": m["stage"], "description": mistakes.title_of(db, m),
+                            "question": m["example_question"], "answer": m["example_answer"],
+                            "came_back": bool(m["came_back"])}
     return body
+
+
+def power_up_open(db: Database, error_id: int) -> int | None:
+    """The unfinished Power Up session on this mistake, if there is one."""
+    return next((s["session_id"] for s in sessions.unfinished_sessions(db) if s.get("power_error_id") == error_id), None)
+
+
+def power_up_session(db: Database, settings: Settings, error_id: int) -> int:
+    """A new session on one mistake: the same lesson screen, led by the mistake instead of the plan."""
+    m = mistakes.get(db, error_id)
+    if m is None:
+        raise LessonError("That one is no longer on your list.")
+    subject = scoring.lo_subject(db, m["lo_id"])
+    session_id = sessions.create_session(
+        db, subject, "practice", [m["lo_id"]], LESSON_PROVIDER, session_plan.get_plan(settings, subject, "practice"),
+        dict(ENGLISH_SPEC_DEFAULT) if subject == "ENG" else None, mistakes.SESSION_REASON)
+    mark_power_up(db, session_id, error_id)
+    return session_id
+
+
+def mark_power_up(db: Database, session_id: int, error_id: int) -> None:
+    db.student.execute("UPDATE learning_sessions SET power_error_id=? WHERE session_id=?", (error_id, session_id))
 
 
 def strip_reports(messages: list[dict]) -> list[dict]:
@@ -177,6 +205,9 @@ class LessonChat:
         self.last = r
         sessions.note_lesson_brief(self.db, self.session_id)
         self.save()
+        error_id = sessions.get_session(self.db, self.session_id).get("power_error_id")
+        if error_id and text.strip() != END_TEXT and "<session_report>" not in r.text:   # the write-up moves nothing
+            mistakes.follow(self.db, error_id, self.messages)
         return r
 
     def send(self, text: str, net=None, report: bool = False, picture: str = "") -> Reply:

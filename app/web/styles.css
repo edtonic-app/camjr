@@ -591,8 +591,7 @@ details.codes { margin-top: 12px; font-size: 13px; color: var(--text-muted); } d
 .prep-key { display: grid; grid-template-columns: repeat(5, 110px); gap: 6px; margin-bottom: 14px; }
 .prep-grid { display: grid; grid-template-columns: minmax(180px, 1.6fr) repeat(3, minmax(90px, 1fr)) 50px; gap: 6px; align-items: center; margin-top: 12px; }
 .prep-col { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; text-align: center; color: var(--text-muted, inherit); }
-.prep-name { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 14px; font-weight: 600; color: inherit; cursor: pointer; }
-.prep-name:hover { text-decoration: underline; }
+.prep-name { text-align: left; font-size: 14px; font-weight: 600; }
 .prep-n { text-align: center; font-size: 13px; }
 .prep-cell { min-height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; border: 1.5px solid transparent; }
 .prep-cell.s-new { border: 1.5px dashed currentColor; opacity: .6; }
@@ -651,3 +650,26 @@ details.codes { margin-top: 12px; font-size: 13px; color: var(--text-muted); } d
 #side .seg button[aria-pressed="true"] { background: var(--bg-surface); color: var(--accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 #side .theme-seg { align-self: flex-start; margin-left: 2px; }
 #side .theme-seg button { flex: none; width: 34px; height: 28px; padding: 0; }
+
+/* ---------------- Power Up (0.42.0) ---------------- */
+.no-minutes .sp-head, .no-minutes .sp-row { grid-template-columns: 32px minmax(120px, 1fr) minmax(0, 2fr) 90px; }
+.pu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+button.card.pu-kind, button.card.pu-tally { text-align: left; color: inherit; font: inherit; cursor: pointer; width: 100%; }
+button.card.pu-kind:hover, button.card.pu-tally:hover { border-color: var(--accent); }
+.pu-kind strong, .pu-kind span { display: block; }
+button.card.pu-kind, button.card.pu-tally { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; }
+.pu-big { font-family: var(--font-display); font-size: 36px; font-weight: 700; margin-top: 8px; line-height: 1.15; }
+.pu-line { margin-top: 10px; font-size: 13px; color: var(--text-secondary); }
+.pu-pattern { border-color: var(--status-warning-border); background: var(--status-warning-bg); color: var(--status-warning-text); }
+.card.pu-next { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; border: 2px solid var(--accent); }
+.pu-next .grow { flex: 1 1 320px; }
+.pu-title { display: block; font-size: 19px; margin: 4px 0 8px; }
+.pu-back { margin-bottom: 10px; }
+.pu-strip { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 6px; }
+.pu-strip li { flex: 1 1 0; border-top: 6px solid var(--border-default); padding-top: 5px; font-size: 12px; color: var(--text-muted); }
+.pu-strip li.done { border-top-color: var(--status-success-text); color: inherit; }
+.pu-strip li.now { border-top-color: var(--status-warning-text); color: inherit; font-weight: 700; }
+.pu-history { list-style: none; margin: 0; padding: 0; }
+.pu-history li { display: flex; gap: 6px 18px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border-subtle); font-size: 14px; }
+.pu-history li strong { width: 64px; }
+.pu-history li > span { flex: 1 1 300px; }

@@ -84,6 +84,7 @@ class ChatView(QWidget):
         self.tier = ""
         self.subject = ""
         self.levels: dict | None = None
+        self.power: dict | None = None  # Power Up: the mistake's stages, and whether this question is the proof
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
         self.quick = ""                 # the objective's one-page reference (a data URL), "" when it has none
@@ -142,7 +143,7 @@ class ChatView(QWidget):
             bar.setValue(bar.maximum())
             return
         self._data = {**notebook.screen(messages + ([{"role": "user", "content": pending}] if pending else [])), "title": self.title, "tier": self.tier, "maths": self.subject == "MATH",
-                      "subject": self.subject, "levels": self.levels, "tools": self.tools, "pictures": self.pictures, "quick": bool(self.quick),
+                      "subject": self.subject, "levels": self.levels, "power": self.power, "tools": self.tools, "pictures": self.pictures, "quick": bool(self.quick),
                       "waiting": waiting, "speak": animate}
         self._push()
 

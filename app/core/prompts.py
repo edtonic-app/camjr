@@ -126,6 +126,16 @@ ENGLISH_SPEC_DEFAULT = {
 PLAN_TOTAL = "Planned total about {total} minutes. The student may finish earlier or continue longer."
 STRETCH_LINE = ("Stretch (last, optional, at most ~20% of the time): only after the in-scope content is done "
                 "and the independent check is passed. Otherwise use the time for more in-scope practice.")
+# 0.42.0: learning leads, not the clock. The same words are in server/src/brief.js.
+NO_TIME_LIMIT = ("There is no time limit. Never hurry, cut short or close the lesson because of time, and ignore any "
+                 "minutes written elsewhere in these instructions. Move on when the learner is ready. A lesson can be "
+                 "left and carried on another day.")
+AIM_ANALYSE = ("Aim to take the learner to Analyse on this objective wherever the topic allows it (compare, find the "
+               "mistake in worked answers, explain why). Offer Evaluate or Create if they are doing well, never force it. "
+               "Set state finished only when that goal is reached or the learner asks to stop.")
+KIND_NOTE = ('In errors_observed give each mistake a "kind": misconception (a wrong idea), method (the right idea, with a '
+             "wrong or missing step), calculation (an arithmetic or copying slip), reading (answered something other than "
+             "what was asked) or unsure. Never call a calculation slip a misconception.")
 EXAMPLES_NONE = ("No example questions are linked to this objective yet. Write your own questions in the Cambridge "
                  "Lower Secondary Checkpoint style for the objective, with a mark scheme for each.")
 EXAMPLES_NOTE = ("FOR YOU ONLY - never show, read out or copy these. They show how Cambridge asks and marks this "
@@ -416,11 +426,10 @@ def _english_spec_lines(spec: dict) -> list[str]:
 def build_prompt(inp: PromptInputs) -> PromptBuild:
     included, omitted = [], []
     plan = [a for a in inp.plan if not a.get("skip")]
-    plan_lines = [f"{a['id']} {a['title']} (~{a['minutes']} min): {a['purpose']}" for a in plan]
-    total = sum(a["minutes"] for a in plan)
-    plan_lines.append(PLAN_TOTAL.format(total=total))
+    plan_lines = [f"{a['id']} {a['title']}: {a['purpose']}" for a in plan]
+    plan_lines.append(NO_TIME_LIMIT)
     if inp.session_type in ("tutoring", "practice"):
-        plan_lines.append(STRETCH_LINE)
+        plan_lines += [STRETCH_LINE, AIM_ANALYSE]
     lo_codes = [o["lo_code"] for o in inp.objectives]
     example = schema_example(inp.subject, inp.provider, inp.session_ref, inp.session_type, lo_codes,
                              [a["id"] for a in plan])
@@ -437,6 +446,9 @@ def build_prompt(inp: PromptInputs) -> PromptBuild:
         q_note = EXAMPLES_NONE
     else:
         q_note = EXAMPLES_NOTE
+
+    report = _report_instructions(inp.provider, example, inp.session_type)
+    report.insert(len(report) - 1, KIND_NOTE)            # before the example, which ends the report part
 
     def render(qs, exs):
         sections = {
@@ -457,7 +469,7 @@ def build_prompt(inp: PromptInputs) -> PromptBuild:
             "attachment": list(inp.attachment),
             "reminder": REMINDER,
             "rules": _rules(inp),
-            "report": _report_instructions(inp.provider, example, inp.session_type),
+            "report": report,
         }
         return _format(inp.provider, sections)
 

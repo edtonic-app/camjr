@@ -5,6 +5,7 @@ const S = {
   shell: null, active: "today", wallet: { state: "off" }, ledgerAll: false, range: null,
   map: { data: null, subject: "", query: "" }, hist: { data: null, subject: "", status: "", query: "" },
   familyAll: false, settings: null, plan: null, updateStatus: "", token: 0,
+  practice: null, pu: { kind: "", stage: "", record: null, subject: "" },
 };
 let bridge = null;
 
@@ -50,7 +51,7 @@ const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", 
 
 // ------------------------------------------------------------------ frame
 const SCREENS = {
-  today: "Home", preparation: "My progress", curriculum: "Curriculum map", practice: "Practise", history: "Session history",
+  today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", history: "Session history",
   family: "For parents", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
 const GLYPH = { today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
@@ -121,8 +122,7 @@ const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
 function renderTop() {
   const sh = S.shell || {};
   if (sh.role === "studio") { $("#topbar").innerHTML = ""; return; }
-  const items = (sh.demo ? `<span class="pill demo-pill">Demo data</span>` : "") +
-    (S.active === "today" ? "" : `<button class="btn sm" data-act="suggested" ${waitingForTopics() ? "disabled" : ""}>Open learning session</button>`);
+  const items = sh.demo ? `<span class="pill demo-pill">Demo data</span>` : "";
   $("#topbar").innerHTML = items ? `<div class="topbar-actions">${items}</div>` : "";
 }
 function put(html) { $("#page").innerHTML = html; }
@@ -227,12 +227,12 @@ function openMore(key, on) {
   card.querySelector(".more-body").hidden = !on;
 }
 const SUBJECT_NAME = { MATH: "Mathematics", ENG: "English", SCI: "Science" };
-function planList(d) {
+function planList(d, links = true) {
   const done = d.plan.filter((p) => p.done).length;
   return `<article class="card today-plan">${cardHead("Today's plan", `${done} of ${d.plan.length} done`)}<div class="task-list">` +
     d.plan.map((p) => `<div class="task-item ${p.done ? "is-done" : ""}"><span class="tickbox" aria-label="${p.done ? "Done" : "Not done yet"}">${p.done ? "✓" : ""}</span>` +
       `<div class="grow"><strong class="${p.done ? "done-title" : ""}" title="${esc(p.code)}">${esc(p.title)}</strong><p>${esc(SUBJECT_NAME[p.subject_code] || "")} · ${esc(p.kind)}</p></div>` +
-      `${p.done ? "" : `<button class="btn secondary sm" data-start="${startData(p)}">Start</button>`}</div>`).join("") +
+      `${p.done || !links ? "" : `<button class="btn secondary sm" data-start="${startData(p)}">Start</button>`}</div>`).join("") +
     `</div><div class="subject-bar"><span class="subject-fill" style="width:${d.plan.length ? 100 * done / d.plan.length : 0}%;background:var(--status-success-text)"></span></div>` +
     `<p class="subtle">Ticks itself when your progress is updated.</p></article>`;
 }
@@ -272,7 +272,7 @@ function renderToday(d, o) {
   const again = o.mistakes || o.due;
   const two = `<div class="grid ${again ? "two-col" : ""} gap-bottom"><article class="card line-card"><strong class="grow">Want to study something else?</strong>` +
     `<button class="btn secondary" data-nav="curriculum">Choose a topic</button></article>` +
-    (again ? `<article class="card line-card"><strong class="grow">${o.mistakes ? "Go over my mistakes" : "Go over an old topic"}</strong><button class="btn secondary" data-act="go-over" data-where="${o.mistakes ? "practice" : "preparation"}">Go over</button></article>` : "") + `</div>`;
+    (again ? `<article class="card line-card"><strong class="grow">${o.mistakes ? "Crack a mistake" : "Go over an old topic"}</strong><button class="btn secondary" data-nav="${o.mistakes ? "practice" : "curriculum"}">${o.mistakes ? "Open Power Up" : "Choose it"}</button></article>` : "") + `</div>`;
   return creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
 }
 
@@ -314,18 +314,16 @@ function renderPreparation() {
   const units = `<article class="card units"><div class="eyebrow">${esc(subject.name)} by unit · one square is one topic</div>` + subject.units.map((u) =>
     `<button class="unit-row ${u === unit ? "on" : ""}" data-punit="${esc(u.name)}" aria-pressed="${u === unit}"><span>${esc(u.name)}</span><span class="squares">${u.topics.map((x) => square(d, x)).join("")}</span></button>`).join("") + `</article>`;
   const levels = ["recall", "explain", "use", "work"].concat(unit.topics.some((x) => x.levels.make.answers) ? ["make"] : []);
-  const rows = unit.topics.map((x) => `<button class="prep-name" data-preview="${x.lo_id}" title="${esc(x.text)}">${esc(x.title)}</button>` +
-    levels.map((k) => levelCell(d, x, k)).join("") +
-    `<span class="row">${d.lesson && x.session_id ? `<button class="btn sm secondary" data-act="resume" data-id="${x.session_id}">Continue</button><button class="btn sm secondary" data-act="start-again" data-id="${x.session_id}" title="A fresh lesson on this topic">Start again</button>` : ""}</span>`).join("");
-  const detail = `<article class="card gap-bottom"><h2>${esc(unit.name)}</h2><div class="prep-grid" style="grid-template-columns: minmax(130px, 1.5fr) repeat(${levels.length}, minmax(64px, 1fr)) auto" role="table" aria-label="${esc(unit.name)}"><span></span>` +
-    levels.map((k) => `<span class="prep-col">${d.names[k]}</span>`).join("") + `<span></span>${rows}</div>${unit.try_next ? `<p class="prep-next"><b>Try next:</b> ${esc(unit.try_next)}</p>` : ""}</article>`;
+  const rows = unit.topics.map((x) => `<span class="prep-name" title="${esc(x.text)}">${esc(x.title)}</span>` +
+    levels.map((k) => levelCell(d, x, k)).join("")).join("");
+  const detail = `<article class="card gap-bottom"><h2>${esc(unit.name)}</h2><div class="prep-grid" style="grid-template-columns: minmax(130px, 1.5fr) repeat(${levels.length}, minmax(64px, 1fr))" role="table" aria-label="${esc(unit.name)}"><span></span>` +
+    levels.map((k) => `<span class="prep-col">${d.names[k]}</span>`).join("") + `${rows}</div>${unit.try_next ? `<p class="prep-next"><b>Try next:</b> ${esc(unit.try_next)}</p>` : ""}</article>`;
   const nextUp = unit.topics.filter((x) => WEAK.includes(x.state)).sort((a, b) => WEAK.indexOf(a.state) - WEAK.indexOf(b.state)).slice(0, 2);
   const next = nextUp.length ? `<article class="card gap-bottom"><div class="eyebrow">Next in this unit</div>` + nextUp.map((x) =>
-    `<div class="lesson-row"><div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${d.words[x.state]}</span></div><button class="btn sm secondary" data-preview="${x.lo_id}">Practise</button></div>`).join("") + `</article>` : "";
+    `<div class="lesson-row"><div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${d.words[x.state]}</span></div></div>`).join("") + `</article>` : "";
   const every = d.subjects.flatMap((s) => s.units.flatMap((u) => u.topics.map((x) => ({ ...x, subject: s.code, subjectName: s.name }))));
   const list = (title, rows, empty) => `<div><div class="eyebrow">${title} (${rows.length})</div>` + (rows.map((x) =>
-    `<div class="lesson-row">${subjectIcon(x.subject)}<div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${esc(x.subjectName)} · ${stateWord(d, x)}</span></div>` +
-    `<button class="btn sm secondary" data-preview="${x.lo_id}">Open</button></div>`).join("") || `<p class="subtle">${empty}</p>`) + `</div>`;
+    `<div class="lesson-row">${subjectIcon(x.subject)}<div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${esc(x.subjectName)} · ${stateWord(d, x)}</span></div></div>`).join("") || `<p class="subtle">${empty}</p>`) + `</div>`;
   const under = every.filter((x) => ["begun", "working", "again"].includes(x.state) || (x.session_id && x.state === "new"));
   const well = every.filter((x) => ["basic", "use", "strong"].includes(x.state));
   let more = moreView("lists", "In progress and going well", `${under.length} in progress · ${well.length} going well`,
@@ -334,11 +332,12 @@ function renderPreparation() {
     const mins = t.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...t.week_days.map((w) => w.minutes));
     const week = `<div class="rhythm-bars">${t.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div>`;
     const chips = `<div class="tab-group">${[["started", "Started"], ["mastered", "Can work it out"], ["due", "Revision due"], ["gap", "Mistakes"]].map(([k, n]) => `<button class="tab-btn" data-route="${k}" aria-pressed="false">${n}</button>`).join("")}</div>`;
-    more += (o.planner && t.plan.length ? moreView("plan", "Today's plan", `${t.plan.filter((p) => p.done).length} of ${t.plan.length} done`, planList(t)) : "") +
+    more += (o.planner && t.plan.length ? moreView("plan", "Today's plan", `${t.plan.filter((p) => p.done).length} of ${t.plan.length} done`, planList(t, false)) : "") +
       moreView("week", "This week", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${t.streak ? t.streak + "-day streak" : "start a streak today"}`, week) +
       moreView("route", "My route", "Your topics on a road you can drag.", chips + Explore.routeSlot());
   }
-  put(head + updateLine(d.update, d.lesson) + `<div class="grid subject-cards gap-bottom">${cards}</div>` + key +
+  const power = `<article class="card gap-bottom line-card"><div class="grow"><strong>Power Up</strong><span class="subtle block">${o && o.mistakes ? `${o.mistakes} to crack. Your records are there.` : "Your records of cracked and spotted mistakes."}</span></div><button class="btn secondary" data-nav="practice">Open Power Up</button></article>`;
+  put(head + updateLine(d.update, d.lesson) + power + `<div class="grid subject-cards gap-bottom">${cards}</div>` + key +
     `<div class="progress-cols">${units}<div>${detail}${next}</div></div>` + more +
     `<button class="btn secondary" data-nav="history">Past lessons</button>`);
   if (o) Explore.route(o);
@@ -377,7 +376,7 @@ function mapTable() {
 }
 function renderMap() {
   const m = S.map, view = m.view || "list", units = mapUnits(), open = units.has(m.unit) ? m.unit : units.keys().next().value;
-  const head = `<div class="home-head"><h1>Curriculum map</h1><input class="input-control" type="search" id="mapSearch" data-search="map" placeholder="Search a topic" value="${esc(m.query)}" aria-label="Search topics"></div>`;
+  const head = `<div class="home-head"><h1>Study</h1><input class="input-control" type="search" id="mapSearch" data-search="map" placeholder="Search a topic" value="${esc(m.query)}" aria-label="Search topics"></div>`;
   const tabs = `<div class="row-between gap-bottom"><div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${m.subject === c ? "active" : ""}" role="tab" aria-selected="${m.subject === c}" data-map-subject="${c}">${n}</button>`).join("")}</div>` +
     `<div class="tab-group" role="group" aria-label="View">${[["list", "List"], ["map", "Map"]].map(([k, n]) => `<button class="tab-btn ${view === k ? "active" : ""}" aria-pressed="${view === k}" data-map-view="${k}">${n}</button>`).join("")}</div></div>`;
   if (!m.data.rows.length) return put(head + tabs + noCurriculum());
@@ -406,47 +405,64 @@ async function preview(loId) {
   m.querySelector(".btn.lg").focus({ preventScroll: true });
 }
 
-// ------------------------------------------------------------------ practice studio
-// all subjects: two suggestions each; one subject: its five
-function practiceShown(d) {
-  const want = S.practiceSubject || "", count = {};
-  const recommended = d.recommended.filter((r) => (!want || r.subject_code === want) && (count[r.subject_code] = (count[r.subject_code] || 0) + 1) <= (want ? 5 : 2));
-  return { recommended, mistakes: d.mistakes.filter((m) => !want || m.subject_code === want) };
+// ------------------------------------------------------------------ Power Up (0.42.0): the mistakes, and cracking them
+// S.pu: which page of Power Up is on show (home, one kind, one stage list, or one mistake's record)
+const puSubject = () => (S.pu.subject ? S.practice.items.filter((i) => i.subject_code === S.pu.subject) : S.practice.items);
+const puKind = (key) => S.practice.kinds.find((k) => k.key === key);
+const puChip = (i) => (i.came_back ? chipS("One more round", "learning") : chipS(i.stage_word, { cracked: "mastered", nearly: "mastered", training: "provisional", checked: "learning" }[i.stage] || ""));
+const puGo = (i, cls = "secondary sm") => (i.stage === "cracked" ? "" : `<button class="btn ${cls}" data-power="${i.id}">${esc(i.button)}</button>`);
+const puStrip = (steps, now) => `<ol class="pu-strip">${steps.map((n, k) => `<li class="${k < now || now === steps.length - 1 ? "done" : k === now ? "now" : ""}" ${k === now ? 'aria-current="step"' : ""}>${esc(n)}${k === now && k < steps.length - 1 ? " (now)" : ""}</li>`).join("")}</ol>`;
+const puBack = (text = "Power Up") => `<button class="link-btn pu-back" data-pu-back>← ${esc(text)}</button>`;
+const puRow = (i) => `<article class="card gap-bottom line-card"><div class="grow"><strong>${esc(i.text)}</strong><span class="subtle block">${puChip(i)} ${esc(i.subject_name)}` +
+  `${i.times > 1 ? ` · seen ${i.times} times` : ""}${i.last ? ` · last ${esc(i.last)}` : ""}</span></div><button class="link-btn" data-pu-record="${i.id}">My record</button>${puGo(i)}</article>`;
+const PU_PATTERN = { reading: "you answered a slightly different question", calculation: "a sum slipped", method: "a step went wrong" };
+const puList = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+function puHome() {
+  const d = S.practice, head = `<div class="home-head"><div><h1>Power Up</h1><p class="page-desc">Every mix-up you crack makes you stronger.</p></div></div>`;
+  if (!d.items.length) {
+    return head + `<article class="card line-card"><span class="grow">Nothing to crack right now. Mistakes spotted in your Study lessons show up here.</span><button class="btn" data-nav="curriculum">Go to Study</button></article>`;
+  }
+  const p = d.pattern;
+  const pattern = p ? `<div class="card pu-pattern gap-bottom"><strong>Your biggest boost right now: ${esc(p.name.toLowerCase())}.</strong> In ${p.answers} of your last ${d.total} answers${p.subjects.length ? `, in ${esc(puList(p.subjects))}` : ""}, ${PU_PATTERN[p.key]}.</div>` : "";
+  const n = d.items.find((i) => i.id === d.next);
+  const next = n ? `<article class="card pu-next gap-bottom"><div class="grow"><div class="eyebrow">Your next win</div><strong class="pu-title">${esc(n.text)}</strong>` +
+    `<span class="subtle block">${esc(n.subject_name)} · ${esc(puKind(n.kind).single)} · ${puChip(n)} ${esc(n.next)}</span></div><button class="link-btn" data-pu-record="${n.id}">My record</button>${puGo(n, "lg")}</article>` : "";
+  const card = (k) => {
+    let big = k.open, unit = `${k.open === 1 ? "one" : "ones"} to crack`, more = k.line;
+    if (k.key === "misconception") unit = `mix-up${k.open === 1 ? "" : "s"} to crack`;
+    else if (k.answers) { big = `${k.percent}%`; unit = `${k.answers} of ${d.total} answers`; more = `${k.line}${k.open ? ` · ${k.open} to crack` : ""}`; }
+    return `<button class="card pu-kind" data-pu-kind="${k.key}"><strong>${esc(k.name)}</strong><span class="pu-big">${big}</span><span class="subtle">${unit}</span><span class="pu-line">${esc(more)}</span></button>`;
+  };
+  const tally = (stage, count, words) => `<button class="card line-card pu-tally" data-pu-stage="${stage}"><strong>${count} ${stage}</strong><span class="subtle">${words}</span></button>`;
+  return head + pattern + next + `<div class="eyebrow">Or pick your own</div><div class="pu-grid gap-bottom">${d.kinds.map(card).join("")}</div>` +
+    `<div class="pu-grid">${tally("spotted", d.spotted, "waiting for a check")}${tally("cracked", d.cracked, d.cracked ? "well done" : "your first is waiting")}</div>`;
 }
-function topicList(d) {
-  const want = S.practiceSubject || "", q = (S.practiceQuery || "").trim().toLowerCase();
-  const found = d.topics.filter((t) => (!want || t.subject_code === want) && (!q || `${t.code} ${t.title} ${t.text} ${t.strand}`.toLowerCase().includes(q)));
-  if (!found.length) return `<span class="subtle">${d.topics.length ? "No topic matches." : "No objectives are loaded yet."}</span>`;
-  const strands = [...new Set(found.map((t) => `${t.subject_code}|${t.strand}`))];
-  return strands.map((key) => {
-    const mine = found.filter((t) => `${t.subject_code}|${t.strand}` === key), [code, name] = key.split("|");
-    return `<details class="topic-group" ${q ? "open" : ""}><summary>${subjectIcon(code)}<span class="grow">${esc(name)}</span><span class="subtle">${mine.length}</span></summary><div class="task-list">` +
-      mine.map((t) => `<div class="task-item"><div class="grow"><strong title="${esc(t.code + " · " + t.text)}">${esc(t.title)}</strong></div><button class="btn secondary sm" data-preview="${t.lo_id}">Practise</button></div>`).join("") + `</div></details>`;
-  }).join("");
+function puKindPage() {
+  const d = S.practice, stage = S.pu.stage, k = stage ? null : puKind(S.pu.kind);
+  const tabs = `<div class="tab-group gap-bottom" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${S.pu.subject === c ? "active" : ""}" role="tab" aria-selected="${S.pu.subject === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
+  const mine = puSubject().filter((i) => (stage ? i.stage === stage : i.kind === S.pu.kind));
+  const open = mine.filter((i) => i.stage !== "cracked"), done = mine.filter((i) => i.stage === "cracked");
+  const title = stage ? (stage === "cracked" ? "Cracked" : "Waiting for a check") : k.name;
+  const desc = stage ? "" : k.key === "misconception" ? `${k.open} idea${k.open === 1 ? "" : "s"} ready to crack.`
+    : k.answers ? `${k.answers} of your last ${d.total} answers (${k.percent}%). ${k.line}.` : `${k.line}.`;
+  return puBack() + `<div class="home-head"><div><h1>${esc(title)}</h1><p class="page-desc">${esc(desc)}</p></div></div>` + tabs +
+    (open.map(puRow).join("") || (stage === "cracked" ? "" : `<p class="subtle">Nothing to crack here.</p>`)) +
+    (done.length ? `${stage ? "" : `<div class="eyebrow">Cracked (${done.length})</div>`}${done.map(puRow).join("")}` : stage === "cracked" ? `<p class="subtle">Your cracked ones will collect here.</p>` : "");
+}
+function puRecord(i) {
+  const d = S.practice;
+  const showed = i.question || i.answer ? `<article class="card gap-bottom"><div class="eyebrow">Where it showed</div>${i.question ? `<p>${esc(i.question)}</p>` : ""}${i.answer ? `<p class="subtle">You wrote: ${esc(i.answer)}</p>` : ""}</article>` : "";
+  const history = i.history.map((h) => `<li><strong>${esc(h.when)}</strong><span>${esc(h.text)}${h.detail ? ` <span class="subtle">· ${esc(h.detail)}</span>` : ""}</span></li>`).join("");
+  return puBack("Back") + `<div class="home-head"><div><h1>My record</h1><p class="page-desc">${esc(i.text)} · ${esc(i.subject_name)}</p></div></div>` +
+    `<article class="card gap-bottom"><div class="eyebrow">Where you are</div>${puStrip(d.stages, i.stage_no)}</article>` +
+    `<article class="card gap-bottom line-card"><div class="grow"><div class="eyebrow">What happens next</div><strong>${esc(i.next)}</strong>` +
+    `${i.came_back ? `<span class="subtle block">It popped up again, so this is one more round.</span>` : ""}</div>${puGo(i, "")}</article>` +
+    showed + `<article class="card"><div class="eyebrow">History</div><ol class="pu-history">${history}</ol></article>`;
 }
 function drawPractice() {
-  put(renderPractice(S.practice));
-  Explore.tray(practiceShown(S.practice));
-}
-function renderPractice(all) {
-  const level = tierName((S.shell || {}).tutor_level || "lite");
-  const d = practiceShown(all), want = S.practiceSubject || "";
-  const tabs = `<div class="tab-group" role="tablist">${SUBJECT_TABS.map(([c, n]) => `<button class="tab-btn ${want === c ? "active" : ""}" role="tab" aria-selected="${want === c}" data-practice-subject="${c}">${n}</button>`).join("")}</div>`;
-  const empty = (all.subjects || []).filter((s) => !s.total && (!want || s.code === want));
-  const missing = empty.length ? `<div class="card notice">No ${empty.map((s) => esc(s.name)).join(" or ")} objectives are loaded on this computer, so nothing can be suggested for ${empty.length > 1 ? "them" : "it"} yet.</div>` : "";
-  const list = d.recommended.map((r) => `<div class="task-item">${subjectIcon(r.subject_code)}<div class="grow"><strong title="${esc(r.code)}">${esc(r.title)}</strong><p>${esc(r.subject_name)} · ${esc(r.reason)}</p></div>` +
-    `<button class="btn secondary sm" data-preview="${r.lo_id}">${esc(r.action)}</button></div>`).join("") || `<span class="subtle">Nothing to recommend yet.</span>`;
-  const shown = S.allMistakes ? d.mistakes : d.mistakes.slice(0, 3);
-  const mistakes = shown.map((m) => `<div class="task-item mistake">${subjectIcon(m.subject_code)}<div class="grow"><strong>${esc(m.text)}</strong><p title="${esc(m.code)}">${esc(m.subject_name)} · ${esc(m.title)}${m.times > 1 ? ` · seen ${m.times} times` : ""}</p></div>` +
-    `<button class="btn secondary sm" data-start="${esc(JSON.stringify({ subject: m.subject_code, lo_id: m.lo_id, session_type: "practice" }))}">Practise this</button></div>`).join("") || `<span class="subtle">No misconceptions recorded.</span>`;
-  const more = d.mistakes.length > 3 ? `<button class="btn secondary sm gap-top" data-act="mistakes-all">${S.allMistakes ? "Show the top 3" : `Show all ${d.mistakes.length}`}</button>` : "";
-  return header("Think · try · reflect", "Practice studio", "Focused activities built around Cambridge Checkpoint objectives and recorded misconceptions.") + tabs + missing +
-    `<article class="card gap-bottom">${cardHead("Practise any topic", "Open a strand, or search", `<input class="input-control" type="search" id="topicSearch" data-search="topics" placeholder="Search topics" value="${esc(S.practiceQuery || "")}" aria-label="Search topics">`)}<div id="topicList">${topicList(all)}</div></article>` +
-    `<article class="card gap-bottom" id="mistakes">${cardHead("Common misconceptions to revisit", d.mistakes.length > 3 && !S.allMistakes ? "The top 3 from your recorded learning evidence" : "From your recorded learning evidence")}<div class="task-list">${mistakes}</div>${more}</article>` +
-    `<div class="grid two-col gap-bottom"><article class="card">${cardHead("Recommended practice", `Selected AI tutor: ${level}`, chipS("AI-guided", "provisional"))}<div class="task-list">${list}</div></article>` +
-    `<div class="focus-card"><div class="eyebrow">Practice principle</div><h3>Understand it. Explain it. Use it.</h3><p>Checkpoint readiness is not just about the final answer. Build confidence by showing your method, selecting precise evidence and explaining ideas clearly.</p>` +
-    `<div class="tag-row">${chipS("Worked examples")}${chipS("Hints when needed")}${chipS("Reflection prompts")}</div></div></div>` +
-    moreView("tray", "Topic tray", "Drag a suggested topic into the tray to set up practice.", Explore.traySlot());
+  const record = S.pu.record && S.practice.items.find((i) => i.id === S.pu.record);
+  const listed = S.pu.stage || (S.pu.kind && puKind(S.pu.kind));
+  put(record ? puRecord(record) : listed ? puKindPage() : puHome());
 }
 
 // ------------------------------------------------------------------ session history
@@ -483,7 +499,7 @@ function historyList() {
     const meta = [s.when, s.minutes ? `${s.minutes} min` : "", s.type, level === "–" ? "" : `${level} tutor`].filter(Boolean).join(" · ");
     return `<div class="session ${on ? "open" : ""}"><div class="session-row"><button class="session-head" data-session="${s.session_id}" aria-expanded="${on}">${subjectIcon(s.subject_code)}` +
       `<span class="grow"><strong>${esc(s.title || s.subject_name)}</strong><span class="subtle block">${esc(s.subject_name)} · ${esc(meta)}</span></span>${chipS(s.outcome, s.tone)}<span class="caret" aria-hidden="true">${on ? "▾" : "▸"}</span></button>` +
-      `${s.open ? `<button class="btn sm" data-act="resume" data-id="${s.session_id}">Resume</button>` : ""}</div>${on ? recap(s) : ""}</div>`;
+      `</div>${on ? recap(s) : ""}</div>`;
   }).join("");
 }
 async function toggleSession(id) {
@@ -571,7 +587,7 @@ function renderCredits() {
     Explore.monthSlot() + `<div class="grid two-col"><article class="card">${cardHead("Usage by level", "In the dates chosen")}` +
     `<div class="split">${use.map(([id, , v]) => `<span class="t-${id}" style="width:${tot ? (100 * v / tot).toFixed(1) : 0}%"></span>`).join("")}</div>` +
     use.map(([id, label, v]) => `<div class="row"><i class="swatch t-${id}"></i><span class="grow">${label}</span><b>${credits(v)}</b></div>`).join("") + `</article>` +
-    `<div class="focus-card"><div class="eyebrow">Credit tip</div><h3>Make each session count</h3><p>Focus on one objective at a time.</p><button class="btn" data-nav="practice">Explore practice studio →</button></div></div>` +
+    `<div class="focus-card"><div class="eyebrow">Credit tip</div><h3>Make each session count</h3><p>Focus on one objective at a time.</p><button class="btn" data-nav="practice">Open Power Up →</button></div></div>` +
     `<article class="card gap-top">${cardHead("Usage history", "Latest first")}<div class="filter-bar">${chip("month", "This month")}${chip("last", "Last month")}${chip("30", "Last 30 days")}${chip("all", "All")}<span class="grow"></span>${date("from", "From", range.from)}${date("to", "To", range.to)}</div>` +
     table(["Activity", "AI tutor", "Date", `<span class="num block">Credits</span>`], body, "No sessions in these dates.") +
     (all.length > 10 ? `<button class="btn secondary sm gap-top" data-act="ledger">${S.ledgerAll ? "Show less" : "Show more"}</button>` : "") +
@@ -582,33 +598,20 @@ function renderCredits() {
 // ------------------------------------------------------------------ settings
 const toggle = (id, title, note, on) => `<label class="toggle-card"><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""}></label>`;
 const action = (name, text, cls = "secondary") => `<button class="btn ${cls} sm" data-setting="${name}">${text}</button>`;
-// the software's own step (Close and report) is not counted: the learner sets only their own parts
-function planTotal() { return S.plan.rows.filter((r) => !r.skip && !r.fixed).reduce((a, r) => a + (Number(r.minutes) || 0), 0); }
-// give a new total: every ticked part is scaled to fit it, whole minutes, at least 1 each. Only this button does that.
-function planFit(total) {
-  const mine = S.plan.rows.filter((r) => !r.skip && !r.fixed), sum = planTotal();
-  if (!mine.length || !sum) return;
-  total = Math.max(mine.length, Math.min(90 * mine.length, Math.round(total)));
-  mine.forEach((r) => { r.minutes = Math.max(1, Math.min(90, Math.round((Number(r.minutes) || 1) * total / sum))); });
-  for (let guard = 0; planTotal() !== total && guard < 500; guard++) {
-    const diff = total - planTotal(), r = mine.slice().sort((a, b) => (diff > 0 ? a.minutes - b.minutes : b.minutes - a.minutes)).find((x) => (diff > 0 ? x.minutes < 90 : x.minutes > 1));
-    if (!r) break; r.minutes += diff > 0 ? 1 : -1;
-  }
-}
 function planCard() {
   const p = S.plan, d = S.settings;
   if (!p) return "";
   const pick = (key, items, cur) => `<select class="input-control" data-change="${key}" aria-label="${key === "plan-subject" ? "Subject" : "Lesson type"}">${items.map(([v, n]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
   const mine = p.rows.filter((r) => !r.fixed);
   const rows = p.rows.map((r, i) => r.fixed
-    ? `<div class="sp-row fixed"><span></span><strong>${esc(r.title)}</strong><span class="subtle">by the software</span><span class="sp-desc">${esc(r.purpose)} The software closes the lesson when the work is done, so you do not set this.</span><span></span></div>`
+    ? `<div class="sp-row fixed"><span></span><strong>${esc(r.title)}</strong><span class="sp-desc">${esc(r.purpose)} The software closes the lesson when the work is done, so you do not set this.</span><span class="subtle">by the software</span></div>`
     : `<div class="sp-row ${r.skip ? "disabled" : ""}"><input type="checkbox" data-plan-do="${i}" ${r.skip ? "" : "checked"} aria-label="Include ${esc(r.title)}">` +
-    `<strong>${esc(r.title)}</strong><input class="input-control" type="number" min="1" max="90" value="${r.minutes}" data-plan-min="${i}" aria-label="Minutes for ${esc(r.title)}">` +
+    `<strong>${esc(r.title)}</strong>` +
     `<span class="sp-desc">${esc(r.purpose)}</span><span class="sp-order"><button class="btn secondary sm" data-plan-move="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(r.title)} up">↑</button>` +
     `<button class="btn secondary sm" data-plan-move="${i}" data-dir="1" ${i === mine.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></span></div>`).join("");
-  return `<article class="card span-full" id="planCard"><div class="card-header"><div><div class="eyebrow">Tutoring format</div><h2>Session plan</h2><div class="subtle">The activities in each lesson, for each subject and lesson type.</div></div>` +
-    `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}<label class="row" style="gap:6px">Total <input class="input-control" type="number" min="1" max="600" id="planTotal" value="${planTotal()}" style="width:80px" aria-label="Total minutes"> minutes</label><button class="btn secondary sm" data-act="plan-fit" title="Scale every part so they add up to this total (also done when you change the total)">Fit parts to total</button></div></div>` +
-    Explore.stripSlot() + `<div class="session-plan-table"><div class="sp-head"><span>Do</span><span>Activity</span><span>Minutes</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
+  return `<article class="card span-full" id="planCard"><div class="card-header"><div><div class="eyebrow">Tutoring format</div><h2>Session plan</h2><div class="subtle">The activities in each lesson, for each subject and lesson type. Lessons are not timed.</div></div>` +
+    `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}</div></div>` +
+    `<div class="session-plan-table no-minutes"><div class="sp-head"><span>Do</span><span>Activity</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
     `<div class="modal-actions"><button class="btn" data-act="plan-save">Save session plan</button></div></article>`;
 }
 // which tools the lesson screen offers, subject by subject
@@ -670,7 +673,6 @@ function renderSettings() {
     `<div class="danger-zone"><span class="subtle">Removes every learning record on this computer.</span>${action("delete_all", "Delete all student data…", "danger")}</div></article></div>` +
     `<div class="settings-footer"><button class="link-btn" data-setting="privacy">Privacy</button> · <button class="link-btn" data-setting="tutor_note">About the AI tutor and disclaimer</button>` +
     `${d.support || d.more ? ` · <button class="link-btn" data-act="sharing">${d.support ? "Support tools" : "More settings"}</button>` : ""}</div>`);
-  Explore.blocks();
 }
 
 // ------------------------------------------------------------------ help (0.38.0)
@@ -688,10 +690,18 @@ function renderHelp() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-stage],[data-pu-record],[data-pu-back],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
-  if (ds.nav) { go(ds.nav); return; }
+  if (ds.nav) { if (ds.nav === "practice") S.pu = { kind: "", stage: "", record: null, subject: "" }; go(ds.nav); return; }
+  if (ds.power) { t.disabled = true; await api("power_up", { error_id: Number(ds.power) }); t.disabled = false; return; }
+  if (ds.puKind) { S.pu = { kind: ds.puKind, stage: "", record: null, subject: "" }; drawPractice(); $("#view").scrollTop = 0; return; }
+  if (ds.puStage) { S.pu = { kind: "", stage: ds.puStage, record: null, subject: "" }; drawPractice(); $("#view").scrollTop = 0; return; }
+  if (ds.puRecord) { S.pu.record = Number(ds.puRecord); drawPractice(); $("#view").scrollTop = 0; return; }
+  if (ds.puBack !== undefined) {
+    if (S.pu.record) S.pu.record = null; else S.pu = { kind: "", stage: "", record: null, subject: "" };
+    drawPractice(); $("#view").scrollTop = 0; return;
+  }
   if (ds.level) { await api("set_level", { level: ds.level }); return; }
   if (ds.video) { api("play_video", { kind: ds.video }); return; }
   if (ds.themePick) {
@@ -721,7 +731,7 @@ document.addEventListener("click", async (e) => {
   if (ds.preview) { preview(Number(ds.preview)); return; }
   if (ds.subject) { go("curriculum", { subject: ds.subject }); return; }
   if (ds.mapSubject !== undefined) { S.map.subject = ds.mapSubject; keepScroll(renderMap); return; }
-  if (ds.practiceSubject !== undefined) { S.practiceSubject = ds.practiceSubject; S.allMistakes = false; keepScroll(drawPractice); return; }
+  if (ds.practiceSubject !== undefined) { S.pu.subject = ds.practiceSubject; keepScroll(drawPractice); return; }
   if (ds.planMove !== undefined) {
     const i = Number(ds.planMove), j = i + Number(ds.dir), rows = S.plan.rows;
     if (j >= 0 && j < rows.length) { [rows[i], rows[j]] = [rows[j], rows[i]]; keepScroll(renderSettings); }
@@ -733,7 +743,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   switch (ds.act) {
-    case "suggested": t.disabled = true; await api("suggested"); t.disabled = false; break;
     case "close": closeModal(); break;
     case "data": closeMenus(); await api("set_data", { demo: ds.v === "1" }); break;
     case "role": closeMenus(); await api("set_role", { role: ds.v }); break;
@@ -741,15 +750,12 @@ document.addEventListener("click", async (e) => {
     case "resume": api("resume", { session_id: Number(ds.id) }); break;
     case "update-progress": await api("update_progress"); break;
     case "meanings": meanings(); break;
-    case "go-over": await go(ds.where); { const el = $("#mistakes"); if (el) el.scrollIntoView(); } break;
     case "home-all": S.homeAll = !S.homeAll; put(renderToday(S.today, S.over)); break;
-    case "start-again": t.disabled = true; await api("start_again", { session_id: Number(ds.id) }); t.disabled = false; break;
     case "end-later": closeMenus(); await api("end_later", { session_id: Number(ds.id) }); break;
     case "abandon": closeMenus(); await api("abandon", { session_id: Number(ds.id) }); break;
     case "session-open": await api("session_open", { session_id: Number(ds.id) }); break;
     case "session-delete": await api("session_delete", { session_id: Number(ds.id) }); break;
     case "objective-open": await api("objective_open", { lo_id: Number(ds.id) }); break;
-    case "mistakes-all": S.allMistakes = !S.allMistakes; keepScroll(drawPractice); break;
     case "family-all": S.familyAll = !S.familyAll; keepScroll(renderFamily); break;
     case "update": go("settings"); break;
     case "update-install": S.updating = { text: "Starting...", pct: null, busy: true, error: false }; showUpdateBox(); api("install_update"); break;
@@ -758,7 +764,6 @@ document.addEventListener("click", async (e) => {
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
     case "ledger": S.ledgerAll = !S.ledgerAll; keepScroll(renderCredits); break;
     case "range": S.range = rangeOf(ds.v); S.ledgerAll = false; keepScroll(renderCredits); break;
-    case "plan-fit": { planFit(Number($("#planTotal").value) || planTotal()); keepScroll(renderSettings); break; }
     case "plan-save": {
       const p = await api("plan_save", { subject: S.plan.subject, session_type: S.plan.session_type, rows: S.plan.rows });
       if (p) { S.plan = p; keepScroll(renderSettings); toast("Session plan saved. New lessons use it."); }
@@ -793,15 +798,9 @@ document.addEventListener("input", (e) => {
   const ds = e.target.dataset;
   if (ds.search === "map") { S.map.query = e.target.value; $("#mapTable").innerHTML = mapTable(); if (S.map.view === "map") Explore.paint(); }
   else if (ds.search === "hist") { S.hist.query = e.target.value; drawHistory(); }
-  else if (ds.search === "topics") { S.practiceQuery = e.target.value; $("#topicList").innerHTML = topicList(S.practice); }
-  else if (ds.planMin !== undefined) {
-    S.plan.rows[Number(ds.planMin)].minutes = Number(e.target.value); $("#planTotal").value = planTotal();
-    const b = $(`[data-block="${ds.planMin}"]`); if (b) { b.style.width = Math.max(1, Number(e.target.value) || 1) / Math.max(90, planTotal()) * 100 + "%"; b.querySelector("small").textContent = (e.target.value || 0) + " min"; }
-  }
 });
 document.addEventListener("change", async (e) => {
   const ds = e.target.dataset, v = e.target.value;
-  if (e.target.id === "planTotal") { planFit(Number(v) || planTotal()); keepScroll(renderSettings); return; }     // a new total scales the parts; editing a part never touches another
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
   else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }
   else if (ds.change === "hist-status") { S.hist.status = v; drawHistory(); }

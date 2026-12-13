@@ -20,6 +20,7 @@ STATE = re.compile(r"<state>\s*(\w+)\s*(?:</state>)?", re.I)
 SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
 LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.I)
 HEARD = re.compile(r"<heard>\s*(\w*)\s*(?:</heard>)?", re.I)
+POWERUP = re.compile(r"</?powerup\b[^>]*>", re.I)     # 0.42.0: Power Up's own mark, never shown (core/mistakes)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
 HEARD_WORDS = ("attempt", "other", "right", "wrong")      # 0.38.0: right / wrong say how the try went
@@ -117,7 +118,7 @@ def _tidy(p: dict, cue: bool) -> dict:
 
 def _read(content: str) -> dict:
     """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
-    text = REPORT.sub("", content or "").strip()
+    text = POWERUP.sub("", REPORT.sub("", content or "")).strip()
     h = HEARD.search(text)
     heard = h.group(1).lower() if h and h.group(1).lower() in HEARD_WORDS else None
     text = HEARD.sub("", text).strip()                 # whatever it holds, it is never shown

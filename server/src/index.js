@@ -172,6 +172,9 @@ const HEARD_STYLE = [
   'Never mention this part in say.',
 ].join('\n');
 
+// 0.42.0: the layout rules above allow only their own parts, so a Power Up reply's mark is allowed here by name.
+const POWER_STYLE = 'This is a Power Up session, so every reply except the session report has one more part, last: the <powerup .../> mark described in the power_up section. It is part of the layout. Never mention it in say.';
+
 // 0.32.6: the app counts the learner's messages on the question now on the screen and sends the count as body.stuck.
 const stuckNow = (n) => `THE LEARNER HAS NOW SENT ${n} MESSAGES ON THE SAME QUESTION AND IT IS NOT SOLVED. Unless their last message was clearly closer to right than the one before, this reply must replace the question (action next) with a clearly easier one that tests the missing earlier idea in a smaller step, as CHANGING THE QUESTION says. Do not ask the same question again, reword it, or send them back to it.`;
 
@@ -642,6 +645,7 @@ async function chat(request, env, lessonHook = null) {
     const dropped = asked(CHANGE_TEXT);
     const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
     const extra = [screenStyle(body.screen), body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
+      body.power_up && !isReport(body) ? POWER_STYLE : '',
       dropped ? CHANGE_NOW : '',
       asked(HINT_TEXT) ? HINT_NOW : '',
       asked(DUNNO_TEXT) ? DUNNO_NOW : '',

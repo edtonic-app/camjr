@@ -62,7 +62,20 @@ export function cleanRequest(body, charter) {
     if (l.gaps || l.next_step) lastSession[c] = { gaps: str(l.gaps, 500), next_step: str(l.next_step, 500) };
   }
   return { subject, codes, sessionType, mode: str(body.mode, 40), plan, spec, sessionRef: str(body.session_ref, 60) || 'session',
-    evidence, prereqStatus, openErrors, lastSession, approachChange: !!snap.approach_change };
+    evidence, prereqStatus, openErrors, lastSession, approachChange: !!snap.approach_change,
+    powerUp: powerUpOf(body.power_up) };
+}
+
+const KINDS = { misconception: 'a mix-up (a wrong idea)', method: 'a method step', calculation: 'a calculation slip',
+  reading: 'the question read differently', unsure: 'not checked yet' };
+const STAGES = ['spotted', 'checked', 'training', 'nearly', 'cracked'];
+
+/** 0.42.0: a Power Up session is on one mistake. */
+function powerUpOf(value) {
+  if (!value || typeof value !== 'object' || !value.description) return null;
+  return { kind: KINDS[value.kind] ? value.kind : 'unsure', stage: STAGES.includes(value.stage) ? value.stage : 'spotted',
+    description: str(value.description, 600), question: str(value.question, 600), answer: str(value.answer, 600),
+    cameBack: !!value.came_back };
 }
 
 // ------------------------------------------------------------------ sections
@@ -169,6 +182,40 @@ function englishLines(spec) {
   });
 }
 
+const KIND_NOTE = 'In errors_observed give each mistake a "kind": misconception (a wrong idea), method (the right idea, '
+  + 'with a wrong or missing step), calculation (an arithmetic or copying slip), reading (answered something other than '
+  + 'what was asked) or unsure. Never call a calculation slip a misconception.';
+
+// 0.42.0: learning leads, not the clock. Minutes in a plan are no longer passed on.
+const NO_TIME_LIMIT = 'There is no time limit. Never hurry, cut short or close the lesson because of time, and ignore any '
+  + 'minutes written elsewhere in these instructions. Move on when the learner is ready. A lesson can be left and carried '
+  + 'on another day.';
+const AIM_ANALYSE = 'Aim to take the learner to Analyse on this objective wherever the topic allows it (compare, find '
+  + 'the mistake in worked answers, explain why). Offer Evaluate or Create if they are doing well, never force it. Set '
+  + 'state finished only when that goal is reached or the learner asks to stop.';
+
+const POWER_UP = [
+  'This is NOT an ordinary lesson. It is a Power Up session on ONE mistake this learner has made. Where anything above about the plan, activities, order or levels disagrees, this part wins. Keep the same screen format.',
+  'CHECK (stage spotted): first ask the learner to say how they got their answer (when it is shown below), then give one fresh question that would show the same mistake and let them solve it their own way. No teaching, hint or correction until they have answered. Then tell them kindly what kind of mistake it is.',
+  'TRAIN (stages checked and training): show why their way goes wrong using their own answer, give them something they can work out that shows it failing, then have them explain the right idea in their own words. For a calculation slip, teach a way to check the answer. For a question read differently, have them pick out the words that say what to do.',
+  'PROOF (stage nearly, or when training is done): one new question they have not seen, with no help of any kind. For a mix-up it must be at Analyse: show someone else\'s working with the same mistake and ask what that person thought and why it is wrong. At stage nearly go straight to the proof and do not teach first.',
+  'When the proof answer is right, tell them, set state finished. When it is wrong, go back to TRAIN, then give a different proof question.',
+  'Be warm and positive: a mistake is something to crack. Say "mix-up", not "misconception". Never mention marks or scores.',
+  'End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|none"/>. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake); otherwise leave found out. On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished; a correct first part stays state open.',
+];
+
+function powerUpBlock(charter, p) {
+  const lines = Array.isArray(charter.power_up) && charter.power_up.length ? charter.power_up : POWER_UP;
+  return ['<power_up>', ...lines,
+    `The mistake: ${p.description}`,
+    ...(p.question ? [`The question where it showed: ${p.question}`] : []),
+    ...(p.answer ? [`What the learner wrote then: ${p.answer}`] : []),
+    `Kind so far: ${KINDS[p.kind]}. Stage: ${p.stage}.`,
+    ...(p.cameBack ? ['It was cracked before and has popped up again, so call this one more round.'] : []),
+    ...(p.stage === 'cracked' ? ['This mistake is now cracked. Ask no more check or proof questions: close warmly, answer what the learner asks, and write the report when asked.'] : []),
+    '</power_up>'].join('\n');
+}
+
 /** The report example the tutor ends with; the app's own checker reads it afterwards. */
 function reportExample(charter, req, plan) {
   const ex = (((charter.report || {}).example || {})[req.subject]);
@@ -181,6 +228,7 @@ function reportExample(charter, req, plan) {
   e.session_type = req.sessionType;
   e.objectives_addressed = req.codes;
   e.activities = plan.map((a) => ({ activity_id: a.id, status: charter.report.activity_status, note: null }));
+  for (const x of e.errors_observed || []) x.kind = 'misconception|method|calculation|reading|unsure';
   return e;
 }
 
@@ -190,6 +238,7 @@ function reportLines(charter, req, plan) {
     ...rep.common,
     `Item purpose: ${(rep.purpose_guide || {})[req.sessionType] || (rep.purpose_guide || {}).tutoring || ''}`,
     ...rep.after_common,
+    KIND_NOTE,
     `Report schema example:\n${JSON.stringify(reportExample(charter, req, plan), null, 2)}`,
   ];
 }
@@ -278,15 +327,21 @@ function studioBrief(charter, objs, chosen, shared, req, { prereq, planLines, pl
  * Returns { text, included, omitted, template_version }.
  */
 export function buildBrief(charter, lessons, req, shared = null) {
+  const built = lessonBrief(charter, lessons, req, shared);
+  if (!req.powerUp) return built;
+  const text = `${built.text}\n\n${powerUpBlock(charter, req.powerUp)}`;
+  return { ...built, text, chars: text.length, power_up: true };
+}
+
+function lessonBrief(charter, lessons, req, shared) {
   const objs = req.codes.map((c) => lessons[c]);
   if (objs.some((o) => !o)) throw new BriefError('lesson_missing', 'This lesson is not on the server yet. Ask the person who runs CamJr to publish it.');
   if (objs.some((o) => o.subject !== req.subject)) throw new BriefError('bad_lesson', 'The objectives are not all in this subject.');
 
   const plan = planFor(charter, req.subject, req.sessionType, req.plan).filter((a) => !a.skip);
-  const planLines = plan.map((a) => `${a.id} ${a.title} (~${a.minutes} min): ${a.purpose}`);
-  const total = plan.reduce((n, a) => n + a.minutes, 0);
-  planLines.push(String(charter.plan_total).replace('{total}', String(total)));
-  if (['tutoring', 'practice'].includes(req.sessionType)) planLines.push(charter.stretch_line);
+  const planLines = plan.map((a) => `${a.id} ${a.title}: ${a.purpose}`);
+  planLines.push(NO_TIME_LIMIT);
+  if (!req.powerUp && ['tutoring', 'practice'].includes(req.sessionType)) planLines.push(charter.stretch_line, AIM_ANALYSE);
 
   const prereq = [];
   const seen = new Set();

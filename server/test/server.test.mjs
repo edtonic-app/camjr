@@ -808,7 +808,7 @@ test('lessons: the brief holds the rules, the objective, examples with every mar
     'In plain words: In plain words', 'Strand: Number', 'Comes after: M1.0 Earlier thing', 'Leads to: M3.0 Later thing',
     'M0.1: Add whole numbers (student status: secure)', 'status practising', 'latest accepted score 55%', '3 accepted items', 'support usually needed: nudge',
     'by level: apply 50%', 'Open difficulty on M2.1 (open, seen 2x): drops the sign', 'Last session on M2.1 - gaps: negatives',
-    'agreed next step: try fractions', 'A1 Step 1 (~5 min)', 'A3 Step 3', 'Planned total about 10 minutes', 'STRETCH-LINE', 'METHOD-A', 'LADDER-1',
+    'agreed next step: try fractions', 'A1 Step 1:', 'A3 Step 3', 'There is no time limit', 'Aim to take the learner to Analyse', 'STRETCH-LINE', 'METHOD-A', 'LADDER-1',
     'Starting rung: 2 understand / 3 apply', 'SCOPE-HEAD', '[textbook]', 'SCOPE-TEXT-ONE', 'EXAMPLES-FOR-YOU-ONLY',
     '[example EX-1] (checked; question 3a; 2 marks; Bloom apply)', 'EXAMPLE-QUESTION-BODY-1', 'Figure (diagram): A triangle',
     'M1 for method\nA1 for 12', 'not yet checked - use with care', 'Its answer: Answer: 7', 'M = method mark', '[excerpt]', 'EXCERPT-TEXT',
@@ -1042,6 +1042,20 @@ test('lessons: the Hint and "I don\'t know this" buttons get their own instructi
   assert.ok(dunno.includes('SAID THEY DO NOT KNOW THIS') && !dunno.includes('NOW SENT'));
 });
 
+test('lessons: a Power Up reply is allowed its mark by the layout rules, and a cracked mistake is not sent back to the check (0.42.0)', async () => {
+  await setModels();
+  await publish();
+  const a = await enroll(hex('win-PU1'), hex('board-PU1'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  ai.calls.length = 0;
+  const power_up = { kind: 'method', stage: 'cracked', description: 'Adds before multiplying' };
+  await lessonMsg(a.data.token, { screen: 'notebook3', power_up });
+  await lessonMsg(a.data.token, { screen: 'notebook3' });
+  const [power, plain] = ai.calls.map((c) => c.body.messages[0].content);
+  assert.ok(power.includes('the <powerup .../> mark described') && power.includes('Stage: cracked') && power.includes('now cracked'));
+  assert.ok(!plain.includes('powerup'));
+});
+
 test('lessons: a progress update is its own line in the credit list, and the app is told the two numbers (0.39.0)', async () => {
   await setModels();
   await publish();
@@ -1054,17 +1068,32 @@ test('lessons: a progress update is its own line in the credit list, and the app
   assert.ok(me.recent.some((r) => r.lesson === 'S9-MATH-UPD'));
 });
 
-test("lessons: the learner's session plan sets the minutes and the order (0.28.0)", async () => {
+test("lessons: the learner's session plan sets the order; no minutes are passed on (0.42.0)", async () => {
   await publish();
   const p = await call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {
     subject: 'MATH', lo_codes: ['M2.1'], session_type: 'tutoring', session_ref: 'S9-MATH-PLAN',
     plan: [{ id: 'A3', minutes: 20 }, { id: 'A1', minutes: 500 }, { id: 'A2', skip: true }] } });
   assert.equal(p.status, 200);
   const t = p.data.text;
-  assert.ok(t.includes('A3 Step 3 (~20 min)') && t.includes('A1 Step 1 (~90 min)'));
+  assert.ok(t.includes('A3 Step 3:') && t.includes('A1 Step 1:'));
+  assert.ok(!/~\d+ min/.test(t) && !t.includes('Planned total'), 'no lesson is timed');
   assert.ok(t.indexOf('A3 Step 3') < t.indexOf('A1 Step 1'), 'order follows the learner');
   assert.ok(!t.includes('A2 Step 2'));
-  assert.ok(t.includes('Planned total about 110 minutes'));
+});
+
+test('lessons: a Power Up session is on one mistake and says how to mark its progress (0.42.0)', async () => {
+  await publish();
+  const ask = (power_up) => call('/v1/admin/lessons/preview', { method: 'POST', admin: ADMIN, body: {
+    subject: 'MATH', lo_codes: ['M2.1'], session_type: 'practice', session_ref: 'S9-MATH-PU', power_up } });
+  const t = (await ask({ kind: 'misconception', stage: 'nearly', description: 'multiplies the powers',
+    question: 'x^3 times x^4', answer: 'x^12', came_back: true })).data.text;
+  for (const want of ['<power_up>', 'ONE mistake', 'The mistake: multiplies the powers', 'x^12', 'Stage: nearly.',
+    'popped up again', '<powerup phase=', 'give each mistake a "kind"']) {
+    assert.ok(t.includes(want), `missing in brief: ${want}`);
+  }
+  assert.ok(!t.includes('STRETCH-LINE') && !t.includes('Aim to take the learner to Analyse'));
+  const plain = (await ask(undefined)).data.text;
+  assert.ok(!plain.includes('<power_up>') && plain.includes('Aim to take the learner to Analyse'));
 });
 
 // ------------------------------------------------------------------ CamJr Studio: users, AI, cap, money log, prompts

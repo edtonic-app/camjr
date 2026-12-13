@@ -402,19 +402,6 @@ class Bridge(QObject):
         self.api_wallet()
         return True
 
-    def api_suggested(self):
-        """The top bar's "Open learning session": carry on with the latest unfinished one, else today's suggestion."""
-        from app.ui import web_api
-        d = web_api.today(self.ctx)
-        if d["unfinished"]:
-            self.api_resume(d["unfinished"][0]["session_id"])
-        else:
-            first = next((p for p in d["plan"] if not p["done"]), None)
-            if first is None:
-                raise Notice("Nothing is suggested right now. Choose an objective on the Curriculum map.")
-            self.api_start(first["subject_code"], first["lo_id"], first["session_type"])
-        return True
-
     def api_set_level(self, level):
         if level not in ("lite", "standard", "premium"):
             return False
@@ -440,6 +427,36 @@ class Bridge(QObject):
 
     def api_start(self, subject, lo_id, session_type=None):
         self.window.start_session(subject, int(lo_id), session_type)
+        return True
+
+    def api_power_up(self, error_id):
+        """Power Up: carry on the session on this mistake, or start one."""
+        from app.core import sessions
+        from app.premium import lesson, notebook, progress
+        if not lesson.lesson_mode():
+            raise Notice("Power Up sessions run inside CamJr's tutor.")
+        error_id = int(error_id)
+        old = lesson.power_up_open(self.ctx.db, error_id)
+
+        def fresh(old_id=None):
+            if old_id is not None and not progress.new_answers(self.ctx.db, old_id):
+                sessions.abandon_session(self.ctx.db, old_id)          # nothing in it is uncounted
+            try:
+                sid = lesson.power_up_session(self.ctx.db, self.ctx.settings, error_id)
+            except lesson.LessonError as exc:
+                raise Notice(str(exc)) from None
+            self.window.show_page("session", {"resume": sid})
+
+        if old is None:
+            fresh()
+            return True
+        chat = sessions.kept_chat(self.ctx.db, old)
+        if not chat or not notebook.screen(chat)["finished"]:
+            self.window.show_page("session", {"resume": old})
+        elif progress.new_answers(self.ctx.db, old):
+            self._start_update([old], True, fresh)             # the finished session is counted, then a new one
+        else:
+            fresh(old)
         return True
 
     def api_resume(self, session_id):
