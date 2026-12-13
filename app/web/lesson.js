@@ -287,30 +287,6 @@ const Lesson = (() => {
     work();
   }
   /* ---------------------------------------------------------------- Power Up: where this mistake has got to */
-  function drawParts() {
-    const p = data.plan, ol = $("parts");
-    ol.hidden = !p;
-    if (!p) return;
-    ol.textContent = "";
-    p.parts.forEach((part, i) => {
-      const li = el("li", part.done ? "done" : i === p.at ? "now" : "", part.label);
-      if (i === p.at) li.setAttribute("aria-current", "step");
-      ol.appendChild(li);
-    });
-  }
-  function drawStrip() {
-    drawParts();
-    const p = data.power, ol = $("strip");
-    ol.hidden = !p;
-    if (!p) return;
-    ol.textContent = "";
-    p.steps.forEach((name, i) => {
-      const li = el("li", i < p.now || p.now === p.steps.length - 1 ? "done" : i === p.now ? "now" : "",
-        name + (i === p.now && i < p.steps.length - 1 ? " (now)" : ""));
-      if (i === p.now) li.setAttribute("aria-current", "step");
-      ol.appendChild(li);
-    });
-  }
 
   /* ---------------------------------------------------------------- the steps of loading and saving (0.31.0) */
   // each step lights as it is reached and ticks when done; while opening, the one running counts its seconds (not while saving)
@@ -383,7 +359,6 @@ const Lesson = (() => {
     if (d.fresh_lesson) { answer.value = ""; grow(); $("calc").hidden = true; viewing = null; sentWork = {}; withWork = true; Picture.reset(); Tools.load(d.marks || {}); }
     if (d.turns !== undefined && d.turns !== seenTurns) { seenTurns = d.turns; viewing = null; }     // a new reply: back to now
     if (d.waiting) viewing = null;
-    drawStrip();
     drawEarlier();
     drawBoard();
     drawLearned();

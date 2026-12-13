@@ -84,8 +84,8 @@ class ChatView(QWidget):
         self.tier = ""
         self.subject = ""
         self.levels: dict | None = None
-        self.power: dict | None = None  # Power Up: the mistake's stages, and whether this question is the proof
-        self.plan: dict | None = None   # Power Up: the parts of this session, when it has more than the one mistake
+        self.power: dict | None = None  # Power Up: whether this question is the proof
+        self.plan: dict | None = None   # Power Up: whether to offer the next part of the session
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
         self.quick = ""                 # the objective's one-page reference (a data URL), "" when it has none

@@ -235,31 +235,28 @@ class LessonPanel(QWidget):
         self.balance.setText(text)
 
     def _power(self) -> dict | None:
-        """For a Power Up session: where its mistake has got to, shown at the top of the same lesson screen."""
+        """For a Power Up session: whether this question is the proof, so the lesson screen gives no help."""
         error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
         m = mistakes.get(self.ctx.db, error_id) if error_id else None
         if not m or m["stage"] == mistakes.CLEARED:
             return None
-        return {"steps": list(mistakes.JOURNEY), "now": mistakes.journey(m),
-                "proof": mistakes.phase_now(self.chat.messages) == "proof"}
+        return {"proof": mistakes.phase_now(self.chat.messages) == "proof"}
 
     def _plan(self) -> dict | None:
-        """The parts of a Power Up session: which is on screen, which are done, and whether to offer the next."""
+        """In a Power Up session of several parts: whether to offer the way on, and the next part's mistake."""
         planned = getattr(self.page.window(), "power_plan", None) or []
         error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
         ids = [p["id"] for p in planned]
         if error_id not in ids:
             return None
-        parts, done = [], []
-        for part in planned:
-            m = mistakes.get(self.ctx.db, part["id"])
-            done.append(not m or m["stage"] in ("cracked", mistakes.CLEARED) or mistakes.proven_today(m))
-            parts.append(f"{part['subject_name']} · {part['single']}")
-        at = ids.index(error_id)
-        done[at] = done[at] or notebook.screen(self.chat.messages)["finished"]
-        later = [i for i in range(at + 1, len(ids)) if not done[i]]
-        return {"parts": [{"label": label_, "done": d} for label_, d in zip(parts, done)], "at": at,
-                "offer": done[at], "next": ids[later[0]] if later else None}
+
+        def done(i):
+            m = mistakes.get(self.ctx.db, i)
+            return not m or m["stage"] in ("cracked", mistakes.CLEARED) or mistakes.proven_today(m)
+
+        later = [i for i in ids[ids.index(error_id) + 1:] if not done(i)]
+        return {"offer": done(error_id) or notebook.screen(self.chat.messages)["finished"],
+                "next": later[0] if later else None}
 
     def _next_part(self) -> None:
         plan = self._plan()

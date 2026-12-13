@@ -406,7 +406,7 @@ async function preview(loId) {
 }
 
 // ------------------------------------------------------------------ Power Up (0.42.0): the mistakes, and cracking them
-// S.pu: which page of Power Up is on show (the next session, its brief, everything to pick from, one kind, or one record)
+// S.pu: which page of Power Up is on show (the next session, everything to pick from, one kind, or one record)
 const puSubject = () => (S.pu.subject ? S.practice.items.filter((i) => i.subject_code === S.pu.subject) : S.practice.items);
 const puKind = (key) => S.practice.meter.find((k) => k.key === key);
 const puChip = (i) => (i.came_back ? chipS("One more round", "learning") : chipS(i.stage_word, { cracked: "mastered", nearly: "mastered", training: "provisional", checked: "learning" }[i.stage] || ""));
@@ -438,23 +438,7 @@ function puPlanCard(d) {
   return `<article class="card pu-next"><div class="eyebrow">Your plan</div><h2>About ${d.minutes} minutes · about ${d.questions} questions</h2>` +
     group("First: mix-ups", "What matters most", main) +
     group(main.length ? "Then: a little of the rest" : "What matters most now", "More comes in later sessions", rest) +
-    `<div class="pu-start"><button class="btn lg" data-pu-brief>Get started</button><span class="subtle">Can't finish? Don't worry. The rest comes next session. Long gaps make it harder to keep.</span></div></article>`;
-}
-const PU_DO = {
-  misconception: ["See why the idea goes wrong, then explain it yourself.", "you can say how you know which is which."],
-  method: ["Find the step that goes wrong, then work one yourself.", "every step is there and in order."],
-  reading: ["Pick out the words that say what to do, then answer.", "your answer does what the question asks."],
-  calculation: ["Learn a way to check the answer, then use it.", "you catch a slip before you hand it in."],
-  writing: ["Find the slip, then put it right in a new sentence.", "your sentences say clearly what you mean."],
-  unsure: ["One quick question shows what needs work.", "we both know what to practise."],
-};
-function puBrief() {
-  const d = S.practice;
-  const part = (p) => `<article class="card gap-bottom"><div class="eyebrow">${esc(p.subject_name)} · ${esc(p.single)} · ${p.minutes} min</div><strong>${esc(p.text)}</strong>` +
-    `<p>${PU_DO[p.kind][0]}</p><p class="subtle">Better looks like: ${PU_DO[p.kind][1]}</p></article>`;
-  return puBack() + `<div class="home-head"><div><h1>What we will cover</h1><p class="page-desc">About ${d.minutes} minutes · about ${d.questions} questions. Each part is complete on its own.</p></div></div>` +
-    d.plan.map(part).join("") + `<p><strong>One right answer is a start.</strong> Check-backs later show that it has stayed with you.</p>` +
-    `<button class="btn lg" data-pu-start>Start</button>`;
+    `<div class="pu-start"><button class="btn lg" data-pu-start>Get started</button><span class="subtle">Can't finish? Don't worry. The rest comes next session. Long gaps make it harder to keep.</span></div></article>`;
 }
 function puHome() {
   const d = S.practice;
@@ -492,7 +476,7 @@ function puRecord(i) {
 }
 function drawPractice() {
   const record = S.pu.record && S.practice.items.find((i) => i.id === S.pu.record);
-  const page = S.pu.kind && puKind(S.pu.kind) ? puKindPage : S.pu.page === "brief" && S.practice.plan.length ? puBrief : S.pu.page === "manage" ? puManage : puHome;
+  const page = S.pu.kind && puKind(S.pu.kind) ? puKindPage : S.pu.page === "manage" ? puManage : puHome;
   put(record ? puRecord(record) : page());
 }
 
@@ -721,14 +705,13 @@ function renderHelp() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-brief],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
   if (ds.power) { t.disabled = true; await api("power_up", { error_id: Number(ds.power) }); t.disabled = false; return; }
   if (ds.puStart !== undefined) { t.disabled = true; await api("power_plan"); t.disabled = false; return; }
   const puShow = (change) => { Object.assign(S.pu, change); drawPractice(); $("#view").scrollTop = 0; };
-  if (ds.puBrief !== undefined) { puShow({ page: "brief" }); return; }
   if (ds.puManage !== undefined) { puShow({ page: "manage", kind: "", record: null, subject: "" }); return; }
   if (ds.puKind) { puShow({ page: "manage", kind: ds.puKind, record: null, subject: "" }); return; }
   if (ds.puRecord) { puShow({ record: Number(ds.puRecord) }); return; }

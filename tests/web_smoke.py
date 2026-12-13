@@ -168,7 +168,7 @@ for screen, ready, name in (
     check(until(lambda: js(ready)), f"{screen} is shown")
     check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
     moves = {"curriculum": "document.querySelectorAll('[data-map-unit]').length > 3",
-             "practice": "!!document.querySelector('[data-pu-brief]') && !!document.querySelector('[data-pu-manage]')", "history": "!!document.getElementById('timeRoad')",
+             "practice": "!!document.querySelector('[data-pu-start]') && !!document.querySelector('[data-pu-manage]')", "history": "!!document.getElementById('timeRoad')",
              "family": "document.querySelectorAll('#zoomTiles button').length === 3"}
     check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
@@ -182,12 +182,7 @@ check(js("!!document.querySelector('#page [data-nav=practice]') && !document.que
       "My progress leads to Power Up, and no screen offers Open learning session")
 
 js("document.querySelector('#side [data-nav=practice]').click()")
-until(lambda: js("!!document.querySelector('[data-pu-brief]')"))
-js("document.querySelector('[data-pu-brief]').click()")
-check(until(lambda: js("!!document.querySelector('[data-pu-start]')")), "Get started opens what the session will cover")
-shot("03a-power-up-brief")
-js("document.querySelector('[data-pu-back]').click()")
-until(lambda: js("!!document.querySelector('[data-pu-manage]')"))
+until(lambda: js("!!document.querySelector('[data-pu-start]')"))
 js("document.querySelector('[data-pu-manage]').click()")
 until(lambda: js("!!document.querySelector('[data-pu-kind]') && !!document.querySelector('[data-power]')"))
 shot("03a2-power-up-manage")
@@ -466,31 +461,27 @@ view.show_chat(reading, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("document.querySelectorAll('.b-passage .line').length === 18")), "the passage has numbered lines")
 lesson_shot("12-lesson-reading")
-# 0.42.0: Power Up uses the same lesson screen, with where the mistake has got to along the top
-steps = list(mistakes.JOURNEY)
+# Power Up uses the same lesson screen: the question only, with no progress bars beside it (0.44.1)
 view.title, view.levels = "Mathematics · Power Up: Index laws", None
-view.power = {"steps": steps, "now": 1, "proof": False}
+view.power = {"proof": False}
 view.show_chat(first, animate=False)
 view.set_controls(True, True)
-check(until(lambda: run_js("document.querySelectorAll('#strip li').length === 6 && !document.getElementById('strip').hidden")),
-      "a Power Up lesson shows its six steps")
-check(run_js("!document.getElementById('hint').hidden && document.getElementById('onOwn').hidden"), "help is there while training")
+check(until(lambda: run_js("!document.getElementById('hint').hidden && document.getElementById('onOwn').hidden && !document.querySelector('.strip')")),
+      "help is there while training, and there are no progress bars")
 lesson_shot("12b-power-up-lesson")
-view.plan = {"parts": [{"label": "Science · Mix-up", "done": True}, {"label": "Mathematics · Method step", "done": False}],
-             "at": 0, "offer": True, "next": 2}
+view.plan = {"offer": True, "next": 2}
 view.show_chat(first, animate=False)
-check(until(lambda: run_js("document.querySelectorAll('#parts li').length === 2 && !document.getElementById('nextPart').hidden")),
-      "a session with two parts shows them, and offers the next")
+check(until(lambda: run_js("!document.getElementById('nextPart').hidden")), "a finished part offers the next")
 lesson_shot("12b2-power-up-next-part")
 view.plan = None
-view.power = {"steps": steps, "now": 2, "proof": True}
+view.power = {"proof": True}
 view.show_chat(first, animate=False)
 check(until(lambda: run_js("!document.getElementById('onOwn').hidden && document.getElementById('hint').hidden && document.getElementById('dunno').hidden && document.getElementById('change').hidden")),
       "on the proof question there is no help")
 lesson_shot("12c-power-up-proof")
 view.power = None
 view.show_chat(first, animate=False)
-check(until(lambda: run_js("document.getElementById('strip').hidden && document.getElementById('onOwn').hidden")), "an ordinary lesson has no stages")
+check(until(lambda: run_js("document.getElementById('onOwn').hidden && document.getElementById('nextPart').hidden")), "an ordinary lesson has no Power Up controls")
 check(run_js("document.getElementById('send').getBoundingClientRect().bottom <= innerHeight"), "the answer box is on screen")
 view.handle({"type": "ready"})
 run_js("Lesson.set({title: 'n', turns: 9, speak: true, waiting: false, say: 'It is 1.25 metres. Good.'})")

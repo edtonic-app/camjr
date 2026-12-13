@@ -437,7 +437,7 @@ class Bridge(QObject):
     def api_power_plan(self):
         """Power Up: the next session, one mistake after another, in the order of what matters most."""
         from app.ui import web_pages
-        self.window.power_plan = web_pages.practice(self.ctx)["plan"]
+        self.window.power_plan = web_pages.practice(self.ctx)["plan"]  # the parts, in order
         if not self.window.power_plan:
             raise Notice("There is nothing to do right now.")
         return self._power_up(self.window.power_plan[0]["id"])
