@@ -239,7 +239,8 @@ async function updatesView(main) {
       `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
   main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you press Publish.</span><span class="grow"></span>
       ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
-    ${maths}<div id="run-report">${runReport(run)}</div>
+    ${maths}${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("", "Today's lesson", d.lesson_style)}${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}</select>
+      <span class="small muted">Learners get it from your next Publish. Compare them first: Prompt Engineering, then Compare.</span></div></div>` : ""}<div id="run-report">${runReport(run)}</div>
     <div class="card"><div class="tally"><span><b>${tally(["current"])}</b>Notes done</span><span><b>${tally(["new", "empty"])}</b>Not written yet</span>
       <span><b>${tally(["failed"])}</b>Rejected by check</span><span><b>${tally(["changed"])}</b>Material changed</span><span><b>${d.files.length}</b>Files to read</span></div>
       <p class="small muted">Everything listed below needs running. ${S.showAll ? "" : "What is already done is hidden."}</p>
@@ -495,16 +496,17 @@ async function promptPanel() {
       <div><b>${esc(S.lo)}</b> ${esc(loText(S.lo))}</div>${p.why.map((w) => `<div class="flag">⚠ ${esc(w)}</div>`).join("")}
       <div class="bar" style="margin:10px 0 0">${edit ? `<button class="btn" data-act="save-prompt">Save draft</button>` : ""}
         ${can("prompts_approve") ? `<button class="btn good" data-act="approve-prompt">Approve</button>` : ""}
-        ${edit ? `<button class="btn" data-act="exact">Show exactly what is sent</button><button class="btn" data-act="test">Test it</button>` : ""}</div></div>
+        ${edit ? `<button class="btn" data-act="exact">Show exactly what is sent</button><button class="btn" data-act="test">Test it</button><button class="btn gold" data-act="ways">Compare</button>` : ""}</div></div>
+    <div id="extra"></div>
     ${p.full ? `<div class="card"><h2>Whole prompt, edited by hand</h2><textarea id="full" rows="22">${esc(p.full)}</textarea>
         <div class="bar"><span class="small muted">Used as written. Shared parts are not added.</span><span class="grow"></span><button class="btn small bad" data-act="unfull">Go back to parts</button></div></div>`
       : `<div class="card">${parts}</div><div class="card"><div class="bar"><h2>Assembled prompt</h2><span class="grow"></span>${edit ? `<button class="btn small" data-act="edit-full">Edit the whole prompt by hand</button>` : ""}</div><pre>${esc(p.assembled)}</pre></div>`}
-    <div id="extra"></div>
     ${notes ? notesCard(notes) : ""}
     <div class="card"${notes?.text ? " hidden" : ""}><h2>Material used (${p.used.length}) and left out (${p.unused.length})</h2>
       <table><tr><th>From</th><th>Text</th><th>Used?</th></tr>${[...p.used, ...p.unused].map((u) => `<tr><td class="small">${esc(u.title)}${u.page ? ", p" + u.page : ""}</td><td class="small">${esc(u.text)}</td>
         <td class="small">${u.reason ? `<span class="flag">${esc(u.reason)}</span>` : "Used"}</td></tr>`).join("")}</table></div>
     ${versions("prompt", `${S.lo}|${S.mode}`, p.versions)}`;
+  if (S.compareOpen === S.lo) await showCompare();
 }
 function versions(kind, rid, list) {
   if (!list.length) return "";
@@ -538,6 +540,36 @@ function modesDialog() {
     ${rows.map((m) => `<tr data-modeid="${esc(m.id)}"><td><input value="${esc(m.name)}" placeholder="New mode"></td>${S.boot.session_types.map((t) => `<td><input type="checkbox" data-t="${t}"${m.session_types.includes(t) ? " checked" : ""} aria-label="${t}"></td>`).join("")}
       <td><input type="checkbox" data-material${m.material ? " checked" : ""} aria-label="Uses material"></td></tr>`).join("")}</table>
     <div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="save-modes">Save</button></div>`);
+}
+// Compare: the same messages taught four ways, side by side
+const COMPARE_SAID = "I am ready.\nI do not know what this means.\nWhy?\nGive me one to try.";
+function tutorSaid(text) {
+  const say = /<say>([\s\S]*?)<\/say>/.exec(text), page = /<notebook[^>]*>([\s\S]*?)<\/notebook>/.exec(text);
+  if (!say && !page) return `<pre>${esc(text)}</pre>`;
+  const words = (say?.[1] || "").trim().split(/\s+/).filter(Boolean).length;
+  const screen = (page?.[1] || "").replace(/<svg[\s\S]*?<\/svg>/g, "[drawing]").trim();
+  return `<div>${esc((say?.[1] || "").trim())} <span class="small muted">(${words} words)</span></div>${screen ? `<pre>${esc(screen)}</pre>` : ""}`;
+}
+function compareResults(r) {
+  if (!r?.columns) return "";
+  return `<p class="small muted">Run ${day(r.at)} · cost about ${rs(r.cost_inr)} · ${r.model ? esc(r.model.split("/").pop()) : "usual test model"}</p>
+    <div class="compare">${r.columns.map((c) => `<div class="card"><h2>${esc(c.label)}</h2>
+      <div class="small muted">${c.chars ? `${c.chars.toLocaleString("en-IN")} characters sent each turn` : ""}</div>
+      ${c.turns.map((t) => `<div class="turn"><div class="me">${esc(t.you)}</div>${tutorSaid(t.tutor)}</div>`).join("")}
+      ${c.error ? `<div class="flag">${esc(c.error)}</div>` : ""}</div>`).join("")}</div>`;
+}
+async function showCompare() {
+  const lo = S.lo, last = await api("last_ways", { lo_code: lo });
+  if (lo !== S.lo || !$("#extra")) return;
+  S.compareOpen = lo;
+  const models = [["", "Usual test model"], ["anthropic/claude-haiku-5.5", "Haiku 5.5 (cheapest)"], ["anthropic/claude-sonnet-5.5", "Sonnet 5.5 (stronger)"]];
+  $("#extra").scrollIntoView?.({ block: "nearest" });
+  $("#extra").innerHTML = `<div class="card"><h2>Compare on ${esc(lo)}</h2>
+    <p class="small muted">The same messages go to today's lesson, and to the lean lesson with notes, textbook pieces and both. Read them side by side. Learners are not affected. It uses AI credit.</p>
+    <label class="f">What the student says, one message per line (up to 6)</label>
+    <textarea id="cmp-said" rows="5">${esc(S.cmpSaid ?? last?.messages?.join("\n") ?? COMPARE_SAID)}</textarea>
+    <div class="bar"><select id="cmp-model">${models.map(([v, label]) => opt(v, label, S.cmpModel ?? last?.model ?? "")).join("")}</select>
+      <button class="btn gold" data-act="ways-run">Run the comparison</button></div>${compareResults(last)}</div>`;
 }
 const chatBox = (id, history, act, title) => `<div class="card"><div class="bar"><h2>${title}</h2><span class="grow"></span><button class="btn small ghost" data-act="clear-chat">Start again</button></div>
   <div class="chat">${history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("")}</div>
@@ -809,7 +841,7 @@ const ACT = {
   status: (el) => { S.filters.status = S.filters.status === el.dataset.id ? "" : el.dataset.id; render(); },
   settle: (el) => done(api("settle", { kind: el.dataset.kind, rid: el.dataset.id, field: el.dataset.field, change: el.dataset.change })),
   "open-prompt": (el) => { const o = S.boot.objectives.find((x) => x.lo_code === el.dataset.id); go("prompts", { lo: el.dataset.id, mode: el.dataset.mode, psubject: o?.subject, shared: null }); },
-  lo: (el) => { S.lo = el.dataset.id; S.shared = null; S.chat = []; S.dirty = false; render(); },
+  lo: (el) => { if (S.lo !== el.dataset.id) S.cmpSaid = undefined; S.lo = el.dataset.id; S.shared = null; S.chat = []; S.dirty = false; render(); },
   mode: (el) => { S.mode = el.dataset.id; S.chat = []; S.dirty = false; promptPanel(); },
   "save-prompt": () => done(savePrompt(), "Draft saved."),
   "approve-prompt": async () => {
@@ -834,6 +866,11 @@ const ACT = {
   },
   test: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; $("#extra").innerHTML = chatBox("pt", S.chat, "test-send", "Test this draft"); $("#pt").focus(); },
   "test-send": () => chat("chat", "test_prompt", { lo_code: S.lo, mode: S.mode }, "pt"),
+  ways: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; await showCompare(); },
+  "ways-run": () => {
+    S.cmpSaid = val("cmp-said"); S.cmpModel = $("#cmp-model").value;
+    return job("compare_ways", { lo_code: S.lo, mode: S.mode, messages: S.cmpSaid.split("\n").filter((l) => l.trim()), model: S.cmpModel });
+  },
   "sim-send": () => chat("sim", "simulate", {}, "sim"),
   "clear-chat": (el) => { S.chat.length = 0; S.sim.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
   shared: () => { S.shared = "general||"; S.dirty = false; sharedPanel(); },
@@ -933,6 +970,10 @@ document.addEventListener("toggle", (e) => {
 }, true);
 document.addEventListener("change", async (e) => {
   if (e.target.id === "u-all") { S.showAll = e.target.checked; render(); return; }
+  if (e.target.id === "u-style") {
+    if ((await api("save_lesson_style", { style: e.target.value })) !== null) toast("Saved. Learners get it when you next press Publish.");
+    render(); return;
+  }
   if (e.target.dataset.job) {
     const jobs = Object.fromEntries(S.udata.ai.jobs.map((j) => [j.key, { model: j.model, thinking: j.thinking }]));
     jobs[e.target.dataset.job][e.target.dataset.what] = e.target.value;

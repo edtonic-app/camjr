@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
+from app.studio import accounting, compare, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
 from app.studio import prompts, publish, sync
 from app.studio.store import Store, StoreError, now
 
@@ -607,7 +607,7 @@ class StudioApi:
         reports = sorted(self.lib.store.all("report"), key=lambda r: str(r.get("at")), reverse=True)
         return {"files": self._unread(), "rows": notes.overview(self.lib), "ai": modelchoice.screen(self.lib),
                 "spent": usage.get("spent_inr"), "cap": usage.get("cap_inr"), "reports": reports[:50],
-                "maths_test": self.lib.store.get("config", "maths_test") or {},
+                "maths_test": self.lib.store.get("config", "maths_test") or {}, "lesson_style": self._lesson_style(),
                 "last_run": self.lib.store.get("config", "last_run") or {},
                 "job": dict(self.job) if self.job and "items" in self.job else None}
 
@@ -968,7 +968,7 @@ class StudioApi:
         parts = prompts.assemble(self.lib, lo_code, mode, content=draft)
         m = next(m for m in prompts.modes(self.lib) if m["id"] == mode)
         session_type = session_type or (m["session_types"] or ["tutoring"])[0]
-        return {"objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"],
+        return {"style": self._lesson_style() or "full", "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"],
                               "studio": {"default": mode, "modes": {mode: {"session_types": m["session_types"],
                                                                           "parts": [{"text": p["text"]} for p in parts]}}}},
                 "shared": {"parts": {}}, "mode": mode, "session_type": session_type}
@@ -976,6 +976,46 @@ class StudioApi:
     @needs("prompts_edit")
     def do_exact_prompt(self, lo_code: str, mode: str):
         return self.client.preview(self._preview_body(lo_code, mode))["text"]
+
+    def _lesson_style(self) -> str:
+        return (self.lib.store.get("config", "lesson_style") or {}).get("style") or ""
+
+    @needs("publish")
+    def do_save_lesson_style(self, style: str):
+        """Which lesson learners get from the next publish: '' (today's) or 'lean'."""
+        if style not in ("", "lean"):
+            raise ApiError("Choose a lesson style from the list.")
+        self.lib.store.write("config", "lesson_style", {"style": style}, action="Lesson style changed",
+                             note="lean" if style else "today's")
+        return True
+
+    @needs("prompts_edit")
+    def do_last_ways(self, lo_code: str):
+        self.lib.store.refresh()
+        return self.lib.store.get("compare", lo_code) or {}
+
+    @needs("prompts_edit")
+    def do_compare_ways(self, lo_code: str, mode: str, messages: list, model: str = ""):
+        """The same messages taught four ways. Costs AI credit; changes nothing for learners."""
+        if model and model not in modelchoice.PRICES:
+            raise ApiError("Choose a model from the list.")
+        if not any(str(m).strip() for m in messages or []):
+            raise ApiError("Type at least one thing the student says.")
+        prompts.objective_of(self.lib, lo_code)
+        m = next((m for m in prompts.modes(self.lib) if m["id"] == mode), None)
+        if not m:
+            raise ApiError("No such learning mode.")
+        session_type = (m["session_types"] or ["tutoring"])[0]
+        stop = ("cap_reached", "offline", "studio_signed_out", "not_a_member")
+
+        def work(progress):
+            def stops(exc):
+                return bool(_KEY_LIMIT.search(str(exc))) or getattr(exc, "code", "") in stop
+            got = compare.run(self.lib, lo_code, mode, session_type, messages, self.client, model=model, progress=progress, stop_on=stops)
+            self.lib.store.write("compare", lo_code, {**got, "at": now()}, action="Compare run", note=lo_code)
+            failed = [c for c in got["columns"] if c["error"]]
+            return f"Compare finished for {lo_code}" + (f": {len(failed)} of 4 not run" if failed else "") + "."
+        return self._start("Comparing", work)
 
     @needs("prompts_edit")
     def do_test_prompt(self, lo_code: str, mode: str, history: list):
@@ -1060,6 +1100,7 @@ class StudioApi:
         except charter.CharterError as exc:
             raise ApiError(str(exc)) from exc
         ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)
+        ch["lesson_style"] = self._lesson_style()
         exp = lesson_export.build_export(self.db, self.settings)
         if not exp["objectives"]:
             raise ApiError("This computer's library has no syllabus. Publish from the computer that holds your library.")

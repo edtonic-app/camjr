@@ -273,22 +273,11 @@ check(js("document.querySelector('#updateBox [data-act=update-install]') !== nul
       "an update released: the text and its button are in the card")
 js("S.shell = Object.assign({}, S.shell, {update: null}); showUpdateBox()")
 
-# Settings: the session plan
+# Settings: the session plan is gone (13 Dec 2026): a lesson is led by its goal
 os.environ["CAMJR_LESSONS"] = "1"
 js("go('settings')")
-check(until(lambda: js("document.querySelectorAll('#planCard .sp-row').length === 4")), "Settings shows the four practice activities")
-check(js("!document.querySelector('#planCard [data-plan-min]') && !document.querySelector('#planTotal') && !document.getElementById('blocks')"),
-      "no minutes anywhere: lessons are not timed")
-check(js("!!document.querySelector('#planCard .sp-row.fixed') && document.querySelector('#planCard .sp-row.fixed input') === null"), "Close and report has no tick to set")
-check(js("document.querySelector('.sp-row [data-dir=\"-1\"]').disabled"), "the first activity cannot move up")
-js("document.querySelector('#planCard').scrollIntoView()")
-shot("07-settings-plan")
-js("document.querySelector('[data-plan-move=\"0\"][data-dir=\"1\"]').click()")
-js("var c=document.querySelector('[data-plan-do=\"2\"]'); c.click()")
-js("document.querySelector('[data-act=plan-save]').click()")
-check(until(lambda: bool(settings.get("session_plans"))), "the plan is saved")
-saved = (settings.get("session_plans") or {}).get("MATH/practice") or []
-check([r["id"] for r in saved][:2] == ["P2", "P1"] and saved[2]["skip"], "order and ticks are kept")
+check(until(lambda: js("!!document.querySelector('#updateBox')")), "Settings opens")
+check(js("!document.querySelector('#planCard') && !document.getElementById('view').textContent.includes('Session plan')"), "no session plan card")
 js("document.querySelector('#view').scrollTop = 0")
 shot("08-settings-top")
 os.environ.pop("CAMJR_LESSONS", None)

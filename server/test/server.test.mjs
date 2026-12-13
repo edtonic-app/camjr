@@ -1387,3 +1387,17 @@ test('lessons: notes are added to the built-in rules and replace the pasted piec
   const without = buildBrief(charter, { 'M2.1': { ...o, notes: undefined } }, req).text;
   assert.ok(got.includes('THE-LESSON-NOTES') && !got.includes('PASTED-EXAMPLE') && without.includes('PASTED-EXAMPLE'));
 });
+
+test('lessons: the lean lesson leads with the goal, has no plan, and asks for the report only at the end', async () => {
+  const noted = lesson('M2.1', { notes: 'PERSONA-TEXT\n\n<lesson_notes>\nNOTES-HERE\n</lesson_notes>' });
+  await publish({ ch: { ...charter, lesson_style: 'lean' }, objs: [noted] });
+  const a = await enroll(hex('win-LEAN'), hex('board-LEAN'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  assert.equal((await lessonMsg(a.data.token, { screen: 'notebook3' })).status, 200);
+  const everyday = ai.calls.at(-1).body.messages[0].content;
+  for (const has of ['about 40 words', 'NOTES-HERE', '<goal>', '<say>', '<heard>']) assert.ok(everyday.includes(has), has);
+  for (const not of ['<plan>', '<report>', 'PERSONA-TEXT', 'student_well', 'CHANGING THE QUESTION']) assert.ok(!everyday.includes(not), not);
+  assert.equal((await lessonMsg(a.data.token, { screen: 'notebook3', report: true })).status, 200);
+  const ending = ai.calls.at(-1).body.messages[0].content;
+  assert.ok(ending.includes('<report>') && ending.includes('student_well') && ending.includes('"activities": []'));
+});

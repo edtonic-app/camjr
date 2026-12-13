@@ -95,3 +95,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--t1); font: i
 button.link:hover { color: var(--blue); }
 /* stays at the top of the list while you scroll, never over the bottom of it */
 .runbar { position: sticky; top: -16px; z-index: 5; display: flex; align-items: center; gap: 12px; background: var(--elevated); border: 1px solid var(--gold); border-radius: 10px; padding: 10px 14px; margin: 10px 0; font-size: 16px; }
+
+/* Compare: four ways side by side */
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.compare .turn { border-top: 1px solid var(--edge); padding: 8px 0; }
+.compare .turn .me { font-weight: 600; color: var(--gold); margin-bottom: 4px; }
+.compare pre { white-space: pre-wrap; margin: 6px 0 0; }

@@ -123,6 +123,23 @@ const NOTEBOOK_STYLE = [
   'The session report at the end is written exactly as the instructions above require, without these parts.',
 ].join('\n');
 
+// 13 Dec 2026: the screen format for lean lessons. Only what the app needs to draw the screen; how to teach is in the brief.
+const LEAN_STYLE = [
+  'HOW YOUR REPLY IS LAID OUT. What you SAY is read aloud and then gone. The NOTEBOOK stays on screen, is never read aloud, and holds what the learner studies: the question, working, a passage, a drawing. Call it "the screen" to the learner.',
+  'Every reply, except the session report, is only these parts:',
+  '<say>About 40 words of talk; up to 80 only when absolutely necessary. No data, working or formula only here.</say>',
+  '<notebook action="new">one item per line</notebook>',
+  '<state>open</state>',
+  '<heard>right</heard>',
+  'notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).',
+  'Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.',
+  'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. No greetings, no objective codes.',
+  'state: open = they still have to answer; solved = just got it right; shown = you wrote the full solution; finished = the goal is reached.',
+  'heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.',
+  'Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).',
+  'The learner can drop any question: give a different one, without arguing. You see their drawing or working only when a picture is attached.',
+].join('\n');
+
 // 0.27.0 (owner, 8 Dec 2026): English questions that make sense, and texts as long as the app asks for. Added here so it
 // applies to every English lesson without republishing.
 const ENGLISH_STYLE = [
@@ -178,7 +195,9 @@ const HEARD_STYLE = [
 const POWER_STYLE = 'This is a Power Up session, so every reply except the session report has one more part, last: the <powerup .../> mark described in the power_up section. It is part of the layout. Never mention it in say.';
 
 // 0.32.6: the app counts the learner's messages on the question now on the screen and sends the count as body.stuck.
-const stuckNow = (n) => `THE LEARNER HAS NOW SENT ${n} MESSAGES ON THE SAME QUESTION AND IT IS NOT SOLVED. Unless their last message was clearly closer to right than the one before, this reply must replace the question (action next) with a clearly easier one that tests the missing earlier idea in a smaller step, as CHANGING THE QUESTION says. Do not ask the same question again, reword it, or send them back to it.`;
+const stuckNow = (n, lean) => lean
+  ? `THE LEARNER HAS NOW SENT ${n} MESSAGES ON THE SAME QUESTION AND IT IS NOT SOLVED. Unless their last message was clearly closer than the one before, give a smaller step now (notebook action next), or show this one and then ask a new case.`
+  : `THE LEARNER HAS NOW SENT ${n} MESSAGES ON THE SAME QUESTION AND IT IS NOT SOLVED. Unless their last message was clearly closer to right than the one before, this reply must replace the question (action next) with a clearly easier one that tests the missing earlier idea in a smaller step, as CHANGING THE QUESTION says. Do not ask the same question again, reword it, or send them back to it.`;
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -646,14 +665,15 @@ async function chat(request, env, lessonHook = null) {
     const asked = (words) => last.role === 'user' && last.content === words;
     const dropped = asked(CHANGE_TEXT);
     const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
-    const extra = [screenStyle(body.screen), body.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES,
+    const built = await lessonHook(body);
+    const style = built.lean && String(body.screen || '').startsWith('notebook') ? LEAN_STYLE : screenStyle(body.screen);
+    const extra = [style, body.subject === 'ENG' ? ENGLISH_STYLE : '', built.lean && !isReport(body) ? '' : REPORT_NOTES,
       body.power_up && !isReport(body) ? POWER_STYLE : '',
       dropped ? CHANGE_NOW : '',
       asked(HINT_TEXT) ? HINT_NOW : '',
       asked(DUNNO_TEXT) ? DUNNO_NOW : '',
       asked(WRONG_TEXT) ? WRONG_NOW : '',
-      stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !asked(WRONG_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck) : ''].filter(Boolean);
-    const built = await lessonHook(body);
+      stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !asked(WRONG_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck, built.lean) : ''].filter(Boolean);
     brief = [built.main, ...extra, built.tail].filter(Boolean).join('\n\n');   // the Power Up rules are last: they win
   }
   watch.mark('lesson');
@@ -814,7 +834,7 @@ function lessonHook(env) {
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
       const { charter, lessons, shared } = await loadLesson(env, codes);
-      return buildBrief(charter, lessons, cleanRequest(body, charter), shared);
+      return buildBrief(charter, lessons, { ...cleanRequest(body, charter), reporting: isReport(body) }, shared);
     } catch (e) { throw briefFailure(e); }
   };
 }
@@ -839,8 +859,12 @@ async function studioPreview(request, env) {
   try {
     const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type, mode: body.mode,
       session_ref: 'studio-test', snapshot: body.snapshot }, charter);
-    const built = buildBrief(charter, { [o.lo_code]: o }, req, body.shared || null);
-    const text = [SAFETY_PROMPT, built.main, screenStyle('notebook3'), o.subject === 'ENG' ? ENGLISH_STYLE : '', REPORT_NOTES, built.tail]
+    // 'lean' tries the lean lesson before it is switched on; 'full' shows today's even after it is
+    if (body.style === 'lean') req.lean = true;
+    const chosen = body.style === 'full' ? { ...charter, lesson_style: '' } : charter;
+    const built = buildBrief(chosen, { [o.lo_code]: o }, req, body.shared || null);
+    const text = [SAFETY_PROMPT, built.main, built.lean ? LEAN_STYLE : screenStyle('notebook3'), o.subject === 'ENG' ? ENGLISH_STYLE : '',
+      built.lean ? '' : REPORT_NOTES, built.tail]
       .filter(Boolean).join('\n\n');
     return reply({ text, chars: text.length });
   } catch (e) { throw briefFailure(e); }

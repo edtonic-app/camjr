@@ -227,3 +227,54 @@ def test_a_run_stops_at_an_empty_key_and_says_what_happened_to_each(lib, tmp_pat
     run = lib.store.get("config", "last_run")
     assert [i["state"] for i in run["items"]] == ["done", "failed"] + ["skipped"] * (len(codes) - 2)
     assert "openrouter.ai" in run["stopped"] and studio.job["error"].startswith("Stopped.")
+
+
+def test_compare_plays_the_same_messages_four_ways_and_the_lean_switch_reaches_publish(lib, tmp_path):
+    from app.studio import compare
+    sent = []
+
+    class Client:
+        def has_key(self):
+            return True
+
+        def preview(self, body):
+            sent.append(body)
+            return {"text": body["style"] + " " + str(body["objective"].get("notes", ""))}
+
+        def ai(self, task, messages, **kw):
+            if task in ("notes", "notes_check"):
+                return NoteAI()(task, messages, **kw)
+            return {"text": f"<say>turn {len(messages) // 2}</say>", "cost_inr": 0.5}
+
+    lib_notes = Client()
+    notes.write(lib, "9Ni.01", lib_notes.ai)
+    mode = prompts.modes(lib)[0]["id"]
+    assert compare.textbook(lib, "9Ni.01") == "", "no book yet"
+    lib.store.write("resource", "tb1", {"type": "textbook", "title": "Book 9 - Powers", "subject": "MATH", "chapter": "MATH:Number"})
+    for seq, (rid, code, text) in enumerate([("p1", "9Ni.01", "A power counts repeated multiplying."),
+                                             ("p2", "9Nf.02", "Another lesson's page.")]):
+        lib.store.write("item", rid, {"resource": "tb1", "type": "explanation", "seq": seq, "text": text})
+        lib.store.write("mapping", rid, {"status": "suggested", "outcomes": [code]})
+    book = compare.textbook(lib, "9Ni.01")
+    assert "repeated multiplying" in book and "Another lesson" not in book, "only the pieces of this objective"
+    got = compare.run(lib, "9Ni.01", mode, "tutoring", ["hello", "why?", " "], Client(), model="anthropic/claude-sonnet-5.5")
+    cols = {c["key"]: c for c in got["columns"]}
+    assert list(cols) == ["today", "notes", "textbook", "both"]
+    assert [t["you"] for t in cols["notes"]["turns"]] == ["hello", "why?"]
+    assert [b["style"] for b in sent][:2] == ["full", "lean"]
+    assert "<lesson_notes>" in sent[1]["objective"]["notes"]
+    assert all(c["turns"] or c["error"] for c in got["columns"])
+    assert "<textbook>" in compare.textbook(lib, "9Ni.01") and len(cols["textbook"]["turns"]) == 2 and len(cols["both"]["turns"]) == 2
+
+    host = Host()
+    studio = api.StudioApi.__new__(api.StudioApi)
+    studio.__init__(Settings({"content": {"folder": str(tmp_path)}, "premium": {}}), None, Client(), host)
+    studio.lib, studio.me = lib, {"email": "owner", "owner": True, "permissions": ["publish", "prompts_edit", "process"]}
+    studio._ensure = lambda *a, **k: None
+    assert studio._lesson_style() == ""
+    studio.do_save_lesson_style("lean")
+    assert studio._lesson_style() == "lean"
+    with pytest.raises(api.ApiError):
+        studio.do_save_lesson_style("other")
+    studio.do_compare_ways("9Ni.01", mode, ["hello"])
+    assert studio.job["error"] == "" and len(studio.do_last_ways("9Ni.01")["columns"]) == 4

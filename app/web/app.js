@@ -175,7 +175,7 @@ async function go(screen, opts = {}) {
   if (LEGACY.includes(screen)) { api("open_legacy", { page: screen }); return; }
   if (!opts.fromApp) api("show_web", { screen });
   if (opts.subject) S.map.subject = opts.subject;
-  if (screen === "settings") { S.plan = null; S.updateStatus = ""; }
+  if (screen === "settings") S.updateStatus = "";
   await load(screen);
   if (!opts.keepScroll) $("#view").scrollTop = 0;
 }
@@ -205,8 +205,7 @@ async function load(screen) {
     renderHelp();
   } else if (screen === "settings") {
     const d = await api("settings");
-    const p = d && d.lessons && !S.plan ? await api("plan", {}) : S.plan;
-    if (d && !stale()) { S.settings = d; S.plan = p; renderSettings(); }
+    if (d && !stale()) { S.settings = d; renderSettings(); }
   }
 }
 
@@ -614,22 +613,6 @@ function renderCredits() {
 // ------------------------------------------------------------------ settings
 const toggle = (id, title, note, on) => `<label class="toggle-card"><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""}></label>`;
 const action = (name, text, cls = "secondary") => `<button class="btn ${cls} sm" data-setting="${name}">${text}</button>`;
-function planCard() {
-  const p = S.plan, d = S.settings;
-  if (!p) return "";
-  const pick = (key, items, cur) => `<select class="input-control" data-change="${key}" aria-label="${key === "plan-subject" ? "Subject" : "Lesson type"}">${items.map(([v, n]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
-  const mine = p.rows.filter((r) => !r.fixed);
-  const rows = p.rows.map((r, i) => r.fixed
-    ? `<div class="sp-row fixed"><span></span><strong>${esc(r.title)}</strong><span class="sp-desc">${esc(r.purpose)} The software closes the lesson when the work is done, so you do not set this.</span><span class="subtle">by the software</span></div>`
-    : `<div class="sp-row ${r.skip ? "disabled" : ""}"><input type="checkbox" data-plan-do="${i}" ${r.skip ? "" : "checked"} aria-label="Include ${esc(r.title)}">` +
-    `<strong>${esc(r.title)}</strong>` +
-    `<span class="sp-desc">${esc(r.purpose)}</span><span class="sp-order"><button class="btn secondary sm" data-plan-move="${i}" data-dir="-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(r.title)} up">↑</button>` +
-    `<button class="btn secondary sm" data-plan-move="${i}" data-dir="1" ${i === mine.length - 1 ? "disabled" : ""} aria-label="Move ${esc(r.title)} down">↓</button></span></div>`).join("");
-  return `<article class="card span-full" id="planCard"><div class="card-header"><div><div class="eyebrow">Tutoring format</div><h2>Session plan</h2><div class="subtle">The activities in each lesson, for each subject and lesson type. Lessons are not timed.</div></div>` +
-    `<div class="row wrap">${pick("plan-subject", d.subjects.map((s) => [s.code, s.name]), p.subject)}${pick("plan-type", d.types.map((t) => [t.key, t.name]), p.session_type)}</div></div>` +
-    `<div class="session-plan-table no-minutes"><div class="sp-head"><span>Do</span><span>Activity</span><span>Purpose</span><span>Order</span></div>${rows}</div>` +
-    `<div class="modal-actions"><button class="btn" data-act="plan-save">Save session plan</button></div></article>`;
-}
 // which tools the lesson screen offers, subject by subject
 function toolsCard(d) {
   const t = d.tools;
@@ -680,7 +663,6 @@ function renderSettings() {
     `<article class="card">${cardHead("Data", d.demo ? "Using DEMO data (separate files; invented content)." : "Using real student data.")}<div class="folder-box">${esc(d.data_folder)}</div>` +
     `<div class="row wrap">${action("data_folder", "Open data folder")}${action("change_folder", "Change data folder…")}${action("integrity", "Check data integrity")}${action("switch_data", "Switch real / demo data")}${action("reset_demo", "Reset demo data")}</div></article>` +
     `<article class="card">${cardHead("Consent")}<p>${d.consent ? `Consent given for <b>${esc(d.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google under Account."}</p>${action("account", "Account… ↗")}</article>` +
-    planCard() +
     toolsCard(d) +
     `<article class="card">${cardHead("Revision planner")}<div class="task-list">${toggle("plOn", "Show a weekly plan in My progress that mixes new objectives with due revision", "", d.planner)}` +
     `<div class="field"><label for="plN">Sessions per study day</label><input class="input-control" id="plN" type="number" min="1" max="4" value="${d.per_day}"></div></div>` +
@@ -706,7 +688,7 @@ function renderHelp() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-plan-move],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
@@ -750,11 +732,6 @@ document.addEventListener("click", async (e) => {
   if (ds.subject) { go("curriculum", { subject: ds.subject }); return; }
   if (ds.mapSubject !== undefined) { S.map.subject = ds.mapSubject; keepScroll(renderMap); return; }
   if (ds.practiceSubject !== undefined) { S.pu.subject = ds.practiceSubject; keepScroll(drawPractice); return; }
-  if (ds.planMove !== undefined) {
-    const i = Number(ds.planMove), j = i + Number(ds.dir), rows = S.plan.rows;
-    if (j >= 0 && j < rows.length) { [rows[i], rows[j]] = [rows[j], rows[i]]; keepScroll(renderSettings); }
-    return;
-  }
   if (ds.setting) {
     await api("settings_action", { name: ds.setting });
     if (S.active === "settings") { const d = await api("settings"); if (d && S.active === "settings") { S.settings = d; keepScroll(renderSettings); } }
@@ -782,11 +759,6 @@ document.addEventListener("click", async (e) => {
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
     case "ledger": S.ledgerAll = !S.ledgerAll; keepScroll(renderCredits); break;
     case "range": S.range = rangeOf(ds.v); S.ledgerAll = false; keepScroll(renderCredits); break;
-    case "plan-save": {
-      const p = await api("plan_save", { subject: S.plan.subject, session_type: S.plan.session_type, rows: S.plan.rows });
-      if (p) { S.plan = p; keepScroll(renderSettings); toast("Session plan saved. New lessons use it."); }
-      break;
-    }
     case "profile-save": {
       const ok = await api("save_profile", { name: $("#pName").value.trim(), font_size: Number($("#pFont").value) || 11, date_format: $("#pDate").value });
       if (ok) toast("Display settings saved.");
@@ -822,10 +794,6 @@ document.addEventListener("change", async (e) => {
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
   else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }
   else if (ds.change === "hist-status") { S.hist.status = v; drawHistory(); }
-  else if (ds.change === "plan-subject" || ds.change === "plan-type") {
-    const p = await api("plan", { subject: ds.change === "plan-subject" ? v : S.plan.subject, session_type: ds.change === "plan-type" ? v : S.plan.session_type });
-    if (p) { S.plan = p; keepScroll(renderSettings); }
-  } else if (ds.planDo !== undefined) { S.plan.rows[Number(ds.planDo)].skip = !e.target.checked; keepScroll(renderSettings); }
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
