@@ -234,33 +234,6 @@ class FakeAdmin:
         return {"text": "BRIEF TEXT", "chars": 10, "examples": 1, "scope": 0}
 
 
-def test_studio_creates_the_charter_then_publishes_to_the_server(env, qapp, monkeypatch, tmp_path):
-    from app.core import content
-    from app.ui import premium_ui
-    db, paths, settings = env
-    content.save(settings, role="studio", folder=str(tmp_path))
-    ctx = AppContext(paths, settings, db)
-    said = []
-    for name in ("info", "warn"):
-        monkeypatch.setattr(premium_ui, name, lambda parent, title, text, _n=name: said.append((_n, text)))
-    monkeypatch.setattr(premium_ui, "ask", lambda *a, **k: True)
-    admin = FakeAdmin()
-    d = premium_ui.LessonsDialog(None, ctx, admin)
-    assert "no charter.json" in d.state.toPlainText().lower() or "charter.json" in d.state.toPlainText()
-    d._publish()                                                    # no charter yet: says what to do, sends nothing
-    assert admin.published is None and said[-1][0] == "warn" and "Create the charter" in said[-1][1]
-    d._create()
-    assert (tmp_path / "charter.json").exists() and "complete" in d.state.toPlainText()
-    d._create()                                                     # a second time never overwrites
-    assert said[-1][0] == "warn" and "already exists" in said[-1][1]
-    d._publish()
-    ch, objectives, counts = admin.published
-    assert admin.menu["subjects"] and "prerequisites" in admin.menu and "NOT sent" not in said[-1][1]
-    assert ch["rules"]["common"] and len(objectives) == len(curriculum.objectives(db)) and counts["objectives"] == len(objectives)
-    assert (settings.data["premium"]["lessons"]["version"]) == 3 and said[-1][0] == "info" and "v3" in said[-1][1]
-    d.refresh()
-    assert "Pictures store" in d.state.toPlainText() and "not switched on" in d.state.toPlainText()
-
 
 def test_the_learner_does_not_see_the_report_or_the_apps_own_requests():
     chat = [{"role": "assistant", "content": "Question?"}, {"role": "user", "content": "END SESSION"},

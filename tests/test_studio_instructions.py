@@ -17,14 +17,15 @@ class Server:
     """The server's side of the separate publishes, in memory."""
 
     def __init__(self, error=""):
-        self.parts, self.topics, self.error, self.sent = {}, {}, error, []
+        self.parts, self.topics, self.error, self.sent, self.images = {}, {}, error, [], set()
 
     def instructions(self):
         if self.error:
             raise PremiumError(self.error, "nope")
         return {**{p: ({"body": v[-1], "version": len(v), "published_at": 1, "kept": len(v)} if v else None)
-                   for p, v in ((p, self.parts.get(p)) for p in ("rules", "persona"))},
-                "topics": {k: {"mark": m, "published_at": 1} for k, m in self.topics.items()}, "layout": "LAYOUT"}
+                   for p, v in ((p, self.parts.get(p)) for p in ("rules", "persona", "pictures"))},
+                "topics": {k: {"mark": m, "published_at": 1} for k, m in self.topics.items()}, "layout": "LAYOUT",
+                "topics_undo": bool(self.sent), "picture_files": sorted(self.images)}
 
     def publish_part(self, part, body):
         self.parts.setdefault(part, []).append(dict(body))
@@ -34,6 +35,11 @@ class Server:
         self.sent.append([t["lo_code"] for t in topics])
         self.topics.update({t["lo_code"]: t["mark"] for t in topics})
         return len(topics)
+
+    def publish_visuals(self, index, files, progress=None):
+        self.sent_images = sorted(files)
+        self.images.update(files)
+        return self.publish_part("pictures", index)
 
 
 @pytest.fixture
@@ -88,6 +94,25 @@ def test_only_changed_topics_are_sent_with_the_owners_level_and_additions(studio
         studio.do_publish_notes()
     with pytest.raises(instructions.InstructionsError):
         studio.do_save_topic(code, "Genius", "")
+
+
+def test_lesson_visuals_publish_on_their_own_and_only_new_images_are_sent(studio, lib):
+    code = lib.curriculum()["objectives"][0]["lo_code"]
+    assert not studio.do_visuals_status()["changed"], "nothing to publish yet"
+    lib.add_picture(code, b"one", "A shop")
+    assert studio.do_visuals_status()["changed"]
+    studio.do_publish_visuals()
+    first = studio.client.sent_images
+    assert len(first) == 1 and studio.job["error"] == "" and not studio.do_visuals_status()["changed"]
+    lib.set_about(code, "About square numbers")
+    lib.add_picture(code, b"two", "A park")
+    studio.do_publish_visuals()
+    assert len(studio.client.sent_images) == 1 and studio.client.sent_images != first
+    index = studio.client.parts["pictures"][-1]
+    assert len(index["chapters"][code]) == 2 and index["about"] == {code: "About square numbers"}
+    assert "rules" not in studio.client.parts and not studio.client.sent, "nothing else was published"
+    with pytest.raises(api.ApiError, match="up to date"):
+        studio.do_publish_visuals()
 
 
 def test_a_server_that_is_not_updated_yet_is_said_plainly(studio):

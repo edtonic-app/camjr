@@ -6,11 +6,12 @@ import json
 import pytest
 
 from app.config import Paths, Settings
-from app.core import charter, content, curriculum, lesson_export, menu, repository, sessions
+from app.core import content, curriculum, lesson_export, menu, repository, sessions
 from app.db.connection import Database
 from app.premium.client import PremiumClient, PremiumError
 from app.premium.lesson import LessonChat
 from app.premium import device
+from app.studio import instructions
 from app.ui import web_api
 from test_lessons import _admin, _new_session, server  # noqa: F401 - server is a fixture
 from test_premium import _family
@@ -53,8 +54,8 @@ def test_a_new_computer_gets_its_topics_after_sign_in_and_can_start_a_lesson(env
     studio, _, studio_settings = env
     _prerequisite(studio, "DEMO-M1.2", "DEMO-M1.1")
     adm = _admin(server)
-    exp = lesson_export.build_export(studio, studio_settings)
-    done = adm.publish_lessons(charter.seed(), exp["objectives"], {}, menu=content.menu_export(studio))
+    adm._admin("PUT", "/v1/admin/lessons/instructions", {"part": "rules", "body": {**instructions.DEFAULTS, "check_wrong": False}})
+    done = adm.publish_topic_list(lesson_export.topic_list(studio), content.menu_export(studio))
     assert done["menu_sent"]
     st = adm.settings()
     for lv in st["levels"]:
@@ -96,8 +97,7 @@ def test_a_new_computer_gets_its_topics_after_sign_in_and_can_start_a_lesson(env
 
 def test_publishing_without_a_menu_says_there_is_none(env, server, tmp_path):  # noqa: F811
     studio, _, settings = env
-    exp = lesson_export.build_export(studio, settings)
-    assert not _admin(server).publish_lessons(charter.seed(), exp["objectives"], {})["menu_sent"]
+    assert not _admin(server).publish_topic_list(lesson_export.topic_list(studio))["menu_sent"]
     client = _family(server, tmp_path, "menu-pc-2")[0]
     with pytest.raises(PremiumError) as e:
         client.menu()

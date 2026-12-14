@@ -3,9 +3,8 @@ import json
 
 import pytest
 
-from app.core import charter, curriculum, lesson_export, lessonprompt, reportmap, repository
+from app.core import lessonprompt, reportmap, repository
 from app.core.repository import RepositoryError
-from test_lessons import _brief, _new_session, server  # noqa: F401 - the local credits server
 
 CODE = "DEMO-M1.1"
 GOOD = "".join(f"<{h}>\nMARK-{h}\n</{h}>\n" for h in lessonprompt.HEADINGS)
@@ -72,29 +71,3 @@ def test_an_answer_is_checked_and_replacing_an_approved_prompt_needs_a_reason(en
     assert lessonprompt.approved_codes(folder) == {CODE}
     with pytest.raises(RepositoryError):
         lessonprompt.approved(folder, "../x")
-
-
-def test_the_server_teaches_from_the_approved_prompt_and_leaves_other_objectives_alone(env, server, tmp_path):  # noqa: F811
-    from test_lessons import _admin
-    db, _, settings = env
-    folder = tmp_path / "master"
-    folder.mkdir()
-    settings.data["content"] = {"folder": str(folder)}
-    lessonprompt.approve(db, folder, CODE, GOOD)
-    exp = lesson_export.build_export(db, settings)
-    assert exp["counts"]["lesson_prompts"] == 1
-    with_prompt = [o for o in exp["objectives"] if "lesson_prompt" in o]
-    assert [o["lo_code"] for o in with_prompt] == [CODE]
-    ch = charter.seed() | {"lesson_rules": lessonprompt.SHARED_RULES}
-    adm = _admin(server)
-    adm.publish_lessons(ch, exp["objectives"], lesson_export.short_counts(exp["counts"]), lambda *_: None)
-    new = _brief(adm, db, _new_session(db))
-    assert "MARK-goal" in new and "MARK-mistakes" in new and "self-harm" in new and "<session_report>" in new
-    assert "<questions>" not in new and "solve it yourself" not in new and "Solve each question" not in new
-    assert "[example " not in new and "mastered" in new
-    other = _brief(adm, db, _new_session(db, code="DEMO-M1.2"))
-    assert "<questions>" in other and "MARK-goal" not in other
-    # a charter without the shared rules keeps the old brief
-    adm.publish_lessons(charter.seed(), exp["objectives"], {}, lambda *_: None)
-    assert "<questions>" in _brief(adm, db, _new_session(db))
-    assert curriculum.objective(db, lo_code=CODE)

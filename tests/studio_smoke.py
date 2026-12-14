@@ -105,7 +105,7 @@ check(until(lambda: js("document.body.dataset.ready") == "1"), "the new Studio s
 check(js("document.querySelectorAll('#tabs button').length") == 8, "updates, six tabs and pictures")
 check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
 shot("00-new-studio")
-for view, words in (("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Shared parts"), ("persona", "Communication and voice"), ("review", "Review required"), ("settings", "Maths test")):
+for view, words in (("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Tutor instructions"), ("persona", "The tutor's voice"), ("review", "Review required"), ("settings", "Maths test")):
     js(f"document.querySelector('[data-view={view}]').click()")
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
 check(until(lambda: js("!!document.querySelector('[data-act=maths-run]')")), "the maths test runs by itself from Settings")

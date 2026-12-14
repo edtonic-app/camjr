@@ -107,11 +107,10 @@ front, and asks the model (`POST /v1/lesson`, charged exactly like `/v1/chat`).
 - **Second database.** *Deploy credits server* creates a separate D1 database `camjr-lessons` (binding `LESSONS`,
   tables in `lessons_schema.sql`). It holds no student data. Run the workflow again after updating the repository
   and it is created and filled in for you.
-- **What is in it.** The tutor *charter* (the teaching wording, kept by the owner as `charter.json` in the Drive
-  master folder) and, per objective, the lesson content text. CamJr Studio sends both: *Settings > Premium tutor >
-  Lessons on the server... > Publish to server*. A publish is staged under a new version and becomes live only when
-  every part has arrived, so a failed upload changes nothing. *Preview a lesson brief* shows exactly what the server
-  would send the model for an objective.
+- **What is in it.** Only what CamJr Studio publishes, each part with its own button: the topic list, the tutor
+  instructions, the tutor's voice, each topic's lesson notes, and the lesson visuals. The server stitches the lesson
+  from these; the only wording in the code is the screen layout and the report's data format (`src/format.js`).
+  **Lessons need the tutor instructions to be published once.** A failed upload changes nothing.
 - **Free-plan limits.** D1 free: 5 GB in total, 500 MB per database, 5 million row reads a day. A lesson message reads
   one objective (a few rows, cached per Worker instance). Workers free: 100,000 requests a day. The free plan *stops*
   at its limits rather than billing; move to Workers Paid ($5 a month) once real students pay.
@@ -126,5 +125,5 @@ Nothing sends pictures to the tutor yet (item 3), so no R2 bucket is needed now.
 3. Add *Account · Workers R2 Storage · Edit* to your Cloudflare API token (the GitHub secret `CLOUDFLARE_API_TOKEN`).
 4. In `wrangler.toml` remove the `#` marks from the `[[r2_buckets]]` block and run *Deploy credits server* again.
 
-`GET /v1/health` then shows `"pictures": true`, and the Studio's *Lessons on the server* screen says the store is ready.
+`GET /v1/health` then shows `"pictures": true`.
 Until then `PUT /v1/admin/lessons/image` answers `no_pictures_store` and everything else works.

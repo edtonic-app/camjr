@@ -188,6 +188,13 @@ def same(rules: dict, live: dict | None) -> bool:
 
 
 # ------------------------------------------------------------------ each topic: notes, highest level, the owner's additions
+def objective_of(lib: Library, lo_code: str) -> dict:
+    o = next((o for o in lib.curriculum()["objectives"] if o["lo_code"] == lo_code), None)
+    if not o:
+        raise InstructionsError("That objective is not in the syllabus list.")
+    return o
+
+
 def topic(lib: Library, lo_code: str) -> dict:
     rec = lib.store.get("topicset", lo_code) or {}
     ai = (notes.get(lib, lo_code) or {}).get("top") or ""

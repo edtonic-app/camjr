@@ -202,14 +202,27 @@ class StudioClient(AdminClient):
         return self._admin("POST", "/v1/admin/lessons/instructions/undo", {"part": part})
 
     def publish_topics(self, topics: list[dict], progress=None) -> int:
-        """Changed topics only, 25 at a time."""
-        sent = 0
+        """Changed topics only, 25 at a time. The server keeps them as one publish, so Undo takes them all back."""
+        sent, batch = 0, None
         for i in range(0, len(topics), 25):
-            self._admin("PUT", "/v1/admin/lessons/topics", {"topics": topics[i:i + 25]})
+            body = {"topics": topics[i:i + 25], **({"batch": batch} if batch else {})}
+            batch = self._admin("PUT", "/v1/admin/lessons/topics", body).get("batch")
             sent += len(topics[i:i + 25])
             if progress:
                 progress(f"Sent {sent} of {len(topics)} topics")
         return sent
+
+    def undo_topics(self) -> dict:
+        return self._admin("POST", "/v1/admin/lessons/topics/undo", {})
+
+    def publish_visuals(self, index: dict, files: dict[str, str], progress=None) -> dict:
+        """The new images first, then the list that points to them: a stopped upload changes nothing."""
+        for n, (pid, path) in enumerate(files.items(), start=1):
+            if progress:
+                progress(f"Sending image {n} of {len(files)}")
+            data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+            self._admin("PUT", "/v1/admin/lessons/picture", {"id": pid, "data": data})
+        return self.publish_part("pictures", index)
 
     def preview(self, body: dict) -> dict:
         return self._admin("POST", "/v1/studio/preview", body)

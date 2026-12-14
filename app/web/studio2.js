@@ -2,12 +2,12 @@
 "use strict";
 
 const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
-  open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, mode: null, shared: null, chat: [], sim: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
+  open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
+const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
-  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions"]);
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -104,7 +104,6 @@ async function start() {
   $("#publish-btn").classList.toggle("hidden", !can("publish"));
   if (boot.job?.running) showJob(boot.job);
   showSync(boot.drive && boot.me.email ? { state: boot.sync.state, message: boot.sync.message || "Shared Drive" } : { message: "" });
-  S.mode = S.mode || boot.modes[0]?.id;
   await render();
   document.body.dataset.ready = "1";
 }
@@ -240,8 +239,7 @@ async function updatesView(main) {
       `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
   main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you publish.</span><span class="grow"></span>
       ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
-    ${maths}<div class="card" id="notes-publish"><span class="muted small">Looking at what is on the server…</span></div>${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}${opt("", "Old: seven-step plan", d.lesson_style)}</select>
-      <span class="small muted">Learners get it from your next Publish. Compare them first: Prompt Engineering, then Compare. Not used once the tutor instructions are published.</span></div></div>` : ""}<div id="run-report">${runReport(run)}</div>
+    ${maths}<div class="card" id="notes-publish"><span class="muted small">Looking at what is on the server…</span></div><div id="run-report">${runReport(run)}</div>
     <div class="card"><div class="tally"><span><b>${tally(["current"])}</b>Notes done</span><span><b>${tally(["new", "empty"])}</b>Not written yet</span>
       <span><b>${tally(["failed"])}</b>Rejected by check</span><span><b>${tally(["changed"])}</b>Material changed</span><span><b>${d.files.length}</b>Files to read</span></div>
       <p class="small muted">Everything listed below needs running. ${S.showAll ? "" : "What is already done is hidden."}</p>
@@ -262,8 +260,9 @@ async function notesPublishCard() {
   if (!d || !box) return;
   box.innerHTML = `<div class="bar" style="margin:0"><b>Lesson notes for learners</b><span class="small">${d.with_notes} topic(s) with notes</span>
       ${d.without_notes ? badge("changed", `Teaching without notes: ${d.without_notes}`) : ""}<span class="grow"></span>
-      ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-notes"${d.waiting ? "" : " disabled"}>Publish lesson notes${d.waiting ? ` (${d.waiting})` : ""}</button>` : ""}</div>
-    <div class="small muted">${d.offline ? esc(d.offline) : !d.rules_live ? "Learners use these once the tutor instructions are published (Prompt Engineering)." : d.waiting ? "Changed since the last publish." : "The server is up to date."}
+      ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-notes"${d.waiting ? "" : " disabled"}>Publish lesson notes${d.waiting ? ` (${d.waiting})` : ""}</button>` : ""}
+      ${can("publish") && d.can_undo ? `<button class="btn ghost" data-act="undo-notes">Undo last publish</button>` : ""}</div>
+    <div class="small muted">${d.offline ? esc(d.offline) : !d.rules_live ? "Lessons start once the tutor instructions are published (Prompt Engineering)." : d.waiting ? "Changed since the last publish." : "The server is up to date."}
       A topic without notes is still taught, from its goal alone.</div>`;
 }
 async function runBar() {
@@ -460,29 +459,21 @@ async function reviewView(main) {
       ${vals.map((v) => `<div class="bar" style="margin:2px 0"><button class="btn small" data-act="settle" data-kind="${esc(c.kind)}" data-id="${esc(c.rid)}" data-field="${esc(field)}" data-change="${esc(v.id)}">Keep this</button><span class="small">${esc(v.by)}: ${esc(typeof v.value === "string" ? v.value.slice(0, 160) : JSON.stringify(v.value).slice(0, 160))}</span></div>`).join("")}</div>`).join("")).join("")}</div>` : ""}
     <div class="card"><h2>${f.status ? esc(S.boot.words.status[f.status]) : "All files"}</h2>${table(d.rows)}</div>
     <div class="card"><h2>Papers without a mark scheme (${d.missing_ms.length})</h2>${table(d.missing_ms)}</div>
-    <div class="card"><h2>Syllabus matches to check (${d.matches})</h2>${table(d.matches_to_check)}</div>
-    <div class="card"><h2>Prompts not approved or changed (${d.prompts_waiting.length})</h2>${d.prompts_waiting.map((p) => `<div class="bar" style="margin:2px 0"><button class="btn small" data-act="open-prompt" data-id="${esc(p.lo_code)}" data-mode="${esc(p.mode)}">${esc(p.lo_code)} · ${esc(p.mode)}</button><span class="small muted">${esc((p.why || []).join(" ") || "Not approved yet")}</span></div>`).join("") || `<div class="muted">None.</div>`}</div>`;
+    <div class="card"><h2>Syllabus matches to check (${d.matches})</h2>${table(d.matches_to_check)}</div>`;
 }
 
 // ------------------------------------------------------------------ prompt engineering
 async function promptsView(main) {
   S.psubject = S.psubject || "MATH";
-  const d = await api("prompts", { subject: S.psubject });
-  if (!d) return;
-  S.pdata = d;
-  S.mode = d.modes.some((m) => m.id === S.mode) ? S.mode : d.modes[0].id;
-  const chapters = {};
-  d.objectives.forEach((o) => (chapters[o.chapter] ||= []).push(o));
-  const list = Object.entries(chapters).map(([key, los]) => branch(`p:${key}`, key.split(":").slice(1).join(":"), `
-      ${can("prompts_approve") ? `<button class="btn small ghost" data-act="approve-chapter" data-id="${esc(key)}">Approve drafts</button>` : ""}
-    ${los.map((o) => `<button class="lo${S.lo === o.lo_code ? " on" : ""}" data-act="lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
-      <span class="dots">${d.modes.map((m) => `<span class="dot ${o.states[m.id]}" title="${esc(m.name)}: ${o.states[m.id]}"></span>`).join("")}</span>
-      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`, { count: `${los.length}`, open: los.some((o) => o.lo_code === S.lo) })).join("");
+  const objectives = S.boot.objectives.filter((o) => o.subject === S.psubject);
+  if (S.lo && !objectives.some((o) => o.lo_code === S.lo)) S.lo = null;
+  const list = Object.entries(groupBy(objectives, (o) => o.chapter)).map(([key, los]) => branch(`p:${key}`, key.split(":").slice(1).join(":") || key,
+    los.map((o) => `<button class="lo${S.lo === o.lo_code ? " on" : ""}" data-act="lo" data-id="${esc(o.lo_code)}" title="${esc(o.lo_text)}"><b>${esc(o.lo_code)}</b>
+      <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join(""), { count: `${los.length}`, open: los.some((o) => o.lo_code === S.lo) })).join("");
   main.innerHTML = `<div class="bar"><h1>Prompt Engineering</h1>${subjectSelect("p-subject", S.psubject, false)}<span class="grow"></span>
-      <button class="btn${S.lo || S.shared !== null ? "" : " on"}" data-act="tutor">Tutor instructions</button><button class="btn" data-act="shared">Shared parts</button><button class="btn" data-act="modes">Learning modes</button></div>
+      <button class="btn${S.lo ? "" : " on"}" data-act="tutor">Tutor instructions</button></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet. Open Studio on the computer that holds your library.</div>`}</div><div id="prompt"></div></div>`;
-  if (S.shared !== null) sharedPanel();
-  else if (S.lo && d.objectives.some((o) => o.lo_code === S.lo)) await promptPanel();
+  if (S.lo) await topicPanel();
   else await instructionsPanel();
 }
 const when = (seconds) => day(seconds * 1000);
@@ -490,15 +481,15 @@ const liveLine = (live, offline, changed) => offline ? `<div class="flag">${esc(
   : `<div class="small muted">${live ? `On the server: version ${live.version}, published ${when(live.published_at)}.` : "Never published."} ${changed && live ? "Your wording here is different." : ""}</div>`;
 async function instructionsPanel() {
   const d = await api("instructions");
-  if (!d || !$("#prompt") || S.lo || S.shared !== null) return;
+  if (!d || !$("#prompt") || S.lo) return;
   S.instructions = d;
   const edit = can("prompts_edit"), ro = edit ? "" : " readonly";
   $("#prompt").innerHTML = `<div class="card"><div class="bar"><h2>Tutor instructions</h2>${badge(!d.live ? "draft" : d.changed ? "changed" : "approved", !d.live ? "Not published" : d.changed ? "Changed" : "Published")}<span class="grow"></span>
         ${edit ? `<button class="btn" data-act="save-instructions">Save draft</button>` : ""}
         ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-instructions">Publish tutor instructions</button>` : ""}
-        ${can("publish") && d.live ? `<button class="btn ghost" data-act="undo-part" data-id="rules">Undo last publish</button>` : ""}</div>
+        ${can("publish") && d.live?.kept > 1 ? `<button class="btn ghost" data-act="undo-part" data-id="rules">Undo last publish</button>` : ""}</div>
       ${liveLine(d.live, d.offline, d.changed)}
-      <p class="small">What every lesson is told. Publishing this changes only this: not the voice, not the lesson notes. Until it is published once, learners' lessons stay as they are now.</p>
+      <p class="small">What every lesson is told. Publishing this changes only this: not the voice, not the lesson notes. Lessons need this: until it is published once, the tutor does not answer.</p>
       <div class="small muted">Pick an objective on the left to set its highest level and additions, and to see exactly what is sent.</div></div>
     ${d.fields.map(([key, label, rows]) => `<div class="card"><label class="f">${esc(label)}</label><textarea data-r="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea>
       ${key === "check_wrong_text" ? `<label><input type="checkbox" id="r-check"${d.draft.check_wrong ? " checked" : ""}${edit ? "" : " disabled"}> Check again before ever telling a learner they are wrong</label>` : ""}</div>`).join("")}
@@ -531,78 +522,19 @@ const notesCard = (n) => `<div class="card" id="notes"><div class="bar"><h2>Less
   ${n.versions.length > 1 ? `<div class="small">Earlier versions: ${n.versions.filter((v) => v.n !== n.version).map((v) => `<button class="btn small ghost" data-act="restore-notes" data-n="${v.n}">Restore ${v.n} (${day(v.at)})</button>`).join(" ")}</div>` : ""}</div>`;
 const LEVELS = ["Remember", "Understand", "Apply", "Analyse", "Evaluate", "Create"];
 const topicCard = (t) => `<div class="card" id="topic"><div class="bar"><h2>This topic</h2><span class="grow"></span>
-    ${can("prompts_edit") ? `<button class="btn" data-act="save-topic">Save</button><button class="btn" data-act="preview-new">Show what learners will get</button>` : ""}</div>
+    ${can("prompts_edit") ? `<button class="btn" data-act="save-topic">Save</button><button class="btn" data-act="preview-new">Show what learners will get</button><button class="btn" data-act="try">Try it</button>` : ""}</div>
   <label class="f">Highest level the learner climbs to</label>
   <select id="t-top"${can("prompts_edit") ? "" : " disabled"}>${opt("", t.ai_top ? `As the AI suggests: ${t.ai_top}` : "Not suggested yet: Analyse", t.top)}${LEVELS.map((l) => opt(l, l, t.top)).join("")}</select>
   <label class="f">Your additions for this topic (they win over the AI's notes, and stay when the notes are written again)</label>
   <textarea id="t-add" rows="4"${can("prompts_edit") ? "" : " readonly"}>${esc(t.add)}</textarea>
   <div class="small muted">Saving keeps it in Studio. Learners get it when you press “Publish lesson notes” on Updates.</div></div>`;
-async function promptPanel() {
-  const [p, notes, topic] = await Promise.all([api("prompt", { lo_code: S.lo, mode: S.mode }), api("notes", { lo_code: S.lo }), api("topic", { lo_code: S.lo })]);
-  if (!p || !$("#prompt")) return;
-  S.prompt = p;
-  const edit = can("prompts_edit");
-  const byType = Object.fromEntries(p.parts.map((x) => [x.type, x]));
-  const parts = S.boot.types.map((t) => {
-    const have = byType[t.id], own = p.own[t.id];
-    const from = own ? "your own text for this objective" : !have ? "empty" : t.id === "curriculum" ? "built from the syllabus and approved material" : "shared part";
-    return `<details${own || t.id === "objective" ? " open" : ""}><summary>${esc(t.name)} <span class="muted small">· ${from}</span></summary>
-      ${!own && have ? `<pre>${esc(have.text)}</pre>` : ""}
-      ${edit && t.id !== "persona" ? `<textarea data-own="${t.id}" rows="${own ? 5 : 2}" placeholder="${t.id === "objective" ? "Instructions for this objective" : "Write here to replace this part for this objective only"}">${esc(own || "")}</textarea>` : ""}</details>`;
-  }).join("");
-  $("#prompt").innerHTML = `<div class="card"><div class="bar">${S.pdata.modes.map((m) => `<button class="btn small${m.id === S.mode ? " on" : ""}" data-act="mode" data-id="${esc(m.id)}">${esc(m.name)}</button>`).join("")}
-        <span class="grow"></span>${badge(p.state, { none: "Not started", draft: "Draft", approved: `Approved v${p.version}`, changed: `Approved v${p.version}, changed` }[p.state])}</div>
-      <div><b>${esc(S.lo)}</b> ${esc(loText(S.lo))}</div>${p.why.map((w) => `<div class="flag">⚠ ${esc(w)}</div>`).join("")}
-      <div class="bar" style="margin:10px 0 0">${edit ? `<button class="btn" data-act="save-prompt">Save draft</button>` : ""}
-        ${can("prompts_approve") ? `<button class="btn good" data-act="approve-prompt">Approve</button>` : ""}
-        ${edit ? `<button class="btn" data-act="exact">Show the older prompt</button><button class="btn" data-act="test">Test it</button><button class="btn gold" data-act="ways">Compare</button>` : ""}</div></div>
-    <div id="extra"></div>${topic ? topicCard(topic) : ""}
-    <div class="small muted" style="margin:0 0 8px">Once the tutor instructions are published, the parts below are no longer sent to learners. “Show the older prompt”, “Test it” and “Compare” use these older parts.</div>
-    ${p.full ? `<div class="card"><h2>Whole prompt, edited by hand</h2><textarea id="full" rows="22">${esc(p.full)}</textarea>
-        <div class="bar"><span class="small muted">Used as written. Shared parts are not added.</span><span class="grow"></span><button class="btn small bad" data-act="unfull">Go back to parts</button></div></div>`
-      : `<div class="card">${parts}</div><div class="card"><div class="bar"><h2>Assembled prompt</h2><span class="grow"></span>${edit ? `<button class="btn small" data-act="edit-full">Edit the whole prompt by hand</button>` : ""}</div><pre>${esc(p.assembled)}</pre></div>`}
-    ${notes ? notesCard(notes) : ""}
-    <div class="card"${notes?.text ? " hidden" : ""}><h2>Material used (${p.used.length}) and left out (${p.unused.length})</h2>
-      <table><tr><th>From</th><th>Text</th><th>Used?</th></tr>${[...p.used, ...p.unused].map((u) => `<tr><td class="small">${esc(u.title)}${u.page ? ", p" + u.page : ""}</td><td class="small">${esc(u.text)}</td>
-        <td class="small">${u.reason ? `<span class="flag">${esc(u.reason)}</span>` : "Used"}</td></tr>`).join("")}</table></div>
-    ${versions("prompt", `${S.lo}|${S.mode}`, p.versions)}`;
-  if (S.compareOpen === S.lo) await showCompare();
+async function topicPanel() {
+  const lo = S.lo;
+  const [notes, topic] = await Promise.all([api("notes", { lo_code: lo }), api("topic", { lo_code: lo })]);
+  if (lo !== S.lo || !$("#prompt")) return;
+  $("#prompt").innerHTML = `<div class="card"><b>${esc(lo)}</b> ${esc(loText(lo))}</div>${topic ? topicCard(topic) : ""}<div id="extra"></div>${notes ? notesCard(notes) : ""}`;
 }
-function versions(kind, rid, list) {
-  if (!list.length) return "";
-  return `<div class="card"><h2>Versions</h2>${[...list].reverse().map((v) => `<div class="bar" style="margin:2px 0"><span>Version ${v.n} · ${day(v.at)} · ${esc(v.by)}</span><span class="grow"></span>
-    <button class="btn small" data-act="compare" data-kind="${kind}" data-id="${esc(rid)}" data-n="${v.n}">Compare with draft</button>
-    <button class="btn small" data-act="restore" data-kind="${kind}" data-id="${esc(rid)}" data-n="${v.n}">Restore</button></div>`).join("")}</div>`;
-}
-function sharedPanel() {
-  const types = S.boot.types.filter((t) => t.shared);
-  const key = S.shared || "general||";
-  const [type, subject, mode] = key.split("|");
-  const have = S.pdata.shared.find((s) => s.id === key);
-  $("#prompt").innerHTML = `<div class="card"><div class="bar"><h2>Shared parts</h2><span class="grow"></span><button class="btn small ghost" data-act="shared-close">Close</button></div>
-    <p class="small muted">Written once, approved once, used by every objective they apply to. A part for one subject or mode wins over the general one.</p>
-    <div class="bar"><select id="s-type" aria-label="Part">${types.map((t) => opt(t.id, t.name, type)).join("")}</select>
-      <select id="s-subject" aria-label="Subject">${opt("", "All subjects", subject)}${Object.entries(S.boot.subjects).map(([k, v]) => opt(k, v, subject)).join("")}</select>
-      <select id="s-mode" aria-label="Mode">${opt("", "All modes", mode)}${S.pdata.modes.map((m) => opt(m.id, m.name, mode)).join("")}</select>
-      ${have ? badge(!have.approved ? "draft" : have.changed ? "changed" : "approved", !have.approved ? "Draft" : have.changed ? "Changed since approval" : `Approved v${have.approved}`) : ""}</div>
-    <textarea id="s-text" rows="14">${esc(have?.text || "")}</textarea>
-    <div class="bar" style="margin-top:8px">${can("prompts_edit") ? `<button class="btn" data-act="save-shared">Save draft</button>` : ""}
-      ${can("prompts_approve") && have ? `<button class="btn good" data-act="approve-shared" data-id="${esc(key)}">Approve</button>` : ""}<span class="grow"></span>
-      ${can("prompts_edit") && !S.pdata.shared.length ? `<button class="btn" data-act="seed">Start from the old lesson wording</button>` : ""}</div></div>
-    <div class="card"><h2>Written so far</h2>${S.pdata.shared.map((s) => `<button class="lo" data-act="shared-open" data-id="${esc(s.id)}">${esc(types.find((t) => t.id === s.type)?.name)} · ${esc(s.subject ? subjectName(s.subject) : "all subjects")} · ${esc(s.mode || "all modes")}
-      ${badge(!s.approved ? "draft" : s.changed ? "changed" : "approved", !s.approved ? "Draft" : s.changed ? "Changed" : "Approved")}</button>`).join("") || `<div class="muted">Nothing yet.</div>`}</div>
-    <div id="extra"></div>${have ? versions("shared", key, have.versions) : ""}`;
-}
-function modesDialog() {
-  const rows = [...S.pdata.modes, { id: "", name: "", session_types: [], material: true }];
-  modal(`<h2>Learning modes</h2><p class="small muted">Each kind of lesson the learner's app starts uses the mode ticked for it. Clear a name to remove a mode.</p>
-    <table><tr><th>Name</th>${S.boot.session_types.map((t) => `<th>${esc(t)}</th>`).join("")}<th>Uses material</th></tr>
-    ${rows.map((m) => `<tr data-modeid="${esc(m.id)}"><td><input value="${esc(m.name)}" placeholder="New mode"></td>${S.boot.session_types.map((t) => `<td><input type="checkbox" data-t="${t}"${m.session_types.includes(t) ? " checked" : ""} aria-label="${t}"></td>`).join("")}
-      <td><input type="checkbox" data-material${m.material ? " checked" : ""} aria-label="Uses material"></td></tr>`).join("")}</table>
-    <div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="save-modes">Save</button></div>`);
-}
-// Compare: the same messages taught four ways, side by side
-const COMPARE_SAID = "I am ready.\nI do not know what this means.\nWhy?\nGive me one to try.";
+/** A test chat shows the reply the way the learner's screen would split it: spoken line, then the notebook. */
 function tutorSaid(text) {
   const say = /<say>([\s\S]*?)(?:<\/say>|(?=<notebook)|(?=<state>)|$)/.exec(text), page = /<notebook[^>]*>([\s\S]*?)(?:<\/notebook>|(?=<state>)|(?=<say>)|$)/.exec(text);
   const spoken = (say?.[1] || "").trim();
@@ -615,64 +547,37 @@ function tutorSaid(text) {
   return `<div>${words ? esc(spoken) : "<i>No speech tags</i>"} <span class="small muted">(${words} words)</span></div>
     ${rest ? `<div class="flag">Written outside the tags:<br>${esc(rest)}</div>` : ""}${screen ? `<pre>${esc(screen)}</pre>` : ""}`;
 }
-function compareResults(r) {
-  if (!r?.columns) return "";
-  return `<p class="small muted">Run ${day(r.at)} · cost about ${rs(r.cost_inr)} · ${r.level ? `learners on ${esc(r.level)} · ` : ""}${r.model ? esc(r.model) : "usual test model"}</p>
-    <div class="compare">${r.columns.map((c) => `<div class="card"><h2>${esc(c.label)}</h2>
-      <div class="small muted">${c.chars ? `${c.chars.toLocaleString("en-IN")} characters sent each turn` : ""}</div>
-      ${c.turns.map((t) => `<div class="turn"><div class="me">${esc(t.you)}</div>${tutorSaid(t.tutor)}</div>`).join("")}
-      ${c.error ? `<div class="flag">${esc(c.error)}</div>` : ""}</div>`).join("")}</div>`;
-}
-async function showCompare() {
-  const lo = S.lo, last = await api("last_ways", { lo_code: lo }), choice = await api("ways_models", { lo_code: lo });
-  if (lo !== S.lo || !$("#extra")) return;
-  S.compareOpen = lo;
-  const models = choice?.models || [["", "Studio's usual test model"]];
-  $("#extra").scrollIntoView?.({ block: "nearest" });
-  $("#extra").innerHTML = `<div class="card"><h2>Compare on ${esc(lo)}</h2>
-    <p class="small muted">The same messages go to the old lesson, and to the lean lesson with notes, textbook pieces and both. Read them side by side. Learners are not affected. It uses AI credit.</p>
-    <label class="f">What the student says, one message per line (up to 6)</label>
-    <textarea id="cmp-said" rows="5">${esc(S.cmpSaid ?? last?.messages?.join("\n") ?? COMPARE_SAID)}</textarea>
-    <div class="bar"><select id="cmp-model">${models.map(([v, label]) => opt(v, label, S.cmpModel ?? models[0][0])).join("")}</select>
-      <button class="btn gold" data-act="ways-run">Run the comparison</button></div>${choice?.problem ? `<div class="flag">${esc(choice.problem)}</div>` : ""}${compareResults(last)}</div>`;
-}
+const chatLine = (m) => (m.role === "user" ? `<div class="me">${esc(m.content)}</div>` : `<div>${tutorSaid(m.content)}</div>`);
 const chatBox = (id, history, act, title) => `<div class="card"><div class="bar"><h2>${title}</h2><span class="grow"></span><button class="btn small ghost" data-act="clear-chat">Start again</button></div>
-  <div class="chat">${history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("")}</div>
+  <div class="chat">${history.map(chatLine).join("")}</div>
   <div class="bar" style="margin:8px 0 0"><input id="${id}" class="grow" placeholder="Type as the learner would" style="flex:1" data-enter="${act}"><button class="btn gold" data-act="${act}">Send</button></div>
   <div class="small muted">A test only: nothing live changes. Each reply costs a little.</div></div>`;
 
 // ------------------------------------------------------------------ tutor persona
 async function personaView(main) {
-  const p = await api("persona");
-  if (!p) return;
-  S.persona = p;
   const voice = await api("voice");
   if (!voice || S.view !== "persona") return;
   const edit = can("persona_edit");
-  const d = p.draft, ro = edit ? "" : " readonly";
-  const rows = (s) => Math.min(14, Math.max(3, String(s || "").split("\n").length + 1));
-  const section = ([key, title, fields]) => `<div class="card"><h2>${esc(title)}</h2>${fields.map(([f, label]) => `<label class="f">${esc(label)}</label><textarea data-p="${key}.${f}" rows="${rows(d[key][f])}"${ro}>${esc(d[key][f])}</textarea>`).join("")}</div>`;
-  const voiceCard = `<div class="bar"><h1>Tutor Persona</h1></div>
+  main.innerHTML = `<div class="bar"><h1>Tutor Persona</h1></div>
     <div class="card"><div class="bar"><h2>The tutor's voice</h2>${badge(!voice.live ? "draft" : voice.changed ? "changed" : "approved", !voice.live ? "Not published" : voice.changed ? "Changed" : "Published")}<span class="grow"></span>
         ${edit ? `<button class="btn" data-act="save-voice">Save draft</button>` : ""}
         ${can("publish") && !voice.offline ? `<button class="btn gold" data-act="publish-voice">Publish voice</button>` : ""}
         ${can("publish") && voice.live ? `<button class="btn ghost" data-act="undo-part" data-id="persona">Undo last publish</button>` : ""}</div>
       ${liveLine(voice.live, voice.offline, voice.changed)}
       <p class="small">Only how the tutor sounds. Rules about teaching are on Prompt Engineering.${voice.rules_live ? "" : " Learners hear it once the tutor instructions are published there."}</p>
-      <textarea id="voice" rows="10"${ro}>${esc(voice.text)}</textarea></div>`;
-  main.innerHTML = `${voiceCard}<details${voice.rules_live ? "" : " open"}><summary>The older persona: used only until the tutor instructions are published</summary><div class="bar"><h2>Older persona</h2>${badge(!p.approved ? "draft" : p.changed ? "changed" : "approved", !p.approved ? "Not approved yet" : p.changed ? `Approved v${p.approved}, changed` : `Approved v${p.approved}`)}<span class="grow"></span>
-      ${edit ? `<button class="btn" data-act="save-persona">Save draft</button>` : ""}${can("persona_approve") ? `<button class="btn good" data-act="approve-persona">Approve</button>` : ""}</div>
-    <div class="split"><div><div class="small muted" style="margin:0 0 8px">Only what changes how the tutor teaches and talks goes here. Empty boxes add nothing to the prompt.</div>${p.sections.map(section).join("")}</div>
-      <div>${can("persona_edit", "prompts_edit") ? chatBox("sim", S.sim, "sim-send", "Try a conversation") : ""}
-        <div class="card"><h2>What the AI is told</h2><pre>${esc(p.text || "Fill in the persona and save.")}</pre></div><div id="extra"></div>${versions("persona", "tutor", p.versions)}</div></div></details>`;
+      <textarea id="voice" rows="10"${edit ? "" : " readonly"}>${esc(voice.text)}</textarea></div>`;
 }
-function personaValues() {
-  const data = {};
-  $$("[data-p]").forEach((e) => { const [k, f] = e.dataset.p.split("."); (data[k] ||= {})[f] = e.value; });
-  return data;
+/** Lesson visuals have their own Publish and Undo: only images the server does not hold yet are sent. */
+async function visualsPublishCard() {
+  const d = await api("visuals_status");
+  const box = $("#visuals-publish");
+  if (!d || !box) return;
+  box.innerHTML = `<div class="bar" style="margin:0"><b>Lesson visuals for learners</b><span class="small">${d.pictures} picture(s), ${d.infographs} infographic(s), ${d.about} description(s) here</span><span class="grow"></span>
+      ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-visuals"${d.changed ? "" : " disabled"}>Publish lesson visuals</button>` : ""}
+      ${can("publish") && d.live ? `<button class="btn ghost" data-act="undo-part" data-id="pictures">Undo last publish</button>` : ""}</div>
+    ${liveLine(d.live, d.offline, d.changed)}
+    ${d.missing ? `<div class="flag">${d.missing} picture file(s) have not arrived on this computer yet.</div>` : ""}`;
 }
-
-// ------------------------------------------------------------------ lesson visuals: pictures, one-page infographic and plain words for each objective
 const FILTERS = [["pic", "Pictures"], ["info", "Infographic"], ["words", "What it is about"]];
 async function picturesView(main) {
   const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
@@ -692,10 +597,12 @@ async function picturesView(main) {
       <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`,
     { count: `${total(items)} picture(s)`, open: items.some((o) => o.lo_code === S.piclo) || Object.keys(chapters).length === 1 })).join("");
   const filters = FILTERS.map(([k, name]) => `<label class="small">${name} <select data-pf="${k}">${opt("", "All", S.pf[k])}${opt("has", "Has", S.pf[k])}${opt("none", "Missing", S.pf[k])}</select></label>`).join(" ");
-  main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. They go out when you publish.</span></div>
+  main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. Learners get them when you press Publish lesson visuals.</span></div>
+    <div class="card" id="visuals-publish"><span class="muted small">Looking at what is on the server…</span></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
     <div class="bar">${filters} <span class="small muted">● done, ○ missing: infographic, words. Number: pictures. Showing ${los.length} of ${all.length}.</span></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">${all.length ? "Nothing matches these filters." : "No syllabus yet."}</div>`}</div><div id="pic-panel"></div></div>`;
+  visualsPublishCard();
   const lo = all.find((o) => o.lo_code === S.piclo);
   if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get briefs to paste into an image AI.</div>`; return; }
   const [b, inf] = await Promise.all([api("picture_prompt", { lo: lo.lo_code, angle: S.angle }), api("infograph_prompt", { lo: lo.lo_code })]);
@@ -771,7 +678,7 @@ async function settingsView(main) {
       <p class="small muted">${S.boot.drive ? "Type their Google email, tick a role and press Invite, then send them the message. There is nothing to share in Drive. To change someone's role, press Invite again with the new ticks."
         : me.owner ? "Connect your Google Drive first (above), so that the people you invite only have to sign in." : "The owner has not connected the shared Drive yet."}</p></div>` : ""}
     ${conf ? `<div class="card"><h2>AI</h2><label class="f">Most Studio may spend on AI in a month (₹)</label><input id="cap" value="${esc(conf.cap_inr)}" size="8">
-      <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, simulate, exam_style, notes, notes_check; add /MATH, /SCI or /ENG for one subject. A choice made on Updates wins over this.</label>
+      <label class="f">Models. One per line: job = model. Jobs: default, extract, mapping, generate, prompt_test, exam_style, notes, notes_check; add /MATH, /SCI or /ENG for one subject. A choice made on Updates wins over this.</label>
       <textarea id="models" rows="4">${esc(models.map(([k, v]) => `${k} = ${v}`).join("\n"))}</textarea>
       <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="save-ai">Save</button></div></div>
     <div class="card"><h2>What each role may do</h2><table><tr><th></th>${roles.map((r) => `<th>${esc(roleName(r))}</th>`).join("")}</tr>
@@ -793,11 +700,6 @@ const VIEWS = { updates: updatesView, qp: libraryView, textbook: libraryView, wo
 // ------------------------------------------------------------------ actions
 const done = async (promise, message) => { const r = await promise; if (r !== null) { if (message) toast(message); S.dirty = false; await render(); } return r; };
 const job = async (action, args) => { const r = await api(action, args); if (r && r !== true) showJob(r); return r; };
-const ownValues = () => Object.fromEntries($$("[data-own]").map((e) => [e.dataset.own, e.value]));
-async function savePrompt(full) {
-  const text = full !== undefined ? full : $("#full") ? $("#full").value : undefined;
-  return api("save_prompt", { lo_code: S.lo, mode: S.mode, own: $("[data-own]") ? ownValues() : null, full: text ?? null });
-}
 async function chat(key, action, args, input) {
   const history = S[key], text = val(input);
   if (!text || S.sending) return;
@@ -809,14 +711,20 @@ async function chat(key, action, args, input) {
   S.sending = false;
   if (r) history.push({ role: "assistant", content: r.text }); else history.pop();
   const box = $("#" + input)?.closest(".card").querySelector(".chat");
-  if (box) box.innerHTML = history.map((m) => `<div class="${m.role === "user" ? "me" : ""}">${esc(m.content)}</div>`).join("");
+  if (box) box.innerHTML = history.map(chatLine).join("");
+}
+
+async function saveTopic() {
+  if (!can("prompts_edit")) return true;
+  const ok = await api("save_topic", { lo_code: S.lo, top: $("#t-top").value, add: $("#t-add").value });
+  if (ok !== null) S.dirty = false;
+  return ok !== null;
 }
 
 const ACT = {
   go: async (el) => {
-    const extra = el.dataset.view === "prompts" ? { shared: null } : {};
     if (S.legacy) { S.legacy = null; await raw("studio_home", {}); const boot = await api("boot"); if (boot) S.boot = boot; }
-    go(el.dataset.view, extra);
+    go(el.dataset.view);
   },
   none: () => {},
   close: closeModal,
@@ -915,39 +823,10 @@ const ACT = {
   },
   status: (el) => { S.filters.status = S.filters.status === el.dataset.id ? "" : el.dataset.id; render(); },
   settle: (el) => done(api("settle", { kind: el.dataset.kind, rid: el.dataset.id, field: el.dataset.field, change: el.dataset.change })),
-  "open-prompt": (el) => { const o = S.boot.objectives.find((x) => x.lo_code === el.dataset.id); go("prompts", { lo: el.dataset.id, mode: el.dataset.mode, psubject: o?.subject, shared: null }); },
-  lo: (el) => { if (S.lo !== el.dataset.id) S.cmpSaid = undefined; S.lo = el.dataset.id; S.shared = null; S.chat = []; S.dirty = false; render(); },
-  mode: (el) => { S.mode = el.dataset.id; S.chat = []; S.dirty = false; promptPanel(); },
-  "save-prompt": () => done(savePrompt(), "Draft saved."),
-  "approve-prompt": async () => {
-    if (can("prompts_edit") && S.dirty && (await savePrompt()) === null) return;
-    const r = await api("approve_prompts", { targets: [[S.lo, S.mode]] });
-    if (r) { toast(r.problems.join(" ") || "Approved. It reaches learners when you publish."); S.dirty = false; render(); }
-  },
-  "approve-chapter": (el) => {
-    const targets = S.pdata.objectives.filter((o) => o.chapter === el.dataset.id).flatMap((o) => S.pdata.modes.map((m) => [o.lo_code, m.id]));
-    ask("Approve every prompt of this chapter?", `${targets.length} prompts (each objective in each mode) are approved as they are now.`, "Approve", async () => {
-      const r = await api("approve_prompts", { targets });
-      if (r) { toast(`${r.approved} approved. ${r.problems.join(" ")}`); render(); }
-    });
-  },
-  "edit-full": () => done(savePrompt(S.prompt.assembled)),
-  unfull: () => ask("Go back to parts?", "Your hand-edited text is dropped from the draft. Approved versions stay.", "Go back", () => done(api("save_prompt", { lo_code: S.lo, mode: S.mode, full: "" }))),
-  exact: async () => {
-    if (S.dirty && (await savePrompt()) === null) return;
-    S.dirty = false;
-    const text = await api("exact_prompt", { lo_code: S.lo, mode: S.mode });
-    if (text) modal(`<h2>The older prompt</h2><p class="small muted">With a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
-  },
-  test: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; $("#extra").innerHTML = chatBox("pt", S.chat, "test-send", "Test this draft"); $("#pt").focus(); },
-  "test-send": () => chat("chat", "test_prompt", { lo_code: S.lo, mode: S.mode }, "pt"),
-  ways: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; await showCompare(); },
-  "ways-run": () => {
-    S.cmpSaid = val("cmp-said"); S.cmpModel = $("#cmp-model").value;
-    return job("compare_ways", { lo_code: S.lo, mode: S.mode, messages: S.cmpSaid.split("\n").filter((l) => l.trim()), model: S.cmpModel });
-  },
-  "sim-send": () => chat("sim", "simulate", {}, "sim"),
-  tutor: () => { S.lo = null; S.shared = null; S.dirty = false; render(); },
+  lo: (el) => { if (S.dirty) { ask("Leave without saving?", "Your edits on this screen are not saved.", "Leave", () => { S.dirty = false; ACT.lo(el); }); return; } S.lo = el.dataset.id; S.chat = []; render(); },
+  try: async () => { if (!(await saveTopic())) return; $("#extra").innerHTML = chatBox("pt", S.chat, "try-send", "Try this topic"); $("#pt").focus(); },
+  "try-send": () => chat("chat", "try_lesson", { lo_code: S.lo }, "pt"),
+  tutor: () => { S.lo = null; S.dirty = false; render(); },
   "save-instructions": () => done(saveInstructions(), "Draft saved. Learners get it when you press Publish tutor instructions."),
   "publish-instructions": async () => { if ((await saveInstructions()) !== null) await publishInstructions(false); },
   "save-voice": () => done(api("save_voice", { text: $("#voice").value }), "Draft saved."),
@@ -956,39 +835,22 @@ const ACT = {
     S.dirty = false;
     done(api("publish_voice"), "Voice published.");
   },
-  "undo-part": (el) => ask("Undo the last publish?", el.dataset.id === "rules"
-    ? "The server goes back to the tutor instructions published before. If there were none, lessons go back to the way they were."
-    : "The server goes back to the voice published before.", "Undo", () => done(api("undo_part", { part: el.dataset.id }), "Undone.")),
+  "undo-part": (el) => ask("Undo the last publish?", {
+    rules: "The server goes back to the tutor instructions published before.",
+    persona: "The server goes back to the voice published before. If there was none, the tutor has no set voice.",
+    pictures: "The server goes back to the lesson visuals published before. If there were none, learners get no visuals.",
+  }[el.dataset.id], "Undo", () => done(api("undo_part", { part: el.dataset.id }), "Undone.")),
+  "publish-visuals": () => ask("Publish lesson visuals?", "Learners get the pictures, infographics and descriptions as they are here. Nothing else is published.", "Publish", () => job("publish_visuals")),
+  "undo-notes": () => ask("Undo the last notes publish?", "Every topic in that publish goes back to what learners had before.", "Undo", () => done(api("undo_notes"), "Undone.")),
   "publish-notes": () => ask("Publish lesson notes?", "Learners get the changed notes, levels and your additions for these topics. Nothing else is published.", "Publish", () => job("publish_notes")),
-  "save-topic": () => done(api("save_topic", { lo_code: S.lo, top: $("#t-top").value, add: $("#t-add").value }), "Saved in Studio. Publish lesson notes on Updates to send it."),
+  "save-topic": () => done(saveTopic(), "Saved in Studio. Publish lesson notes on Updates to send it."),
   "preview-new": async () => {
     const lo = S.lo;
+    if (!(await saveTopic())) return;
     const text = await api("preview_instructions", { lo_code: lo });
     if (text) modal(`<h2>What learners will get for ${esc(lo)}</h2><p class="small muted">Your wording as it is now, published or not, for a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
-  "clear-chat": (el) => { S.chat.length = 0; S.sim.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
-  shared: () => { S.shared = "general||"; S.dirty = false; sharedPanel(); },
-  "shared-close": () => { S.shared = null; S.dirty = false; render(); },
-  "shared-open": (el) => { S.shared = el.dataset.id; S.dirty = false; sharedPanel(); },
-  "save-shared": async () => { const [t, s, m] = [val("s-type"), val("s-subject"), val("s-mode")]; S.shared = `${t}|${s}|${m}`; done(api("save_shared", { type: t, subject: s, mode: m, text: $("#s-text").value }), "Draft saved."); },
-  "approve-shared": (el) => done(api("approve_shared", { id: el.dataset.id }), "Approved. It applies to every objective that uses it, from the next publish."),
-  seed: () => done(api("seed_shared"), "Drafts made. Read each one, then approve."),
-  modes: modesDialog,
-  "save-modes": async () => {
-    const modes = $$("#modal tr[data-modeid]").map((tr) => ({ id: tr.dataset.modeid, name: $("input", tr).value.trim(), material: $("[data-material]", tr).checked,
-      session_types: $$("[data-t]:checked", tr).map((e) => e.dataset.t) })).filter((m) => m.name);
-    if (await api("save_modes", { modes })) { closeModal(); render(); }
-  },
-  compare: async (el) => {
-    const text = await api("compare", { kind: el.dataset.kind, rid: el.dataset.id, a: Number(el.dataset.n), b: 0 });
-    if (text !== null) modal(`<h2>Version ${esc(el.dataset.n)} against the draft</h2><pre>${esc(typeof text === "string" && text ? text : "No difference.")}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
-  },
-  restore: (el) => ask("Restore this version?", "It becomes your draft. Approve it to make it live.", "Restore", () => done(api("restore", { kind: el.dataset.kind, rid: el.dataset.id, n: Number(el.dataset.n) }))),
-  "save-persona": () => done(api("save_persona", { data: personaValues() }), "Draft saved."),
-  "approve-persona": async () => {
-    if (can("persona_edit") && S.dirty && (await api("save_persona", { data: personaValues() })) === null) return;
-    done(api("approve_persona"), "Approved. It reaches learners when you publish.");
-  },
+  "clear-chat": (el) => { S.chat.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
   "info-copy": async () => { if (await api("copy_infograph_prompt", { lo: S.piclo })) toast("Copied. Paste it into your image AI, then come back and press Paste infographic."); },
@@ -1036,7 +898,7 @@ const ACT = {
     const n = await api("notes", { lo_code: el.dataset.id });
     if (n) modal(`<h2>${esc(el.dataset.id)} ${esc(loText(el.dataset.id))}</h2>${notesCard({ ...n, versions: [] })}<div class="bar"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
-  "restore-notes": (el) => ask("Restore these notes?", "They replace the current notes. Learners get them when you next publish.", "Restore", () => done(api("restore_notes", { lo_code: S.lo, n: Number(el.dataset.n) }))),
+  "restore-notes": (el) => ask("Restore these notes?", "They replace the current notes. Learners get them when you next press Publish lesson notes.", "Restore", () => done(api("restore_notes", { lo_code: S.lo, n: Number(el.dataset.n) }))),
   "use-suggested": async () => {
     const jobs = Object.fromEntries(S.udata.ai.jobs.map((j) => [j.key, { model: j.suggested, thinking: j.thinking }]));
     if (await api("save_ai_choice", { jobs })) render();
@@ -1048,7 +910,7 @@ const ACT = {
     if (S.boot.drive && !(await api("sync_wait"))) return;
     const s = await api("publish_summary");
     if (!s) return;
-    ask("Publish to learners?", `Objectives: ${s.objectives}\nWith new material from Studio: ${s.studio_content} (the rest keep what they have today)\nWith an approved Studio prompt: ${s.studio_prompts}\nWith lesson notes: ${s.notes}\nPictures: ${s.pictures}\n\nThe new set goes live only when all of it has arrived.`, "Publish", () => job("publish"));
+    ask("Publish the topic list?", `${s.objectives} objectives: the subjects, topics, their wording and what comes before what.\n\nNothing else is sent. It goes live only when all of it has arrived.`, "Publish", () => job("publish"));
   },
 };
 
@@ -1064,10 +926,6 @@ document.addEventListener("toggle", (e) => {
 }, true);
 document.addEventListener("change", async (e) => {
   if (e.target.id === "u-all") { S.showAll = e.target.checked; render(); return; }
-  if (e.target.id === "u-style") {
-    if ((await api("save_lesson_style", { style: e.target.value })) !== null) toast("Saved. Learners get it when you next press Publish.");
-    render(); return;
-  }
   if (e.target.dataset.job) {
     const jobs = Object.fromEntries(S.udata.ai.jobs.map((j) => [j.key, { model: j.model, thinking: j.thinking }]));
     jobs[e.target.dataset.job][e.target.dataset.what] = e.target.value;
@@ -1080,10 +938,9 @@ document.addEventListener("change", async (e) => {
   if (id === "f-subject") { S.subject = e.target.value; render(); }
   else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }
   else if (["r-subject", "r-type", "r-assigned", "r-since"].includes(id)) { S.filters[id.slice(2)] = e.target.value; render(); }
-  else if (["s-type", "s-subject", "s-mode"].includes(id)) { S.shared = `${val("s-type")}|${val("s-subject")}|${val("s-mode")}`; S.dirty = false; sharedPanel(); }
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("[data-f], [data-own], [data-p], [data-r], #voice, #t-add, #t-top, #r-check, #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
+  if (e.target.matches("[data-f], [data-r], #voice, #t-add, #t-top, #r-check") && !e.target.closest("#modal")) S.dirty = true;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });
 document.addEventListener("keydown", (e) => {

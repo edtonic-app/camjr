@@ -1,10 +1,10 @@
-"""Prompts, persona, publishing, accounts and the screens' API, against the real server code (local copy)."""
+"""Publishing, accounts and the screens' API, against the real server code (local copy)."""
 import json
 import shutil
 
 import pytest
 
-from app.studio import accounting, api, extract, mapping, persona, prompts, publish
+from app.studio import accounting, api, extract, mapping
 from app.core import chapter_pictures
 from app.premium.client import PremiumError
 from app.studio.client import StudioClient
@@ -17,112 +17,6 @@ def ready(lib, tmp_path):
     mapping.suggest(lib, r["id"], FakeAI({"items": [{"id": f"i{n}", "outcomes": ["9Ni.01"], "confidence": "high"} for n in (1, 2, 3)]}))
     return r
 
-
-def tutor(lib):
-    persona.save(lib, {"voice": {"character": "CALM-TUTOR"}})
-    persona.approve(lib)
-
-
-def test_the_persona_starts_filled_with_voice_and_guardrails_only(lib):
-    text = persona.render(persona.draft(lib))
-    assert "Communication and voice:" in text and "Behavioural guardrails:" in text
-    assert "Be genuinely smart:" in text and "Never stubborn:" in text and "Limits that never bend:" in text
-    assert "If the learner is upset or unsafe:" in text
-    for gone in ("Big Five", "Core identity", "Backstory", "Physiology", "appearance", "Openness"):
-        assert gone.lower() not in text.lower()
-    assert [s[0] for s in persona.SECTIONS] == ["voice", "guardrails"]
-
-
-def test_an_emptied_persona_field_adds_nothing_and_old_fields_are_ignored(lib):
-    persona.save(lib, {"voice": {"character": "", "smart": "", "conversation": "", "flexible": "", "natural": ""},
-                       "guardrails": {"teaching": "", "marks": "", "fair": "", "limits": "", "safety": ""},
-                       "identity": {"name": "Ada"}, "personality": {"scale": 99}})
-    assert persona.render(persona.draft(lib)) == ""
-    with pytest.raises(persona.PersonaError):
-        persona.approve(lib)
-    persona.save(lib, {"voice": {"character": "ONLY-THIS"}})
-    text = persona.info(lib)["text"]
-    assert "ONLY-THIS" in text and "Ada" not in text and "Be genuinely smart" not in text and "Never stubborn" not in text
-    assert len(persona.draft(lib)["voice"]["character"]) < 20 and "identity" not in persona.draft(lib)
-
-
-def test_a_prompt_is_assembled_in_order_and_only_approved_text_is_published(lib, tmp_path):
-    ready(lib, tmp_path)
-    tutor(lib)
-    prompts.save_shared(lib, "general", "", "", "GENERAL RULES")
-    prompts.save_shared(lib, "subject", "MATH", "", "MATHS RULES")
-    prompts.save_draft(lib, "9Ni.01", "learn", own={"objective": "START WITH SQUARES"})
-    with pytest.raises(prompts.PromptError, match="General tutor instructions"):
-        prompts.approve(lib, "9Ni.01", "learn")
-    for s in prompts.shared_list(lib):
-        prompts.approve_shared(lib, s["id"])
-    parts = prompts.assemble(lib, "9Ni.01", "learn")
-    assert [p["type"] for p in parts] == ["general", "persona", "curriculum", "subject", "objective"]
-    text = prompts.joined(parts)
-    assert "Work out 3^2 + 14" in text and "Never ask these as they are" in text and "0862" not in text
-    prompts.approve(lib, "9Ni.01", "learn")
-    assert prompts.state(lib, "9Ni.01", "learn")["state"] == "approved"
-    out, shared = prompts.published(lib)
-    assert shared["general||@1"] == "GENERAL RULES" and {"ref": "persona@1"} in out["9Ni.01"]["modes"]["learn"]["parts"]
-    prompts.save_draft(lib, "9Ni.01", "learn", own={"objective": "CHANGED"})
-    assert prompts.state(lib, "9Ni.01", "learn")["state"] == "changed"
-    assert "START WITH SQUARES" in json.dumps(prompts.published(lib))            # the old one stays live
-    prompts.save_shared(lib, "general", "", "", "NEWER RULES")
-    assert "GENERAL RULES" in prompts.published(lib)[1].values()
-    prompts.approve_shared(lib, "general||")                                      # approved once, applies everywhere
-    assert "NEWER RULES" in prompts.published(lib)[1].values()
-    assert "-GENERAL RULES" in prompts.compare(lib, "shared", "general||", 1, 2)
-    prompts.restore(lib, "shared", "general||", 1)
-    assert prompts.shared_list(lib)[0]["text"] in ("GENERAL RULES", "MATHS RULES")
-
-
-def test_a_hand_edited_prompt_is_kept_as_written_and_flagged_when_a_shared_part_changes(lib):
-    prompts.save_shared(lib, "general", "", "", "ONE")
-    prompts.approve_shared(lib, "general||")
-    prompts.save_draft(lib, "9Ni.01", "learn", full="MY OWN WHOLE PROMPT")
-    prompts.approve(lib, "9Ni.01", "learn")
-    assert prompts.published(lib)[0]["9Ni.01"]["modes"]["learn"]["parts"] == [{"text": "MY OWN WHOLE PROMPT"}]
-    prompts.save_shared(lib, "general", "", "", "TWO")
-    prompts.approve_shared(lib, "general||")
-    got = prompts.state(lib, "9Ni.01", "learn")
-    assert got["state"] == "changed" and "shared part changed" in got["why"][0]
-
-
-def test_what_was_left_out_of_a_prompt_has_a_reason(lib, tmp_path):
-    r = ready(lib, tmp_path)
-    ids = [i["id"] for i in extract.items_of(lib, r["id"])]
-    extract.set_item_status(lib, ids[0], "review")
-    mapping.decide(lib, ids[1], "reject")
-    mode = prompts.modes(lib)[0]
-    got = prompts.material(lib, "9Ni.01", mode)
-    assert [u["item"] for u in got["used"]] == [ids[2]]
-    assert {u["reason"].split(" (")[0] for u in got["unused"]} == {"Not approved", "Not relevant"}
-    off = prompts.material(lib, "9Ni.01", {**mode, "material": False})
-    assert "Not appropriate for this mode" in {u["reason"] for u in off["unused"]}
-
-
-def test_publishing_keeps_old_content_where_there_is_nothing_new_and_sends_no_book_names(lib, tmp_path):
-    ready(lib, tmp_path)
-    lib.add_picture("9Ni.01", b"jpegbytes", "A market")
-    lib.add_picture("9Ni.01", b"jpegbytes2", "A second one")
-    old = [{"lo_code": c, "subject": "MATH", "lo_text": "t", "examples": [{"item_key": "OLD", "body_text": "old"}], "scope": []}
-           for c in ("9Ni.01", "9Nf.02")]
-    out, extra, counts = publish.merge(lib, old)
-    assert [e["body_text"] for e in out[0]["examples"]][0] == "Work out 3^2 + 14"
-    assert out[1]["examples"][0]["item_key"] == "OLD" and old[0]["examples"][0]["item_key"] == "OLD"
-    assert counts == {"studio_content": 1, "studio_prompts": 0, "pictures": 2, "notes": 0}
-    assert extra["pictures"]["index"]["topics"] == {"9Ni.01": "9Ni.01"}
-    assert len(extra["pictures"]["index"]["chapters"]["9Ni.01"]) == 2
-    assert "0862" not in json.dumps(out) and "May/June" not in json.dumps(out)
-
-
-def test_the_old_publish_button_finds_the_studio_folder(tmp_path):
-    assert publish.for_local(Settings({})) is None
-    assert publish.for_local(Settings({"content": {"folder": str(tmp_path)}})) is None
-    api.Store(tmp_path / "Studio", user="a").write("config", "x", {"a": 1})
-    assert publish.for_local(Settings({"content": {"folder": str(tmp_path)}})) is not None
-    with pytest.raises(publish.PublishError, match="Google Drive"):
-        publish.for_local(Settings({"studio": {"folder": str(tmp_path / "gone")}}))
 
 
 def test_the_excel_has_four_sheets_and_the_summary_adds_them_up(tmp_path):
@@ -221,7 +115,7 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     from openpyxl import load_workbook
     from app.config import Paths
     from app.config import Settings as AppSettings
-    from app.core import charter, demo
+    from app.core import demo
     from app.db.connection import Database
 
     paths = Paths(tmp_path / "data")
@@ -231,7 +125,6 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     demo.load_demo(db, AppSettings(tmp_path / "s.json"))
     drive = tmp_path / "drive"
     (drive / "CamJr").mkdir(parents=True)
-    charter.create_file(drive / "CamJr")
 
     def studio(name, key=False):
         client = StudioClient(server["url"], tmp_path / name / "key.json", tmp_path / name / "session.json", "test")
@@ -253,9 +146,9 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     expert.client.sign_in(ehost.open_url, sleep=lambda s: None)
     boot = expert.call("boot")
     assert boot["me"]["roles"] == ["subject_expert"] and boot["objectives"], "the syllabus comes from the shared folder"
-    for action in ("users", "publish", "save_persona", "accounting_excel"):
+    for action in ("users", "publish", "publish_visuals", "save_voice", "accounting_excel"):
         with pytest.raises(api.ApiError, match="role"):
-            expert.call(action, {"data": {}} if action == "save_persona" else {})
+            expert.call(action, {"text": "x"} if action == "save_voice" else {})
 
     r = ready(expert.lib, tmp_path)
     expert.call("approve_document", {"rid": r["id"]})
@@ -264,40 +157,52 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     seen = owner.call("dashboard")
     assert seen["counts"]["approved"] == 1 and owner.call("resource", {"rid": r["id"]})["items"][0]["mapping"]["status"] == "manual"
 
-    owner.call("seed_shared")
-    owner.call("save_persona", {"data": {"voice": {"character": "CALM-TUTOR"}}})
-    owner.call("approve_persona")
-    for s in owner.call("prompts", {"subject": "MATH"})["shared"]:
-        owner.call("approve_shared", {"id": s["id"]})
-    owner.call("save_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn", "own": {"objective": "BEGIN-WITH-SQUARES"}})
-    assert owner.call("approve_prompts", {"targets": [["DEMO-M1.1", "learn"]]}) == {"approved": 1, "problems": []}
     png = tmp_path / "x.jpg"
     png.write_bytes(b"jpeg")
     owner.lib.add_picture("DEMO-M1.1", b"jpegbytes")
-    assert owner.call("publish_summary")["studio_prompts"] == 1
-    owner.call("save_lesson_style", {"style": ""})       # this checks the old lesson, which uses Studio prompts
-    job = owner.call("publish")
+
+    # each part has its own publish
+    assert owner.call("publish_summary")["objectives"] > 0
+    owner.call("publish")
     job = owner.call("job")
-    assert job["error"] == "" and job["done"].startswith("Published version")
-    live = owner.client.lessons_preview({"subject": "MATH", "lo_codes": ["DEMO-M1.1"]})["text"]
-    assert "BEGIN-WITH-SQUARES" in live and "CALM-TUTOR" in live and "Work out 3^2 + 14" in live and "<report>" in live
+    assert job["error"] == "" and job["done"].startswith("Published the topic list")
+    assert owner.call("publish_instructions", {"safety_confirmed": True}) == {"version": 1}
+    owner.call("save_voice", {"text": "CALM-TUTOR"})
+    assert owner.call("publish_voice") == {"version": 1}
+    owner.call("save_topic", {"lo_code": "DEMO-M1.1", "add": "BEGIN-WITH-SQUARES", "top": "Apply"})
+    assert owner.call("notes_status")["waiting"] == 1 and not owner.call("notes_status")["can_undo"]
+    owner.call("publish_notes")
+    assert owner.call("job")["error"] == "" and owner.call("notes_status")["waiting"] == 0
+    assert owner.call("visuals_status")["changed"] and owner.call("visuals_status")["pictures"] == 1
+    owner.call("publish_visuals")
+    assert owner.call("job")["done"] == "Published lesson visuals (1 new image(s) sent)"
+    assert not owner.call("visuals_status")["changed"]
+    with pytest.raises(api.ApiError, match="up to date"):
+        owner.call("publish_visuals")
+
     from tests.test_premium import _family
     learner = _family(server, tmp_path, "learner")[0]
     from types import SimpleNamespace
     mine = SimpleNamespace(root=tmp_path / "learner")
     assert chapter_pictures.sync(learner, mine)
     assert chapter_pictures.pick(mine, "DEMO-M1.1")["image"].startswith("data:image/jpeg;base64,")
-    exact = owner.call("exact_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn"})
-    assert "BEGIN-WITH-SQUARES" in exact and "<student>" in exact
-    assert owner.call("test_prompt", {"lo_code": "DEMO-M1.1", "mode": "learn", "history": [{"role": "user", "content": "hi"}]})["text"]
-    assert owner.call("simulate", {"history": [{"role": "user", "content": "hello"}]})["cost_inr"] > 0
+    owner.call("undo_part", {"part": "pictures"})
+    assert chapter_pictures.sync(learner, mine) and not chapter_pictures.pick(mine, "DEMO-M1.1"), "undo reaches the learner"
+    owner.call("publish_visuals")
+    assert owner.call("job")["done"] == "Published lesson visuals (0 new image(s) sent)", "the image is still on the server"
+    assert chapter_pictures.sync(learner, mine) and chapter_pictures.pick(mine, "DEMO-M1.1")
+
+    exact = owner.call("preview_instructions", {"lo_code": "DEMO-M1.1"})
+    assert "BEGIN-WITH-SQUARES" in exact and "CALM-TUTOR" in exact and "<student>" in exact
+    assert owner.call("try_lesson", {"lo_code": "DEMO-M1.1", "history": [{"role": "user", "content": "hi"}]})["text"]
+    assert owner.call("undo_notes")["restored"] == 1 and owner.call("notes_status")["waiting"] == 1
 
     usage = owner.call("usage")
-    assert usage["month"]["calls"] == 2 and usage["total"]["cost_inr"] > 0 and usage["cap_inr"] == 2000
+    assert usage["month"]["calls"] == 1 and usage["total"]["cost_inr"] > 0 and usage["cap_inr"] == 2000
     ohost.save_to = str(tmp_path / "books.xlsx")
     owner.call("accounting_excel")
     wb = load_workbook(ohost.save_to)
-    assert wb["Studio usage"].max_row == 3
+    assert wb["Studio usage"].max_row == 2
     db.close()
 
 
@@ -343,7 +248,7 @@ def test_an_invited_person_needs_only_the_google_sign_in(tmp_path, server):
     """The owner connects the Drive once; someone else starts from an empty computer with no folder at all."""
     from app.config import Paths
     from app.config import Settings as AppSettings
-    from app.core import charter, demo
+    from app.core import demo
     from app.db.connection import Database
 
     paths = Paths(tmp_path / "data")
@@ -353,7 +258,6 @@ def test_an_invited_person_needs_only_the_google_sign_in(tmp_path, server):
     demo.load_demo(db, AppSettings(tmp_path / "s.json"))
     old = tmp_path / "gdrive" / "CamJr"
     old.mkdir(parents=True)
-    charter.create_file(old)
 
     def studio(name, key=False, content=None):
         client = StudioClient(server["url"], tmp_path / name / "key.json", tmp_path / name / "session.json", "test")
@@ -379,7 +283,6 @@ def test_an_invited_person_needs_only_the_google_sign_in(tmp_path, server):
     boot = owner.call("boot")
     assert boot["drive"] and boot["drive_email"] == "owner.drive@example.com" and boot["folder"] == str(tmp_path / "owner" / "studio_shared")
     assert [r["id"] for r in owner.call("resources")] == [before["id"]], "earlier work came across"
-    assert publish.for_local(owner.settings).root == tmp_path / "owner" / "studio_shared"
 
     owner.call("save_user", {"email": "sme@example.com", "name": "Meera Rao", "roles": ["subject_expert"]})
     invite = owner.call("invite", {"email": "SME@example.com", "name": "Meera Rao"})

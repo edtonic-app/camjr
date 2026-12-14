@@ -1,5 +1,4 @@
-"""0.18.0 - lessons inside CamJr: the tutor charter, the lesson-content export, "Publish to server", the server-built
-brief and the lesson chat. The server tests run the real Worker code (server/src) on a local database with
+"""Lessons inside CamJr: the topic list, what is kept of a lesson on this computer, and the lesson chat. The server tests run the real Worker code (server/src) on a local database with
 server/test/dev_server.mjs; they are skipped when Node or the server's packages are not installed."""
 from __future__ import annotations
 
@@ -11,56 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from app.core import charter, curriculum, demo, lesson_export, repository, sessions
+from app.core import curriculum, demo, lesson_export, repository, sessions
 from app.core.prompts import default_plan
 from app.premium import device
 from app.premium.admin import AdminClient
 from app.premium.client import PremiumClient, PremiumError, Reply
 from app.premium.lesson import END_TEXT, START_TEXT, LessonChat, LessonError, lesson_body, snapshot
+from app.studio import instructions
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "server"
 
-
-# ------------------------------------------------------------------ the charter
-def test_the_starting_charter_is_complete_and_holds_the_wording_of_the_app():
-    c = charter.seed()
-    assert charter.problems(c) == []
-    json.dumps(c)                                                        # plain JSON
-    r = c["rules"]
-    assert len(r["common"]) >= 12 and r["common"][0].startswith("NEW QUESTIONS ONLY")
-    assert any("Mathematics marking" in x for x in r["MATH"]) and any("Line numbers" in x for x in r["ENG"])
-    assert any("Science marking" in x for x in r["SCI"])
-    assert r["pictures"].startswith("Pictures:") and not any(x.startswith("Pictures:") for x in r["MATH"] + r["SCI"])
-    assert r["approach_change"].startswith("CHANGE OF APPROACH: ")
-    assert "{start}" in c["start_line"] and set(c["rung_start"]) == {"novice", "middle", "strong"}
-    assert c["intro"].startswith("You are a Cambridge Lower Secondary Stage 9 tutor")
-    assert c["report"]["workflow_id"] == "claude-s9/1" and "<session_report>" in " ".join(c["report"]["after_common"])
-    for s in ("MATH", "ENG", "SCI"):
-        assert "{{LO}}" in json.dumps(c["report"]["example"][s]) and c["plans"][s]["tutoring"]
-    assert set(c["plans"]["common"]) == {"diagnosis", "reassessment", "retrieval"}
-
-
-def test_the_charter_file_is_created_once_and_never_overwritten(tmp_path):
-    with pytest.raises(charter.CharterError):
-        charter.load(tmp_path)                                           # nothing yet: says what to do
-    p = charter.create_file(tmp_path)
-    assert p.name == "charter.json" and charter.load(tmp_path)["rules"]["common"]
-    edited = json.loads(p.read_text(encoding="utf-8"))
-    edited["rules"]["common"][0] = "MY OWN FIRST RULE"
-    p.write_text(json.dumps(edited), encoding="utf-8")
-    with pytest.raises(charter.CharterError):
-        charter.create_file(tmp_path)                                    # the owner's file is left alone
-    assert charter.load(tmp_path)["rules"]["common"][0] == "MY OWN FIRST RULE"
-    edited["rules"]["MATH"] = "oops"
-    p.write_text(json.dumps(edited), encoding="utf-8")
-    with pytest.raises(charter.CharterError, match="MATH"):
-        charter.load(tmp_path)
-    p.write_text("{not json", encoding="utf-8")
-    with pytest.raises(charter.CharterError, match="could not be read"):
-        charter.load(tmp_path)
-    with pytest.raises(charter.CharterError, match="not available"):
-        charter.create_file(tmp_path / "missing")
 
 
 # ------------------------------------------------------------------ the export
@@ -78,7 +38,7 @@ def _add_book_page(db, text="To multiply powers of the same base, add the indice
     return key
 
 
-def test_the_export_has_what_the_brief_needs_and_nothing_else(env):
+def test_the_export_has_the_lesson_material_and_the_topic_list_has_only_the_topic(env):
     db, _, settings = env
     _add_book_page(db)
     exp = lesson_export.build_export(db, settings)
@@ -99,6 +59,9 @@ def test_the_export_has_what_the_brief_needs_and_nothing_else(env):
                     "page_ref", "edition", "source_ref", str(db.repo)):
         assert private not in blob, private
     assert lesson_export.short_counts(exp["counts"])["objectives"] == len(by)
+    topics = lesson_export.topic_list(db)                              # what "Publish topic list" sends
+    assert [t["lo_code"] for t in topics] == list(by)
+    assert set(topics[0]) == {"lo_code", "subject", "lo_text", "plain_language", "topic_name", "before", "after", "prerequisites"}
 
 
 def test_every_mark_scheme_row_is_exported_not_just_the_first(env):
@@ -261,55 +224,15 @@ def _admin(server) -> AdminClient:
 
 
 def _publish(server, db, settings):
+    """What Studio does: the tutor instructions, then the topic list."""
     adm = _admin(server)
-    exp = lesson_export.build_export(db, settings)
+    rules = {**instructions.DEFAULTS, "check_wrong": False}
+    adm._admin("PUT", "/v1/admin/lessons/instructions", {"part": "rules", "body": rules})
+    topics = lesson_export.topic_list(db)
     seen = []
-    done = adm.publish_lessons(charter.seed(), exp["objectives"], lesson_export.short_counts(exp["counts"]), seen.append)
-    assert done["objectives"] == len(exp["objectives"]) and seen[0] == "Starting" and seen[-1].startswith("Switching")
+    done = adm.publish_topic_list(topics, progress=seen.append)
+    assert done["objectives"] == len(topics) and seen[0] == "Starting" and seen[-1].startswith("Switching")
     return adm, done
-
-
-def _brief(adm, db, sid, **snap_over):
-    b = lesson_body(db, sid, "standard", [{"role": "user", "content": "x"}])
-    del b["messages"], b["level"]
-    b["snapshot"].update(snap_over)
-    return adm.lessons_preview(b)["text"]
-
-
-def _same_as_copy_paste(adm, db, settings, sid):
-    """The brief the server builds equals the prompt this app used to build for the claude workflow."""
-    return sessions.generate_prompt(db, settings, sid).text, _brief(adm, db, sid)
-
-
-def test_the_server_builds_the_same_brief_the_copy_paste_prompt_used(env, server):
-    db, paths, settings = env
-    _add_book_page(db)
-    # Evidence for the student first, so the snapshot has something to say
-    first = _new_session(db)
-    assert sessions.submit_report(db, settings, first, demo.sample_report(db, first, "good")).accepted
-    adm, done = _publish(server, db, settings)
-    assert adm.lessons_status()["published"]["version"] == done["version"]
-    cases = [("MATH", "DEMO-M1.1", "tutoring"), ("MATH", "DEMO-M1.2", "practice"), ("MATH", "DEMO-M1.1", "reassessment"),
-             ("MATH", "DEMO-M2.1", "diagnosis"), ("ENG", "DEMO-E1.1", "tutoring"), ("SCI", "DEMO-S1.1", "practice"),
-             ("SCI", "DEMO-S1.2", "retrieval")]
-    for subject, code, stype in cases:
-        sid = _new_session(db, subject, code, stype)
-        py, srv = _same_as_copy_paste(adm, db, settings, sid)
-        assert srv == py, f"{subject} {code} {stype}: " + next(
-            (f"first difference at char {i}: server {srv[i - 30:i + 60]!r} / app {py[i - 30:i + 60]!r}"
-             for i in range(min(len(srv), len(py))) if srv[i] != py[i]), f"lengths {len(srv)} / {len(py)}")
-
-
-def test_a_skipped_activity_and_the_students_own_text_spec_reach_the_brief(env, server):
-    db, _, settings = env
-    adm, _ = _publish(server, db, settings)
-    sid = _new_session(db, "ENG", "DEMO-E1.1", "tutoring")
-    plan = sessions.get_session(db, sid)["plan"]
-    plan[1]["skip"] = True
-    sessions.update_plan(db, sid, plan, {"text_type": "a letter to the council", "length": "200-250 words"})
-    py, srv = _same_as_copy_paste(adm, db, settings, sid)
-    assert srv == py
-    assert "Text type: a letter to the council" in srv and plan[1]["title"] not in srv and plan[0]["title"] in srv
 
 
 def test_a_real_lesson_message_is_charged_and_the_brief_never_reaches_the_app(env, server, tmp_path):
@@ -326,7 +249,7 @@ def test_a_real_lesson_message_is_charged_and_the_brief_never_reaches_the_app(en
     chat = LessonChat(db, settings, client, sid, "standard")
     r = chat.begin()
     assert r.text and r.charge_paise > 0 and r.balance_paise < 11000
-    assert "COMMON" not in r.text and "NEW QUESTIONS ONLY" not in json.dumps(chat.messages)
+    assert instructions.DEFAULTS["safety"][:60] not in r.text + json.dumps(chat.messages)
     # a lesson that was never published says so, plainly, and charges nothing
     sid2 = _new_session(db, "SCI", "DEMO-S1.1", "tutoring")
     db.student.execute("UPDATE learning_objectives SET lo_code='DEMO-NOT-PUBLISHED' WHERE lo_code='DEMO-S1.1'")

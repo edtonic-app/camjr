@@ -1,10 +1,10 @@
-// The instruction parts Studio publishes on their own (14 Dec 2026): tutor instructions ("rules"), the tutor's voice
-// ("persona") and each topic's lesson notes. Each has its own Publish and does not touch the lessons or each other.
-// Until "rules" is published, lessons are built as before.
+// What Studio publishes, part by part (14 Dec 2026): tutor instructions ("rules"), the tutor's voice ("persona"),
+// lesson visuals ("pictures") and each topic's lesson notes. Each has its own Publish and Undo and does not touch the
+// topic list or each other. A lesson needs the tutor instructions.
 
 import { LEVELS } from './brief.js';
 
-export const PARTS = ['rules', 'persona'];
+export const PARTS = ['rules', 'persona', 'pictures'];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report'];
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
@@ -21,6 +21,10 @@ export function partProblem(part, body) {
     if (typeof body.text !== 'string' || !body.text.trim()) return 'The tutor\'s voice is empty.';
     return body.text.length > MAX_FIELD ? 'The tutor\'s voice is too long.' : '';
   }
+  if (part === 'pictures') {
+    return typeof body.chapters === 'object' && typeof body.topics === 'object' && body.chapters && body.topics
+      && JSON.stringify(body).length <= 500000 ? '' : 'The list of pictures is not right.';
+  }
   if (part !== 'rules') return 'Unknown part.';
   for (const k of RULE_FIELDS) {
     if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: ${FIELD_NAMES[k]}.`;
@@ -31,7 +35,7 @@ export function partProblem(part, body) {
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'persona' ? { text: body.text.trim() }
+const cleanPart = (part, body) => (part === 'pictures' ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 
 export function topicProblem(t) {
@@ -44,7 +48,7 @@ export function topicProblem(t) {
 }
 
 /** The latest published body of a part, or null. A database made before these tables has nothing published. */
-async function latest(db, part) {
+export async function latest(db, part) {
   try {
     const row = await db.prepare('SELECT version, published_at, body FROM instruction_part WHERE part = ? ORDER BY version DESC LIMIT 1')
       .bind(part).first();
@@ -68,15 +72,19 @@ export async function publishedParts(db, codes) {
   return { rules: rules.body, persona: persona ? persona.body : null, topics };
 }
 
+export const kept = async (db, part) => (await db.prepare('SELECT COUNT(*) AS n FROM instruction_part WHERE part = ?').bind(part).first()).n;
+
 export async function status(db) {
   const out = {};
   for (const part of PARTS) {
     const have = await latest(db, part);
-    const n = have ? (await db.prepare('SELECT COUNT(*) AS n FROM instruction_part WHERE part = ?').bind(part).first()).n : 0;
-    out[part] = have ? { ...have, kept: n } : null;
+    out[part] = have ? { ...have, kept: await kept(db, part) } : null;
   }
   const rows = await db.prepare('SELECT lo_code, mark, published_at FROM topic_notes').all();
   out.topics = Object.fromEntries(rows.results.map((r) => [r.lo_code, { mark: r.mark, published_at: r.published_at }]));
+  out.topics_undo = !!(await db.prepare('SELECT 1 AS x FROM topic_history LIMIT 1').first());
+  const held = await db.prepare('SELECT id FROM picture_file').all();
+  out.picture_files = held.results.map((r) => r.id);
   return out;
 }
 
@@ -88,7 +96,31 @@ export async function publishPart(db, part, body, t) {
       .bind(part, version, JSON.stringify(clean), t),
     db.prepare('DELETE FROM instruction_part WHERE part = ? AND version <= ?').bind(part, version - KEEP),
   ]);
+  if (part === 'pictures') await dropUnused(db);
   return version;
+}
+
+export async function storePicture(db, id, data) {
+  await db.prepare('INSERT OR REPLACE INTO picture_file (id, data) VALUES (?, ?)').bind(id, data).run();
+}
+
+export async function picture(db, id) {
+  const row = await db.prepare('SELECT data FROM picture_file WHERE id = ?').bind(id).first();
+  return row ? row.data : null;
+}
+
+/** Image files that no kept publish of the pictures mentions are removed. */
+async function dropUnused(db) {
+  const rows = await db.prepare("SELECT body FROM instruction_part WHERE part = 'pictures'").all();
+  const used = new Set();
+  for (const r of rows.results) {
+    const index = JSON.parse(r.body);
+    for (const list of Object.values(index.chapters || {})) for (const p of list) used.add(p.id);
+    for (const id of Object.values(index.infographs || {})) used.add(id);
+  }
+  const held = await db.prepare('SELECT id FROM picture_file').all();
+  const gone = held.results.map((r) => r.id).filter((id) => !used.has(id));
+  if (gone.length) await db.batch(gone.map((id) => db.prepare('DELETE FROM picture_file WHERE id = ?').bind(id)));
 }
 
 /** Takes back the latest publish of a part. With none left, "rules" going away puts lessons back as they were before. */
@@ -100,10 +132,33 @@ export async function undoPart(db, part) {
   return { removed: have.version, live: now ? now.version : 0 };
 }
 
-export async function publishTopics(db, topics, t) {
-  // A topic sent empty is kept as empty: notes deleted in Studio must not come back from an older lessons publish.
-  const stmts = topics.map((x) => (db.prepare('INSERT OR REPLACE INTO topic_notes (lo_code, body, mark, published_at) VALUES (?, ?, ?, ?)')
-      .bind(x.lo_code, JSON.stringify({ notes: x.notes || '', top: x.top || '', add: x.add || '' }), String(x.mark || '').slice(0, 64), t)));
-  if (stmts.length) await db.batch(stmts);
-  return stmts.length;
+export const nextBatch = async (db) => (await db.prepare('SELECT COALESCE(MAX(batch), 0) AS v FROM topic_history').first()).v + 1;
+
+/** A topic sent empty is kept as empty. What was there before is remembered, so the whole publish can be undone. */
+export async function publishTopics(db, batch, topics, t) {
+  const stmts = [];
+  for (const x of topics) {
+    stmts.push(db.prepare(`INSERT OR IGNORE INTO topic_history (batch, lo_code, body, mark, published_at)
+        VALUES (?1, ?2, (SELECT body FROM topic_notes WHERE lo_code = ?2), (SELECT mark FROM topic_notes WHERE lo_code = ?2),
+                (SELECT published_at FROM topic_notes WHERE lo_code = ?2))`).bind(batch, x.lo_code));
+    stmts.push(db.prepare('INSERT OR REPLACE INTO topic_notes (lo_code, body, mark, published_at) VALUES (?, ?, ?, ?)')
+      .bind(x.lo_code, JSON.stringify({ notes: x.notes || '', top: x.top || '', add: x.add || '' }), String(x.mark || '').slice(0, 64), t));
+  }
+  stmts.push(db.prepare('DELETE FROM topic_history WHERE batch <= ?').bind(batch - KEEP));
+  await db.batch(stmts);
+  return topics.length;
+}
+
+/** Puts every topic of the latest notes publish back as it was. Returns how many, or null when there is none. */
+export async function undoTopics(db) {
+  const top = (await db.prepare('SELECT COALESCE(MAX(batch), 0) AS v FROM topic_history').first()).v;
+  if (!top) return null;
+  const rows = (await db.prepare('SELECT lo_code, body, mark, published_at FROM topic_history WHERE batch = ?').bind(top).all()).results;
+  const stmts = rows.map((r) => (r.body === null
+    ? db.prepare('DELETE FROM topic_notes WHERE lo_code = ?').bind(r.lo_code)
+    : db.prepare('INSERT OR REPLACE INTO topic_notes (lo_code, body, mark, published_at) VALUES (?, ?, ?, ?)')
+      .bind(r.lo_code, r.body, r.mark, r.published_at)));
+  stmts.push(db.prepare('DELETE FROM topic_history WHERE batch = ?').bind(top));
+  await db.batch(stmts);
+  return rows.length;
 }

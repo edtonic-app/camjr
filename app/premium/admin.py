@@ -116,13 +116,9 @@ class AdminClient(PremiumClient):
         """Switch consent on by hand, once the parent has agreed (for example a payment made outside the app)."""
         self._admin("POST", "/v1/admin/consent", {"account": account})
 
-    # 0.18.0: lessons on the server ("Publish to server"). The charter and the lesson content go up in stages and
-    # only become the live version when the server has them all (commit), so a failed upload changes nothing.
+    # lessons on the server: the topic list goes up in stages and only becomes live when the server has all of it
     def lessons_status(self) -> dict:
         return self._admin("GET", "/v1/admin/lessons")
-
-    def lessons_preview(self, body: dict) -> dict:
-        return self._admin("POST", "/v1/admin/lessons/preview", body)
 
     def lessons_image(self, name: str, data: bytes, content_type: str = "image/png") -> dict:
         """Put one picture in the server's R2 store (0.18.0 has the store ready; nothing sends pictures yet)."""
@@ -148,54 +144,20 @@ class AdminClient(PremiumClient):
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise PremiumError("offline", "Can't reach the credits server.") from exc
 
-    def publish_lessons(self, charter: dict, objectives: list[dict], counts: dict, progress=None,
-                        menu: dict | None = None, studio: dict | None = None) -> dict:
-        """Charter + every objective -> the server, then switch over. Background thread (no database)."""
+    def publish_topic_list(self, objectives: list[dict], menu: dict | None = None, progress=None) -> dict:
+        """The syllabus topics -> the server, then switch over. Background thread (no database)."""
         say = progress or (lambda text: None)
         say("Starting")
         version = int(self._admin("POST", "/v1/admin/lessons/begin", {})["version"])
-        say("Sending the tutor charter")
-        self._admin("PUT", "/v1/admin/lessons/charter", {"version": version, "charter": charter})
         menu_sent = False
         if menu is not None:
-            say("Sending the topic list")
-            try:
-                self._admin("PUT", "/v1/admin/lessons/menu", {"version": version, "menu": menu})
-                menu_sent = True
-            except PremiumError as exc:
-                if exc.code != "not_found":          # a server not yet deployed for 0.32.0: lessons still publish
-                    raise
-        if studio:                          # approved Studio prompts' shared parts, and chapter pictures
-            say("Sending the shared prompt parts")
-            self._admin("PUT", "/v1/admin/lessons/studio", {"version": version, "shared": studio["shared"]})
-            pictures = studio.get("pictures") or {}
-            if pictures.get("files") or (pictures.get("index") or {}).get("about"):
-                self._admin("PUT", "/v1/admin/lessons/pictures", {"version": version, "index": pictures["index"]})
-                for n, (pid, path) in enumerate(pictures["files"].items(), start=1):
-                    say(f"Sending picture {n} of {len(pictures['files'])}")
-                    self._admin("PUT", "/v1/admin/lessons/picture",
-                                {"version": version, "id": pid, "data": base64.b64encode(Path(path).read_bytes()).decode("ascii")})
-        batch: list[dict] = []
-        size = 0
-        sent = 0
-
-        def flush():
-            nonlocal batch, size, sent
-            if batch:
-                self._admin("POST", "/v1/admin/lessons/objectives", {"version": version, "objectives": batch})
-                sent += len(batch)
-                say(f"Sent {sent} of {len(objectives)} objectives")
-                batch, size = [], 0
-
-        for o in objectives:
-            n = len(json.dumps(o, ensure_ascii=False))
-            if batch and (size + n > 1_500_000 or len(batch) >= 25):
-                flush()
-            batch.append(o)
-            size += n
-        flush()
-        say("Switching to the new lessons")
-        done = self._admin("POST", "/v1/admin/lessons/commit", {"version": version, "expect": len(objectives), "counts": counts})
+            say("Sending the menu of subjects and topics")
+            self._admin("PUT", "/v1/admin/lessons/menu", {"version": version, "menu": menu})
+            menu_sent = True
+        for i in range(0, len(objectives), 25):
+            self._admin("POST", "/v1/admin/lessons/objectives", {"version": version, "objectives": objectives[i:i + 25]})
+            say(f"Sent {min(i + 25, len(objectives))} of {len(objectives)} objectives")
+        say("Switching to the new topic list")
+        done = self._admin("POST", "/v1/admin/lessons/commit", {"version": version, "expect": len(objectives), "counts": {}})
         return {"version": int(done.get("version") or version), "objectives": int(done.get("objectives") or len(objectives)),
                 "menu_sent": menu_sent}
-

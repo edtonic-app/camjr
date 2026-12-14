@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from app.studio import api, extract, library, mapping, mathstest, modelchoice, notes, persona, prompts, publish
+from app.studio import api, extract, instructions, library, mapping, mathstest, modelchoice, notes
 from tests.test_studio_content import FakeAI, MS, QP, lib, no_text, paper, render  # noqa: F401
 from tests.test_studio_flow import Host, Settings, ready
 
@@ -56,7 +56,7 @@ def test_notes_use_the_whole_chapter_and_every_reading_without_waiting_for_appro
 
 def test_nothing_is_stale_until_the_material_changes_and_a_failed_check_keeps_the_old_notes(lib, tmp_path):
     r = ready(lib, tmp_path)
-    o = prompts.objective_of(lib, "9Ni.01")
+    o = instructions.objective_of(lib, "9Ni.01")
     assert notes.changes(lib, o)["state"] == "new"
     assert notes.write(lib, "9Ni.01", NoteAI(False, True, text="FIRST NOTES"))["ok"], "put right on the second try"
     assert notes.changes(lib, o) == {"state": "current", "why": []}
@@ -73,7 +73,7 @@ def test_nothing_is_stale_until_the_material_changes_and_a_failed_check_keeps_th
 
 
 def test_an_objective_with_no_material_still_gets_notes_from_the_ai(lib):
-    o = prompts.objective_of(lib, "9Nf.02")
+    o = instructions.objective_of(lib, "9Nf.02")
     assert notes.changes(lib, o)["state"] == "empty"
     ai = NoteAI()
     assert notes.write(lib, "9Nf.02", ai)["ok"]
@@ -83,35 +83,12 @@ def test_an_objective_with_no_material_still_gets_notes_from_the_ai(lib):
 def test_a_learners_report_makes_the_notes_due_again(lib):
     notes.write(lib, "9Ni.01", NoteAI())
     lib.store.write("report", "P1", {"lo_code": "9Ni.01", "question": "TWO-ANSWERS-FIT"}, action="reported")
-    o = prompts.objective_of(lib, "9Ni.01")
+    o = instructions.objective_of(lib, "9Ni.01")
     assert notes.changes(lib, o)["state"] == "changed"
     ai = NoteAI()
     notes.write(lib, "9Ni.01", ai)
     assert "TWO-ANSWERS-FIT" in ai.asked("notes")[0][0]["text"] and notes.changes(lib, o)["state"] == "current"
 
-
-def test_notes_are_published_without_any_prompt_approval_and_replace_the_scraps(lib, tmp_path):
-    ready(lib, tmp_path)
-    assert prompts.published(lib)[0] == {} and prompts.published_notes(lib) == {}
-    notes.write(lib, "9Ni.01", NoteAI(text="THE-NOTES"))
-    old = [{"lo_code": "9Ni.01", "subject": "MATH", "lo_text": "t", "examples": [], "scope": []}]
-    out, _, counts = publish.merge(lib, old)
-    text = out[0]["notes"]
-    assert counts["notes"] == 1 and "studio" not in out[0], "the built-in teaching rules stay"
-    assert "THE-NOTES" in text and "Cambridge Checkpoint" in text and "not limited to them" in text
-    persona.save(lib, {"voice": {"character": "CALM-TUTOR"}})
-    persona.approve(lib)
-    assert "CALM-TUTOR" in prompts.published_notes(lib)["9Ni.01"]
-    # an approved prompt made before the notes gets the newer notes in place of the pasted pieces
-    prompts.save_shared(lib, "general", "", "", "GENERAL RULES")
-    prompts.approve_shared(lib, "general||")
-    prompts.save_draft(lib, "9Ni.01", "learn", own={"objective": "START WITH SQUARES"})
-    prompts.approve(lib, "9Ni.01", "learn")
-    notes.write(lib, "9Ni.01", NoteAI(text="NEWER-NOTES"))
-    out, shared = prompts.published(lib)
-    text = "".join(p.get("text") or shared[p["ref"]] for p in out["9Ni.01"]["modes"]["learn"]["parts"])
-    assert "NEWER-NOTES" in text and "THE-NOTES" not in text and "START WITH SQUARES" in text
-    assert "Never ask these as they are" not in text and "<objective>" in text
 
 
 def test_the_chosen_model_and_thinking_are_sent_and_cost_is_estimated(lib, tmp_path):
@@ -145,7 +122,7 @@ def test_an_insert_is_paired_uploaded_read_and_given_to_the_writer(lib, tmp_path
     text = [i for i in items if i["type"] == "passage"]
     assert len(text) == 1 and not text[0]["flags"]
     mapping.suggest(lib, r["id"], FakeAI({"items": [{"id": f"i{n}", "outcomes": ["9Ni.01"], "confidence": "high"} for n in (1, 2, 3)]}))
-    found = notes.sources(lib, prompts.objective_of(lib, "9Ni.01"))
+    found = notes.sources(lib, instructions.objective_of(lib, "9Ni.01"))
     assert "THE-LIGHTHOUSE-TEXT" in notes.source_text(found)
 
 
@@ -227,65 +204,3 @@ def test_a_run_stops_at_an_empty_key_and_says_what_happened_to_each(lib, tmp_pat
     run = lib.store.get("config", "last_run")
     assert [i["state"] for i in run["items"]] == ["done", "failed"] + ["skipped"] * (len(codes) - 2)
     assert "openrouter.ai" in run["stopped"] and studio.job["error"].startswith("Stopped.")
-
-
-def test_compare_plays_the_same_messages_four_ways_and_the_lean_switch_reaches_publish(lib, tmp_path):
-    from app.studio import compare
-    sent = []
-
-    class Client:
-        def has_key(self):
-            return True
-
-        def preview(self, body):
-            sent.append(body)
-            return {"text": body["style"] + " " + str(body["objective"].get("notes", ""))}
-
-        def ai(self, task, messages, **kw):
-            if task in ("notes", "notes_check"):
-                return NoteAI()(task, messages, **kw)
-            return {"text": f"<say>turn {len(messages) // 2}</say>", "cost_inr": 0.5}
-
-    lib_notes = Client()
-    notes.write(lib, "9Ni.01", lib_notes.ai)
-    mode = prompts.modes(lib)[0]["id"]
-    assert compare.textbook(lib, "9Ni.01") == "", "no book yet"
-    lib.store.write("resource", "tb1", {"type": "textbook", "title": "Book 9 - Powers", "subject": "MATH", "chapter": "MATH:Number"})
-    for seq, (rid, code, text) in enumerate([("p1", "9Ni.01", "A power counts repeated multiplying."),
-                                             ("p2", "9Nf.02", "Another lesson's page.")]):
-        lib.store.write("item", rid, {"resource": "tb1", "type": "explanation", "seq": seq, "text": text})
-        lib.store.write("mapping", rid, {"status": "suggested", "outcomes": [code]})
-    book = compare.textbook(lib, "9Ni.01")
-    assert "repeated multiplying" in book and "Another lesson" not in book, "only the pieces of this objective"
-    got = compare.run(lib, "9Ni.01", mode, "tutoring", ["hello", "why?", " "], Client(), model="anthropic/claude-sonnet-5.5")
-    cols = {c["key"]: c for c in got["columns"]}
-    assert list(cols) == ["today", "notes", "textbook", "both"]
-    assert [t["you"] for t in cols["notes"]["turns"]] == ["hello", "why?"]
-    assert [b["style"] for b in sent][:2] == ["full", "lean"]
-    assert "<lesson_notes>" in sent[1]["objective"]["notes"]
-    assert all(c["turns"] or c["error"] for c in got["columns"])
-    assert "<textbook>" in compare.textbook(lib, "9Ni.01") and len(cols["textbook"]["turns"]) == 2 and len(cols["both"]["turns"]) == 2
-
-    host = Host()
-    studio = api.StudioApi.__new__(api.StudioApi)
-    studio.__init__(Settings({"content": {"folder": str(tmp_path)}, "premium": {}}), None, Client(), host)
-    studio.lib, studio.me = lib, {"email": "owner", "owner": True, "permissions": ["publish", "prompts_edit", "process"]}
-    studio._ensure = lambda *a, **k: None
-    assert studio._lesson_style() == "lean", "lean unless the old lesson is chosen"
-    studio.do_save_lesson_style("")
-    assert studio._lesson_style() == ""
-    studio.do_save_lesson_style("lean")
-    assert studio._lesson_style() == "lean"
-    with pytest.raises(api.ApiError):
-        studio.do_save_lesson_style("other")
-    studio.do_compare_ways("9Ni.01", mode, ["hello"])
-    assert studio.job["error"] == "" and len(studio.do_last_ways("9Ni.01")["columns"]) == 4
-
-    asked = []
-    Client.levels = lambda self: [{"id": "lite", "name": "Lite", "thinking": "low", "max_tokens": 2000,
-                                   "models": {"MATH": "deepseek/deepseek-v4.1-flash"}}]
-    Client.ai = lambda self, task, messages, **kw: asked.append(kw) or {"text": "<say>ok</say>"}
-    assert studio.do_ways_models("9Ni.01")["models"][0][0] == "level:lite"
-    studio.do_compare_ways("9Ni.01", mode, ["hello"], "level:lite")
-    assert asked[-1]["model"] == "deepseek/deepseek-v4.1-flash" and asked[-1]["thinking"] == "low"
-    assert studio.do_last_ways("9Ni.01")["level"] == "Lite"

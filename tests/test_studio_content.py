@@ -374,16 +374,16 @@ def test_removing_a_paper_deletes_its_files(lib, tmp_path):
 
 
 def test_plain_words_for_an_objective_are_kept_and_published(lib):
-    from app.studio import publish
+    from app.studio import visuals
     lo = lib.curriculum()["objectives"][0]["lo_code"]
     assert lib.about(lo) == ""
     lib.set_about(lo, "  Powers are a short way\nto write repeated   multiplying.  ")
     assert lib.about(lo) == "Powers are a short way to write repeated multiplying." and lib.abouts() == {lo: lib.about(lo)}
     with pytest.raises(library.LibraryError):
         lib.set_about("NOPE", "x")
-    out = publish.pictures_for(lib, {lo})
+    out = visuals.pictures_for(lib, {lo})
     assert out["files"] == {} and out["index"]["about"] == {lo: lib.about(lo)}
-    assert publish.pictures_for(lib, set())["index"]["about"] == {}
+    assert visuals.pictures_for(lib, set())["index"]["about"] == {}
     lib.set_about(lo, "")
     assert lib.abouts() == {}
 
@@ -427,7 +427,7 @@ def test_the_infographic_brief_is_missing_with_a_clear_reason_until_the_textbook
 
 
 def test_an_objective_has_one_infographic_a_new_one_replaces_the_old_and_it_is_published(lib, tmp_path):
-    from app.studio import publish
+    from app.studio import visuals
     assert lib.infograph("9Ni.01") is None
     first = lib.add_infograph("9Ni.01", b"sheet-one")
     old = lib.path(first["file"])
@@ -435,8 +435,8 @@ def test_an_objective_has_one_infographic_a_new_one_replaces_the_old_and_it_is_p
     assert not old.exists() and lib.path(second["file"]).exists() and list(lib.infographs()) == ["9Ni.01"]
     with pytest.raises(library.LibraryError):
         lib.add_infograph("NOPE", b"x")
-    out = publish.pictures_for(lib, {"9Ni.01"})
+    out = visuals.pictures_for(lib, {"9Ni.01"})
     assert out["index"]["infographs"] == {"9Ni.01": second["image"]} and second["image"] in out["files"]
-    assert publish.pictures_for(lib, set())["index"]["infographs"] == {}
+    assert visuals.pictures_for(lib, set())["index"]["infographs"] == {}
     lib.remove_infograph("9Ni.01")
     assert lib.infograph("9Ni.01") is None and not lib.path(second["file"]).exists()

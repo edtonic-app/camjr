@@ -49,3 +49,17 @@ CREATE TABLE IF NOT EXISTS topic_notes (
   mark         TEXT NOT NULL,          -- Studio's fingerprint of what it sent
   published_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS topic_history (
+  batch        INTEGER NOT NULL,       -- one press of "Publish lesson notes"; the highest can be undone
+  lo_code      TEXT NOT NULL,
+  body         TEXT,                   -- what the topic held before that publish; NULL = nothing
+  mark         TEXT,
+  published_at INTEGER,
+  PRIMARY KEY (batch, lo_code)
+);
+
+CREATE TABLE IF NOT EXISTS picture_file (
+  id   TEXT PRIMARY KEY,               -- made from the picture's bytes
+  data TEXT NOT NULL                   -- base64 JPEG
+);

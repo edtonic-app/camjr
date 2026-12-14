@@ -28,8 +28,8 @@ def _text(v) -> str:
     return (v or "").strip() if isinstance(v, str) else ""
 
 
-def export_objective(db: Database, settings: Settings, o: dict) -> dict:
-    """One objective (a row of curriculum.objectives) as the server stores it."""
+def _topic(db: Database, o: dict) -> dict:
+    """The topic itself: wording, where it sits and what comes before it. No question or book text."""
     code = o["lo_code"]
     subject = o.get("subject_code") or scoring.lo_subject(db, o["lo_id"])
     pos = _strand_position(db, o)
@@ -38,6 +38,20 @@ def export_objective(db: Database, settings: Settings, o: dict) -> dict:
         po = curriculum.objective(db, lo_code=p["prerequisite_lo_code"])
         if po:
             prereqs.append({"lo_code": po["lo_code"], "lo_text": po["lo_text"]})
+    return {"lo_code": code, "subject": subject, "lo_text": o["lo_text"], "plain_language": o.get("plain_language") or "",
+            "topic_name": o.get("topic_name") or "", "before": pos.get("before") or [], "after": pos.get("after") or [],
+            "prerequisites": prereqs}
+
+
+def topic_list(db: Database) -> list[dict]:
+    """What Studio's "Publish topic list" sends. Main thread (database)."""
+    return [_topic(db, o) for o in curriculum.objectives(db)]
+
+
+def export_objective(db: Database, settings: Settings, o: dict) -> dict:
+    """One objective with the lesson material held for it on this computer."""
+    topic = _topic(db, o)
+    code, subject = topic["lo_code"], topic["subject"]
     examples = []
     for q in repository.items_for_lo(db, settings, code, ("question",)):
         if len(examples) >= MAX_EXAMPLES:
@@ -70,9 +84,7 @@ def export_objective(db: Database, settings: Settings, o: dict) -> dict:
         excerpts = [e for e in excerpts if e["item_type"] == "passage"][:MAX_ENG_PASSAGES]
     else:
         excerpts = excerpts[:MAX_EXCERPTS]
-    return {"lo_code": code, "subject": subject, "lo_text": o["lo_text"], "plain_language": o.get("plain_language") or "",
-            "topic_name": o.get("topic_name") or "", "before": pos.get("before") or [], "after": pos.get("after") or [],
-            "prerequisites": prereqs, "examples": examples, "scope": scope, "excerpts": excerpts}
+    return {**topic, "examples": examples, "scope": scope, "excerpts": excerpts}
 
 
 def build_export(db: Database, settings: Settings, progress=None) -> dict:

@@ -13,13 +13,13 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, compare, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
-from app.studio import instructions, prompts, publish, sync
+from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
+from app.studio import instructions, sync, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
-ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError, prompts.PromptError, persona.PersonaError,
+ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError,
           StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError, instructions.InstructionsError)
 
 
@@ -321,9 +321,7 @@ class StudioApi:
                 "arriving": bool(self.sync and not self.sync.ever_finished and not self.lib.store.all("resource")),
                 "chapters": cur["chapters"], "objectives": [{k: o[k] for k in ("lo_code", "lo_text", "subject", "chapter")}
                                                             for o in cur["objectives"]],
-                "sessions": library.SESSIONS, "modes": prompts.modes(self.lib) if self.lib else [],
-                "types": [{"id": t, "name": n, "shared": t in prompts.SHARED and t != "persona"} for t, n in prompts.TYPES],
-                "session_types": prompts.SESSION_TYPES, "words": {"status": extract.STATUS_WORDS, "mapping": mapping.STATUS_WORDS},
+                "sessions": library.SESSIONS, "words": {"status": extract.STATUS_WORDS, "mapping": mapping.STATUS_WORDS},
                 "job": self.do_job(),
                 "maths_test": (self.lib.store.get("config", "maths_test") or {}) if self.lib else {}}
 
@@ -395,11 +393,8 @@ class StudioApi:
         matches = [m for m in self.lib.store.all("mapping") if m.get("resource") in ids and m.get("status") in ("verify", "suggested")]
         lists = {"missing_ms": [r for r in rows if r["type"] == "qp" and not r["has_ms"]],
                  "matches_to_check": [r for r in rows if any(m["resource"] == r["id"] for m in matches)]}
-        prompt_changes = [{"lo_code": p["lo_code"], "mode": p["mode"], **prompts.state(self.lib, p["lo_code"], p["mode"])}
-                          for p in self.lib.store.all("prompt") if p.get("lo_code")]
         return {"counts": counts, "rows": [r for r in rows if not status or r["status"] == status],
                 "missing_ms": lists["missing_ms"], "matches_to_check": lists["matches_to_check"], "matches": len(matches),
-                "prompts_waiting": [p for p in prompt_changes if p["state"] != "approved"][:200],
                 "clashes": self.do_clashes(), "people": sorted({r["assigned"] for r in rows if r["assigned"]})}
 
     @needs()
@@ -607,8 +602,7 @@ class StudioApi:
         reports = sorted(self.lib.store.all("report"), key=lambda r: str(r.get("at")), reverse=True)
         return {"files": self._unread(), "rows": notes.overview(self.lib), "ai": modelchoice.screen(self.lib),
                 "spent": usage.get("spent_inr"), "cap": usage.get("cap_inr"), "reports": reports[:50],
-                "maths_test": self.lib.store.get("config", "maths_test") or {}, "lesson_style": self._lesson_style(),
-                "last_run": self.lib.store.get("config", "last_run") or {},
+                "maths_test": self.lib.store.get("config", "maths_test") or {}, "last_run": self.lib.store.get("config", "last_run") or {},
                 "job": dict(self.job) if self.job and "items" in self.job else None}
 
     @needs("process")
@@ -697,7 +691,7 @@ class StudioApi:
 
     @needs()
     def do_notes(self, lo_code: str):
-        o = prompts.objective_of(self.lib, lo_code)
+        o = instructions.objective_of(self.lib, lo_code)
         found = notes.sources(self.lib, o)
         have = notes.get(self.lib, lo_code) or {}
         return {"text": have.get("text", ""), "version": have.get("version"), "built_at": have.get("built_at"),
@@ -880,185 +874,6 @@ class StudioApi:
         self.lib.remove_picture(pid)
         return True
 
-    # ------------------------------------------------------------- prompts
-    @needs()
-    def do_prompts(self, subject: str):
-        self.lib.store.refresh()
-        return {"objectives": prompts.overview(self.lib, subject), "modes": prompts.modes(self.lib),
-                "shared": prompts.shared_list(self.lib)}
-
-    @needs()
-    def do_prompt(self, lo_code: str, mode: str):
-        rec = self.lib.store.get("prompt", prompts.prompt_id(lo_code, mode)) or {}
-        draft = rec.get("draft") or {}
-        parts = prompts.assemble(self.lib, lo_code, mode, content=draft)
-        auto = prompts.assemble(self.lib, lo_code, mode, content={"own": draft.get("own") or {}})
-        mat = prompts.material(self.lib, lo_code, next(m for m in prompts.modes(self.lib) if m["id"] == mode))
-        return {"parts": parts, "text": prompts.joined(parts), "assembled": prompts.joined(auto), "own": draft.get("own") or {},
-                "full": draft.get("full") or "", **prompts.state(self.lib, lo_code, mode),
-                "versions": [{"n": v["n"], "by": v["by"], "at": v["at"]} for v in rec.get("versions") or []],
-                "used": mat["used"], "unused": mat["unused"]}
-
-    @needs("prompts_edit")
-    def do_save_prompt(self, lo_code: str, mode: str, own: dict | None = None, full: str | None = None):
-        prompts.save_draft(self.lib, lo_code, mode, own, full)
-        return True
-
-    @needs("prompts_approve")
-    def do_approve_prompts(self, targets: list):
-        """[[lo_code, mode], ...] - one or a whole chapter."""
-        done, problems = 0, []
-        with self.lib.store.batch():
-            for lo_code, mode in targets:
-                try:
-                    prompts.approve(self.lib, lo_code, mode)
-                    done += 1
-                except prompts.PromptError as exc:
-                    problems.append(f"{lo_code}: {exc}")
-        return {"approved": done, "problems": problems[:10]}
-
-    @needs("prompts_edit")
-    def do_save_shared(self, type: str, subject: str, mode: str, text: str):
-        return prompts.save_shared(self.lib, type, subject, mode, text)["id"]
-
-    @needs("prompts_approve")
-    def do_approve_shared(self, id: str):
-        prompts.approve_shared(self.lib, id)
-        return True
-
-    @needs("prompts_edit")
-    def do_seed_shared(self):
-        """Start the shared parts from the lesson wording in use today (charter.json). Drafts only."""
-        from app.core import charter
-        try:
-            ch = charter.load((self.settings.get("content") or {}).get("folder") or "")
-        except charter.CharterError as exc:
-            raise ApiError(str(exc)) from exc
-        wanted = [("general", "", [ch.get("intro", "")] + [f"- {r}" for r in ch["rules"]["common"]])]
-        wanted += [("subject", s, [f"- {r}" for r in ch["rules"].get(s, [])]) for s in library.SUBJECTS]
-        wanted += [("assessment", "", [ch.get("methods_head", "")] + [f"- {m}" for m in ch.get("teaching_methods", [])]
-                    + [ch.get("bloom_head", "")] + [f"- {m}" for m in ch.get("bloom_ladder", [])])]
-        made = 0
-        for type_, subject, lines in wanted:
-            text = "\n".join(x for x in lines if x).strip()
-            if text and not self.lib.store.get("shared", prompts.shared_id(type_, subject)):
-                prompts.save_shared(self.lib, type_, subject, "", text[:12000])
-                made += 1
-        return made
-
-    @needs("prompts_edit")
-    def do_save_modes(self, modes: list):
-        return prompts.save_modes(self.lib, modes)
-
-    @needs("prompts_edit", "persona_edit")
-    def do_compare(self, kind: str, rid: str, a: int, b: int):
-        return prompts.compare(self.lib, kind, rid, int(a), int(b))
-
-    @needs("prompts_edit", "persona_edit")
-    def do_restore(self, kind: str, rid: str, n: int):
-        want = "persona_edit" if kind == "persona" else "prompts_edit"
-        if want not in self.me()["permissions"]:
-            raise ApiError("Your role does not allow this.")
-        prompts.restore(self.lib, kind, rid, int(n))
-        return True
-
-    def _preview_body(self, lo_code: str, mode: str, session_type: str = "") -> dict:
-        o = prompts.objective_of(self.lib, lo_code)
-        draft = (self.lib.store.get("prompt", prompts.prompt_id(lo_code, mode)) or {}).get("draft") or {}
-        parts = prompts.assemble(self.lib, lo_code, mode, content=draft)
-        m = next(m for m in prompts.modes(self.lib) if m["id"] == mode)
-        session_type = session_type or (m["session_types"] or ["tutoring"])[0]
-        return {"style": self._lesson_style() or "full", "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"],
-                              "studio": {"default": mode, "modes": {mode: {"session_types": m["session_types"],
-                                                                          "parts": [{"text": p["text"]} for p in parts]}}}},
-                "shared": {"parts": {}}, "mode": mode, "session_type": session_type}
-
-    @needs("prompts_edit")
-    def do_exact_prompt(self, lo_code: str, mode: str):
-        return self.client.preview(self._preview_body(lo_code, mode))["text"]
-
-    def _lesson_style(self) -> str:
-        """'lean' unless the owner has chosen the old lesson ('')."""
-        chosen = self.lib.store.get("config", "lesson_style")
-        return "lean" if chosen is None else chosen.get("style") or ""
-
-    @needs("publish")
-    def do_save_lesson_style(self, style: str):
-        """Which lesson learners get from the next publish: '' (today's) or 'lean'."""
-        if style not in ("", "lean"):
-            raise ApiError("Choose a lesson style from the list.")
-        self.lib.store.write("config", "lesson_style", {"style": style}, action="Lesson style changed",
-                             note="lean" if style else "today's")
-        return True
-
-    @needs("prompts_edit")
-    def do_ways_models(self, lo_code: str):
-        """The choices for Compare: what learners get at each level for this subject, then the usual Studio ones."""
-        subject = prompts.objective_of(self.lib, lo_code)["subject"]
-        out, problem = [], ""
-        try:
-            for v in self.client.levels():
-                if v["models"].get(subject):
-                    out.append([f"level:{v['id']}", f"Learners on {v['name']}: {v['models'][subject]}"])
-        except PremiumError as exc:
-            problem = ("The server has not been updated yet, so learners' models cannot be listed." if exc.code == "not_found"
-                       else f"Learners' models could not be listed: {exc}")
-        out += [["", "Studio's usual test model"], ["anthropic/claude-haiku-5.5", "Haiku 5.5"],
-                ["anthropic/claude-sonnet-5.5", "Sonnet 5.5"]]
-        return {"models": out, "problem": problem}
-
-    @needs("prompts_edit")
-    def do_last_ways(self, lo_code: str):
-        self.lib.store.refresh()
-        return self.lib.store.get("compare", lo_code) or {}
-
-    @needs("prompts_edit")
-    def do_compare_ways(self, lo_code: str, mode: str, messages: list, model: str = ""):
-        """The same messages taught four ways. Costs AI credit; changes nothing for learners."""
-        level = None
-        if model.startswith("level:"):
-            level = next((v for v in self.client.levels() if v["id"] == model[6:]), None)
-            if not level:
-                raise ApiError("No such tutor level.")
-        elif model and model not in modelchoice.PRICES:
-            raise ApiError("Choose a model from the list.")
-        if not any(str(m).strip() for m in messages or []):
-            raise ApiError("Type at least one thing the student says.")
-        subject = prompts.objective_of(self.lib, lo_code)["subject"]
-        how = {}
-        if level:
-            model = level["models"].get(subject) or ""
-            if not model:
-                raise ApiError(f"{level['name']} has no model for this subject.")
-            how = {"thinking": level.get("thinking") or "", "max_tokens": int(level.get("max_tokens") or 2000),
-                   "level": level["name"]}
-        m = next((m for m in prompts.modes(self.lib) if m["id"] == mode), None)
-        if not m:
-            raise ApiError("No such learning mode.")
-        session_type = (m["session_types"] or ["tutoring"])[0]
-        stop = ("cap_reached", "offline", "studio_signed_out", "not_a_member")
-
-        def work(progress):
-            def stops(exc):
-                return bool(_KEY_LIMIT.search(str(exc))) or getattr(exc, "code", "") in stop
-            got = compare.run(self.lib, lo_code, mode, session_type, messages, self.client, model=model, progress=progress, stop_on=stops, **how)
-            self.lib.store.write("compare", lo_code, {**got, "at": now()}, action="Compare run", note=lo_code)
-            failed = [c for c in got["columns"] if c["error"]]
-            return f"Compare finished for {lo_code}" + (f": {len(failed)} of 4 not run" if failed else "") + "."
-        return self._start("Comparing", work)
-
-    @needs("prompts_edit")
-    def do_test_prompt(self, lo_code: str, mode: str, history: list):
-        """Talk to the draft as a learner would. Nothing live changes."""
-        system = self.client.preview(self._preview_body(lo_code, mode))["text"]
-        messages = [{"role": m["role"], "content": str(m["content"])[:4000]} for m in history[-20:]
-                    if m.get("role") in ("user", "assistant") and str(m.get("content", "")).strip()]
-        if not messages:
-            raise ApiError("Type what the learner says.")
-        reply = self.client.ai("prompt_test", [{"role": "system", "content": system}] + messages,
-                               subject=prompts.objective_of(self.lib, lo_code)["subject"], file=lo_code, max_tokens=2000)
-        return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
-
     # ------------------------------------------------------------- what the tutor is told: each part has its own Publish
     def _live(self) -> tuple[dict | None, str]:
         """What the server has published for these parts, or (None, why it cannot be read)."""
@@ -1148,6 +963,7 @@ class StudioApi:
         live, why = self._live()
         found = instructions.topic_changes(self.lib, (live or {}).get("topics") or {})
         return {"offline": why, "waiting": len(found["send"]) if live else 0, "rules_live": bool((live or {}).get("rules")),
+                "can_undo": bool((live or {}).get("topics_undo")),
                 "with_notes": found["with_notes"], "without_notes": found["without_notes"]}
 
     @needs("publish")
@@ -1161,35 +977,64 @@ class StudioApi:
             return f"Published notes and settings for {self.client.publish_topics(send, progress)} topic(s)"
         return self._start("Publishing lesson notes", work)
 
-    @needs("prompts_edit")
-    def do_preview_instructions(self, lo_code: str):
+    @needs("publish")
+    def do_undo_notes(self):
+        return self.client.undo_topics()
+
+    def _stitched(self, lo_code: str) -> str:
         """Exactly what a lesson on this topic would be stitched from, using the unpublished wording."""
-        o = prompts.objective_of(self.lib, lo_code)
+        o = instructions.objective_of(self.lib, lo_code)
         return self.client.preview({
             "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"]}, "session_type": "tutoring",
             "instructions": {"rules": instructions.draft(self.lib), "persona": {"text": instructions.voice(self.lib)},
                              "topic": instructions.topic_body(self.lib, lo_code)}})["text"]
 
-    # ------------------------------------------------------------- persona
-    @needs()
-    def do_persona(self):
-        self.lib.store.refresh()
-        return {**persona.info(self.lib), "sections": persona.SECTIONS}
+    @needs("prompts_edit")
+    def do_preview_instructions(self, lo_code: str):
+        return self._stitched(lo_code)
 
-    @needs("persona_edit")
-    def do_save_persona(self, data: dict):
-        persona.save(self.lib, data)
-        return True
-
-    @needs("persona_approve")
-    def do_approve_persona(self):
-        persona.approve(self.lib)
-        return True
-
-    @needs("persona_edit", "prompts_edit")
-    def do_simulate(self, history: list):
-        reply = persona.simulate(self.lib, self.client.ai, history)
+    @needs("prompts_edit")
+    def do_try_lesson(self, lo_code: str, history: list):
+        """Talk to the unpublished wording as a learner would. Costs AI credit; nothing live changes."""
+        messages = [{"role": m["role"], "content": str(m["content"])[:4000]} for m in history[-20:]
+                    if m.get("role") in ("user", "assistant") and str(m.get("content", "")).strip()]
+        if not messages:
+            raise ApiError("Type what the learner says.")
+        reply = self.client.ai("prompt_test", [{"role": "system", "content": self._stitched(lo_code)}] + messages,
+                               subject=instructions.objective_of(self.lib, lo_code)["subject"], file=lo_code, max_tokens=2000)
         return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
+
+    # ------------------------------------------------------------- lesson visuals
+    def _visuals(self) -> dict:
+        self.lib.store.refresh()
+        return visuals.pictures_for(self.lib, {o["lo_code"] for o in self.lib.curriculum()["objectives"]})
+
+    @needs()
+    def do_visuals_status(self):
+        found = self._visuals()
+        live, why = self._live()
+        have = (live or {}).get("pictures")
+        return {"offline": why, "missing": found["missing"], "pictures": sum(map(len, found["index"]["chapters"].values())),
+                "infographs": len(found["index"]["infographs"]), "about": len(found["index"]["about"]),
+                "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
+                "changed": bool(live) and visuals.changed(found["index"], have and have["body"])}
+
+    @needs("publish")
+    def do_publish_visuals(self):
+        found = self._visuals()
+        if found["missing"]:
+            raise ApiError(f"{found['missing']} picture file(s) have not arrived on this computer yet. Try again in a minute.")
+        live = self._require_live()
+        have = live.get("pictures")
+        if not visuals.changed(found["index"], have and have["body"]):
+            raise ApiError("The lesson visuals on the server are already up to date.")
+        held = set(live.get("picture_files") or [])
+        send = {pid: path for pid, path in found["files"].items() if pid not in held}
+
+        def work(progress):
+            self.client.publish_visuals(found["index"], send, progress)
+            return f"Published lesson visuals ({len(send)} new image(s) sent)"
+        return self._start("Publishing lesson visuals", work)
 
     # ------------------------------------------------------------- money, people, settings
     @needs()
@@ -1231,42 +1076,31 @@ class StudioApi:
     def do_save_conf(self, changes: dict):
         return self.client.conf(changes)
 
-    # ------------------------------------------------------------- publishing
-    def _build_publish(self):
-        from app.core import charter, content, lesson_export, lessonprompt
+    # ------------------------------------------------------------- the topic list
+    def _topic_list(self):
+        from app.core import content, lesson_export
         if self.db is None:
-            raise ApiError("Publish from the computer that holds your library.")
-        try:
-            ch = charter.load((self.settings.get("content") or {}).get("folder") or "")
-        except charter.CharterError as exc:
-            raise ApiError(str(exc)) from exc
-        ch.setdefault("lesson_rules", lessonprompt.SHARED_RULES)
-        ch["lesson_style"] = self._lesson_style()
-        exp = lesson_export.build_export(self.db, self.settings)
-        if not exp["objectives"]:
+            raise ApiError("Publish the topic list from the computer that holds your library.")
+        objectives = lesson_export.topic_list(self.db)
+        if not objectives:
             raise ApiError("This computer's library has no syllabus. Publish from the computer that holds your library.")
         self._share_curriculum()
-        self.lib.store.refresh()
-        objectives, extra, mine = publish.merge(self.lib, exp["objectives"])
-        counts = lesson_export.short_counts(exp["counts"]) | mine
-        counts["examples"] = sum(len(o.get("examples") or []) for o in objectives)
-        counts["scope_items"] = sum(len(o.get("scope") or []) for o in objectives)
-        return ch, objectives, counts, content.menu_export(self.db), extra
+        return objectives, content.menu_export(self.db)
 
     @needs("publish")
     def do_publish_summary(self):
-        _, objectives, counts, _, _ = self._build_publish()
-        return {"objectives": len(objectives), **counts}
+        objectives, _ = self._topic_list()
+        return {"objectives": len(objectives)}
 
     @needs("publish")
     def do_publish(self):
         # the local library is read here, on the window's thread; only the sending runs in the background
-        ch, objectives, counts, menu, extra = self._build_publish()
+        objectives, menu = self._topic_list()
 
         def work(progress):
-            done = self.client.publish_lessons(ch, objectives, counts, progress, menu=menu, studio=extra)
-            return f"Published version {done['version']}: {done['objectives']} objectives"
-        return self._start("Publishing to learners", work)
+            done = self.client.publish_topic_list(objectives, menu, progress)
+            return f"Published the topic list: {done['objectives']} objectives"
+        return self._start("Publishing the topic list", work)
 
     # ------------------------------------------------------------- the old library
     @needs("upload")
