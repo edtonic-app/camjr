@@ -11,7 +11,7 @@ DISCLAIMER = (
     "&bull; It helps with practice. It does not replace school.<br>"
     "&bull; Marks and progress shown here are CamJr's own learning guides, not official marks or grades, and no exam "
     "result is promised.<br>"
-    "&bull; CamJr is an independent product of Edtonic. It is not affiliated with, endorsed by or approved by "
+    "&bull; CamJr is an independent product of <b>Ed</b>tonic. It is not affiliated with, endorsed by or approved by "
     "Cambridge University Press &amp; Assessment (Cambridge International Education). Cambridge names belong to "
     "their owner and are used only to say which curriculum CamJr helps with.<br>"
     "&bull; The AI companies named here do not endorse CamJr. Their names belong to them.")

@@ -24,6 +24,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSpinBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+from app.core import brand
 from app.config import resource_path
 from app.premium import rupees
 from app.premium.client import PremiumError, client_for
@@ -175,7 +176,7 @@ class AccountDialog(QDialog):
             lv.addWidget(label(f"<span style='color:{LIGHT_TEAL}'>✓</span>&nbsp; <b>{title}</b><br>"
                                f"<span style='color:#C3CDE0'>{text}</span>"))
         lv.addStretch(1)
-        lv.addWidget(label("<span style='color:#97A6C4'>by Edtonic</span>"))
+        lv.addWidget(label("<span style='color:#97A6C4'>" + brand.html("by Edtonic") + "</span>"))
         row.addWidget(left)
         right = QWidget()
         right.setObjectName("setupPanel")
@@ -590,7 +591,7 @@ class AccountDialog(QDialog):
             item = self.notice_lay.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        self.notice_lay.addWidget(label(f"<b>For {kid['first_name']}.</b> " + str(n.get("intro") or "")))
+        self.notice_lay.addWidget(label(f"<b>For {kid['first_name']}.</b> " + brand.html(str(n.get("intro") or ""))))
         for p in n.get("points") or []:
             self.notice_lay.addWidget(label("• " + str(p)))
         self.notice_lay.addStretch(1)

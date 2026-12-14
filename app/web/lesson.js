@@ -52,7 +52,10 @@ const Lesson = (() => {
 
   /* ---------------------------------------------------------------- the voice zone */
   const Voice = (() => {
-    let run = 0, timers = [], utterance = 0, current = null, speaking = false;
+    let run = 0, timers = [], utterance = 0, current = null, speaking = false, held = false;
+    // a long line scrolls with the word being said, unless the learner has scrolled it themselves
+    const zone = voiceEl.parentElement;
+    ["wheel", "touchstart", "pointerdown"].forEach((e) => zone.addEventListener(e, () => { held = true; }, { passive: true }));
     const later = (fn, ms) => { const mine = run; timers.push(setTimeout(() => { if (mine === run) fn(); }, ms)); return timers[timers.length - 1]; };
     const pause = (w) => 215 + Math.min(w.length, 10) * 18 + (/[.!?]["')]?$/.test(w) ? 420 : /[,;:—–]$/.test(w) ? 220 : 0);
     function stop(keep) {
@@ -66,10 +69,16 @@ const Lesson = (() => {
     function reveal(spec, upto) {
       for (let i = 0; i <= upto && i < spec.spans.length; i++) spec.spans[i].classList.add("shown");
       Ring.pulse(/[.!?]$/.test(spec.words[upto] || "") ? 0.08 : 0.55 + Math.min((spec.words[upto] || "").length, 8) * 0.06);
-      const z = voiceEl.parentElement; z.scrollTop = z.scrollHeight;
+      // the words still to come already take up room, so follow the word just shown, not the end of the box
+      const word = spec.spans[Math.min(upto, spec.spans.length - 1)];
+      if (word && !held) {
+        const below = word.getBoundingClientRect().bottom - zone.getBoundingClientRect().bottom;
+        if (below > 0) zone.scrollTop += below + 4;
+      }
     }
     function say(text, opts = {}) {
       stop(false);
+      held = false; zone.scrollTop = 0;
       // a new sentence only after a stop followed by a space, so "1.25" is not cut in two
       const sentences = String(text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?]["')]?) /).filter(Boolean);
       if (!sentences.length) return;
@@ -122,6 +131,7 @@ const Lesson = (() => {
     /* 0.38.0: a lesson that was left for later opens with the tutor's last words on the screen, not spoken */
     function show(text) {
       stop(false);
+      held = false; zone.scrollTop = 0;
       if (!String(text || "").trim()) return;
       voiceEl.className = "voice-text" + (text.length > 170 ? " long" : "");
       const sp = document.createElement("span"); sp.textContent = text; sp.className = "shown"; voiceEl.appendChild(sp);

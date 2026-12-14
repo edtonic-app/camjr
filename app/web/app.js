@@ -57,6 +57,8 @@ const SCREENS = {
 const GLYPH = { today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
 const LEGACY = ["review", "library"];
+// "Ed" bold, "tonic" light, so the d and t stay apart; addresses are left as typed
+const brandName = (html) => html.replace(/(^|[^@\w./])Edtonic(?!\w|\.com)/g, '$1<b>Ed</b><span style="font-weight:300">tonic</span>');
 const isStudent = () => (S.shell || {}).role === "student";
 const isLight = () => document.body.classList.contains("t-light");
 const subjectIcon = (code) => `<span class="subject-icon s-${esc(code)}" aria-hidden="true">${SUBJECT_GLYPH[code] || "•"}</span>`;
@@ -113,10 +115,10 @@ const usedThisMonth = (w) => {
 function sideCredits() {
   const w = S.wallet || {};
   if (w.state !== "ok") return "";
-  return `<div class="widget-card side-credits ${isLow(w) ? "low" : ""}"><div class="widget-label">My credits</div>` +
+  return `<button type="button" class="widget-card side-credits ${isLow(w) ? "low" : ""}" data-nav="credits"><div class="widget-label">My credits</div>` +
     `<div class="credit-row"><strong>${credits(w.balance_paise)}</strong><span>${isLow(w) ? "Low balance" : "available"}</span></div>` +
     (isLow(w) ? `<div class="credit-ask">${w.balance_paise <= 0 ? "Ask a parent to recharge." : "Tell a parent to recharge."}</div>` : "") +
-    `<div class="credit-foot"><span>${usedThisMonth(w)} used this month</span><button class="link-btn" data-nav="credits">View usage ↗</button></div></div>`;
+    `<div class="credit-foot"><span class="credit-used">${usedThisMonth(w)} used this month</span><span class="link-btn">Usage and recharge ↗</span></div></button>`;
 }
 const isLow = (w) => w.state === "ok" && w.balance_paise < 5000;
 function renderTop() {
@@ -629,7 +631,7 @@ const fold = (key, title, body, open) => { const on = S.folds && key in S.folds 
 function newsPart(d) {
   const [now, ...older] = d.news || [];
   if (!now) return "";
-  const list = (n) => `<ul>${n.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`;
+  const list = (n) => `<ul>${n.notes.map((t) => `<li>${brandName(esc(t))}</li>`).join("")}</ul>`;
   return `<div class="news">${fold("new", "What is new in this version", list(now), true)}` +
     `${older.length ? fold("older", "Earlier updates", `<div class="fold-older">${older.map((n) => `<h4>${esc(n.version)}</h4>${list(n)}`).join("")}</div>`, false) : ""}</div>`;
 }

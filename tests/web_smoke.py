@@ -430,6 +430,16 @@ check(until(lambda: run_js("document.querySelectorAll('.voice-text span:not(.sho
 wait(4000)
 check(run_js("!document.getElementById('voice').classList.contains('drifting') && document.querySelectorAll('.voice-text span.shown').length > 3"), "the spoken line stays")
 check(run_js("!!document.querySelector('.b-question')"), "the question stays")
+# a long line starts at its beginning, follows the word being said, and can be scrolled back
+ZONE = "document.querySelector('.voice-zone')"
+long_line = "FIRSTWORD " + "and then we move each digit one column to the right. " * 30 + "What is it?"
+view.show_chat(first[:-1] + [{**first[-1], "content": f"<say>{long_line}</say><state>open</state>"},
+                             {"role": "user", "content": "ok"},
+                             {"role": "assistant", "content": f"<say>{long_line}</say><state>open</state>"}], animate=True)
+check(until(lambda: run_js("document.querySelectorAll('.voice-text span.shown').length > 3")), "a long line starts")
+check(run_js(f"{ZONE}.scrollHeight > {ZONE}.clientHeight && {ZONE}.scrollTop === 0"), "and shows its beginning")
+check(until(lambda: run_js(f"{ZONE}.scrollTop > 0"), 180), "it follows the words down")
+check(run_js(f"getComputedStyle({ZONE}).overflowY === 'auto'"), "and the learner can scroll back to the start")
 run_js("var a=document.getElementById('answer'); a.value='10'; document.getElementById('send').click()")
 check(until(lambda: sent == ["10"]), "what is typed reaches the app")
 check(run_js("document.getElementById('answer').value === ''"), "the answer box clears")

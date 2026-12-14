@@ -8,6 +8,7 @@ from PySide6.QtCore import QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QTextBrowser, QVBoxLayout)
 
+from app.core import brand
 from app.config import APP_NAME, APP_VERSION
 from app.core import backup, updater
 from app.logging_setup import get_logger, log_error
@@ -67,7 +68,7 @@ class UpdateDialog(QDialog):
         lay.addWidget(head)
         notes = QTextBrowser()
         notes.setOpenExternalLinks(True)
-        notes.setMarkdown(rel.notes or "No release notes.")
+        notes.setMarkdown(brand.markdown(rel.notes or "No release notes."))
         lay.addWidget(notes, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)

@@ -39,7 +39,7 @@ button:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
 #ring { width: 88px; height: 88px; flex: none; }
 .ring-label { font-family: var(--mono); font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); min-height: 14px; margin: 8px 0 18px; }
 .ring-label.thinking { color: var(--amber); }
-.voice-zone { width: 100%; min-height: 112px; overflow: hidden; }
+.voice-zone { width: 100%; min-height: 112px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
 .voice-text { font-family: var(--serif); font-size: clamp(1.25rem, 1.85vw, 1.7rem); line-height: 1.52;
   transition: transform 1.4s cubic-bezier(.22,1,.36,1), opacity 1.4s; }
 .voice-text.long { font-size: clamp(1.05rem, 1.4vw, 1.25rem); }

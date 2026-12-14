@@ -223,6 +223,9 @@ button { cursor: pointer; }
 .credit-row strong { font-size: 20px; } .credit-row span, .credit-foot { font-size: 12px; color: var(--text-muted); }
 .credit-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
 .side-credits.low { border-color: var(--status-warning-border); }
+button.side-credits { display: block; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+button.side-credits:hover { border-color: var(--accent); }
+.side-credits .credit-foot { flex-wrap: wrap; }
 .student-card { display: flex; align-items: center; gap: 10px; } .student-card strong { display: block; font-size: 13px; }
 /* 0.38.0: tutor level and light/dark, one press each */
 .seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-input); }
@@ -238,7 +241,7 @@ button { cursor: pointer; }
 @media (max-height: 820px) {
   #side { gap: 6px; padding-top: 10px; padding-bottom: 8px; } .brand { padding-bottom: 0; } .nav { padding-top: 3px; padding-bottom: 3px; }
   .widget-card { padding: 6px 10px; } .widget-label { margin-bottom: 3px; } .student-card { display: none; }
-  .nav-group-label { font-size: 11px; } .seg button { padding: 3px 2px; } .side-credits .credit-foot { display: none; }
+  .nav-group-label { font-size: 11px; } .seg button { padding: 3px 2px; } .side-credits .credit-used { display: none; }
   .credit-row strong { font-size: 16px; }
 }
 

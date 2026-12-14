@@ -112,7 +112,13 @@ class Splash(QWidget):
         if not self.title.endswith("Studio"):
             p.drawText(QRectF(left, card.top() + 104, width, 20), Qt.AlignLeft | Qt.AlignVCenter,
                        "Mathematics \u00b7 English \u00b7 Science")
-        p.drawText(QRectF(left, card.bottom() - 36, width, 18), Qt.AlignLeft | Qt.AlignVCenter, "by Edtonic")
+        x = left
+        for part, weight in (("by ", QFont.Normal), ("Ed", QFont.Bold), ("tonic", QFont.Light)):
+            f.setWeight(weight)
+            p.setFont(f)
+            p.drawText(QRectF(x, card.bottom() - 36, width, 18), Qt.AlignLeft | Qt.AlignVCenter, part)
+            x += p.fontMetrics().horizontalAdvance(part)
+        f.setWeight(QFont.Normal)
 
         # status line and an indeterminate bar
         p.setPen(QColor(c["muted"]))

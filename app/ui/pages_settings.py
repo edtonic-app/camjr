@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QListWidget, QRadioButton, QSpinBox, QVBoxLayout)
 
 from app import support
+from app.core import brand
 from app.config import APP_NAME, APP_VERSION, PROVIDERS, SUBJECTS, set_data_dir
 from app.core import backup, curriculum, export, planner, repository
 from app.db.connection import integrity_check, now_iso
@@ -379,7 +380,7 @@ class SettingsPage(Page):
         sv = upgrade.schema_versions(db)
         hist = self.ctx.settings.get("upgrade_history") or []
         last = hist[-1] if hist else None
-        notes = "".join(f"<li>{n}</li>" for n in WHATS_NEW.get(APP_VERSION, []))
+        notes = "".join(f"<li>{brand.html(n)}</li>" for n in WHATS_NEW.get(APP_VERSION, []))
         self.about.setText(
             f"<b>{APP_NAME} version {APP_VERSION}</b> (the same number appears in Windows Settings &gt; Apps).<br>"
             f"Database versions: repository v{sv['repository']}, student v{sv['student']}.<br>"
