@@ -978,7 +978,9 @@ class StudioApi:
         return self.client.preview(self._preview_body(lo_code, mode))["text"]
 
     def _lesson_style(self) -> str:
-        return (self.lib.store.get("config", "lesson_style") or {}).get("style") or ""
+        """'lean' unless the owner has chosen the old lesson ('')."""
+        chosen = self.lib.store.get("config", "lesson_style")
+        return "lean" if chosen is None else chosen.get("style") or ""
 
     @needs("publish")
     def do_save_lesson_style(self, style: str):

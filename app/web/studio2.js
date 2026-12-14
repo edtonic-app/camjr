@@ -239,7 +239,7 @@ async function updatesView(main) {
       `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
   main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you press Publish.</span><span class="grow"></span>
       ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
-    ${maths}${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("", "Today's lesson", d.lesson_style)}${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}</select>
+    ${maths}${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}${opt("", "Old: seven-step plan", d.lesson_style)}</select>
       <span class="small muted">Learners get it from your next Publish. Compare them first: Prompt Engineering, then Compare.</span></div></div>` : ""}<div id="run-report">${runReport(run)}</div>
     <div class="card"><div class="tally"><span><b>${tally(["current"])}</b>Notes done</span><span><b>${tally(["new", "empty"])}</b>Not written yet</span>
       <span><b>${tally(["failed"])}</b>Rejected by check</span><span><b>${tally(["changed"])}</b>Material changed</span><span><b>${d.files.length}</b>Files to read</span></div>
@@ -528,7 +528,7 @@ function sharedPanel() {
     <textarea id="s-text" rows="14">${esc(have?.text || "")}</textarea>
     <div class="bar" style="margin-top:8px">${can("prompts_edit") ? `<button class="btn" data-act="save-shared">Save draft</button>` : ""}
       ${can("prompts_approve") && have ? `<button class="btn good" data-act="approve-shared" data-id="${esc(key)}">Approve</button>` : ""}<span class="grow"></span>
-      ${can("prompts_edit") && !S.pdata.shared.length ? `<button class="btn" data-act="seed">Start from today's lesson wording</button>` : ""}</div></div>
+      ${can("prompts_edit") && !S.pdata.shared.length ? `<button class="btn" data-act="seed">Start from the old lesson wording</button>` : ""}</div></div>
     <div class="card"><h2>Written so far</h2>${S.pdata.shared.map((s) => `<button class="lo" data-act="shared-open" data-id="${esc(s.id)}">${esc(types.find((t) => t.id === s.type)?.name)} · ${esc(s.subject ? subjectName(s.subject) : "all subjects")} · ${esc(s.mode || "all modes")}
       ${badge(!s.approved ? "draft" : s.changed ? "changed" : "approved", !s.approved ? "Draft" : s.changed ? "Changed" : "Approved")}</button>`).join("") || `<div class="muted">Nothing yet.</div>`}</div>
     <div id="extra"></div>${have ? versions("shared", key, have.versions) : ""}`;
@@ -570,7 +570,7 @@ async function showCompare() {
   const models = choice?.models || [["", "Studio's usual test model"]];
   $("#extra").scrollIntoView?.({ block: "nearest" });
   $("#extra").innerHTML = `<div class="card"><h2>Compare on ${esc(lo)}</h2>
-    <p class="small muted">The same messages go to today's lesson, and to the lean lesson with notes, textbook pieces and both. Read them side by side. Learners are not affected. It uses AI credit.</p>
+    <p class="small muted">The same messages go to the old lesson, and to the lean lesson with notes, textbook pieces and both. Read them side by side. Learners are not affected. It uses AI credit.</p>
     <label class="f">What the student says, one message per line (up to 6)</label>
     <textarea id="cmp-said" rows="5">${esc(S.cmpSaid ?? last?.messages?.join("\n") ?? COMPARE_SAID)}</textarea>
     <div class="bar"><select id="cmp-model">${models.map(([v, label]) => opt(v, label, S.cmpModel ?? models[0][0])).join("")}</select>

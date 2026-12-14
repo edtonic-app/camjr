@@ -14,7 +14,7 @@ from app.studio.library import Library
 
 MAX_TEXTBOOK = 24_000       # characters of textbook pieces sent with every message
 MAX_MESSAGES = 6
-LABELS = {"today": "Today's lesson", "notes": "Lean: lesson notes", "textbook": "Lean: textbook", "both": "Lean: textbook and notes"}
+LABELS = {"today": "Old lesson (seven steps)", "notes": "Lean: lesson notes", "textbook": "Lean: textbook", "both": "Lean: textbook and notes"}
 
 
 def textbook(lib: Library, lo_code: str) -> str:

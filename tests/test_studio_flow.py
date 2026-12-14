@@ -275,6 +275,7 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     png.write_bytes(b"jpeg")
     owner.lib.add_picture("DEMO-M1.1", b"jpegbytes")
     assert owner.call("publish_summary")["studio_prompts"] == 1
+    owner.call("save_lesson_style", {"style": ""})       # this checks the old lesson, which uses Studio prompts
     job = owner.call("publish")
     job = owner.call("job")
     assert job["error"] == "" and job["done"].startswith("Published version")

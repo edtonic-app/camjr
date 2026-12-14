@@ -134,7 +134,7 @@ const LEAN_STYLE = [
   '<heard>right</heard>',
   'notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).',
   'Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.',
-  'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. No greetings, no objective codes.',
+  'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. Write powers with raised figures (4⁻¹, 3⁵), never with ^. No greetings, no objective codes.',
   'state: open = they still have to answer; solved = just got it right; shown = you wrote the full solution; finished = the goal is reached.',
   'heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.',
   'Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).',

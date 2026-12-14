@@ -271,6 +271,8 @@ def test_compare_plays_the_same_messages_four_ways_and_the_lean_switch_reaches_p
     studio.__init__(Settings({"content": {"folder": str(tmp_path)}, "premium": {}}), None, Client(), host)
     studio.lib, studio.me = lib, {"email": "owner", "owner": True, "permissions": ["publish", "prompts_edit", "process"]}
     studio._ensure = lambda *a, **k: None
+    assert studio._lesson_style() == "lean", "lean unless the old lesson is chosen"
+    studio.do_save_lesson_style("")
     assert studio._lesson_style() == ""
     studio.do_save_lesson_style("lean")
     assert studio._lesson_style() == "lean"
