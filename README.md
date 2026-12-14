@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.46.0** - One way only: every Studio part has its own Publish (topic list, tutor instructions, voice, lesson notes, lesson visuals); old prompts, persona and charter removed. Run "Deploy credits server", then publish all five. Studio installer published.
 - **0.45.0** - Each Studio menu publishes its own part (tutor instructions, voice, lesson notes) and the server only stitches them; the learner's record is fixed at the start of a lesson. Run "Deploy credits server". Studio installer published.
 - **0.44.6** - Lean lesson is the default at the next Publish; gentler opening, no giving away the answer, raised powers. Run "Deploy credits server". Studio installer published.
 - **0.44.5** - Lean lesson always speaks and answers a wrong claim aloud; speech written without tags is read out; Compare runs on the learners' own models and shows all the AI wrote. Run "Deploy credits server". Studio installer published.
