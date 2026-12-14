@@ -19,7 +19,7 @@ PICTURES = "pictures"
 CURRICULUM = "curriculum.json"
 SUBJECTS = {"MATH": "Mathematics", "ENG": "English", "SCI": "Science"}
 TYPES = {"qp": "Question paper", "textbook": "Textbook", "workbook": "Workbook"}
-SESSIONS = ("April", "May/June", "October", "Oct/Nov", "Feb/March", "Specimen")
+SESSIONS = ("March", "April", "May", "May/June", "October", "Oct/Nov", "Feb/March", "Specimen")
 
 
 class LibraryError(Exception):

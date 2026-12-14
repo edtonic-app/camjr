@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
-from app.studio import instructions, quickref, sync, visuals
+from app.studio import dashboard, instructions, quickref, sync, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -396,6 +396,60 @@ class StudioApi:
         return {"counts": counts, "rows": [r for r in rows if not status or r["status"] == status],
                 "missing_ms": lists["missing_ms"], "matches_to_check": lists["matches_to_check"], "matches": len(matches),
                 "clashes": self.do_clashes(), "people": sorted({r["assigned"] for r in rows if r["assigned"]})}
+
+    @needs()
+    def do_counts(self):
+        """The numbers beside the side menu."""
+        rows = self._all_summaries()
+        out = {kind: sum(r["type"] == kind for r in rows) for kind in library.TYPES}
+        out["review"] = sum(r["status"] == "review_required" for r in rows)
+        return out
+
+    @needs()
+    def do_overview(self):
+        """Everything at a glance. Only what is on this computer: the screen asks for money and what is live itself."""
+        rows = self._all_summaries()
+        ids = {r["id"] for r in rows}
+        maps = [m for m in self.lib.store.all("mapping") if m.get("resource") in ids]
+        topics = notes.overview(self.lib)
+        unread = self._unread()
+        todo = [t for t in topics if t["state"] != "current"]
+        codes = {t["lo_code"] for t in topics}
+        pictured = {p["lo"] for p in self.lib.pictures()} & codes
+        last = self.lib.store.get("config", "last_run") or {}
+        return {
+            "files": len(rows), "not_read": len(unread), "read": sum(r["status"] not in ("not_processed", "processing", "failed") for r in rows),
+            "to_look": sum(r["status"] == "review_required" for r in rows),
+            "matched": sum(bool(m.get("outcomes")) and m.get("status") != "rejected" for m in maps),
+            "to_match": sum(m.get("status") in ("verify", "suggested") for m in maps),
+            "topics": [{k: t[k] for k in ("lo_code", "subject", "state", "written")} for t in topics],
+            "needs": {"clashes": len(self.lib.store.clashes()), "reports": len(self.lib.store.all("report")),
+                      "rejected": sum(t["state"] == "failed" for t in topics),
+                      "no_ms": sum(r["type"] == "qp" and not r["has_ms"] for r in rows),
+                      "matches": sum(m.get("status") in ("verify", "suggested") for m in maps),
+                      "held": len(set(self.lib.held_all()) & codes)},
+            "visuals": {"pictures": len(pictured), "infographics": len(set(self.lib.infographs()) & codes),
+                        "about": len(set(self.lib.abouts()) & codes)},
+            "run": {"notes": len(todo), "files": len(unread),
+                    "cost": notes.estimate(todo, unread, modelchoice.get(self.lib))["total"] if todo or unread else 0,
+                    "last_at": last.get("at", ""), "last": last.get("summary", "")},
+            "counts": self.do_counts()}
+
+    @needs()
+    def do_gaps(self):
+        """What is missing: exam series by series, then everything else that needs plugging."""
+        rows = self._all_summaries()
+        topics = notes.overview(self.lib)
+        codes = {t["lo_code"] for t in topics}
+        unread = self._unread()
+        by = lambda kind: {s: sum(r["type"] == kind and r["subject"] == s for r in rows) for s in library.SUBJECTS}    # noqa: E731
+        return {**dashboard.coverage(self.lib.store.all("resource")),
+                "unread": {s: sum(f["subject"] == s for f in unread) for s in library.SUBJECTS},
+                "no_ms": sum(r["type"] == "qp" and not r["has_ms"] for r in rows),
+                "no_qp": sum(r["type"] == "qp" and not r["has_qp"] for r in rows),
+                "textbooks": by("textbook"), "workbooks": by("workbook"),
+                "topics": len(topics), "no_notes": sum(not t["written"] for t in topics),
+                "no_sheet": len(codes - set(self.lib.infographs()))}
 
     @needs()
     def do_clashes(self):
@@ -1031,7 +1085,8 @@ class StudioApi:
         self.lib.store.refresh()
         live, why = self._live()
         found = instructions.topic_changes(self.lib, (live or {}).get("topics") or {})
-        return {"offline": why, "waiting": len(found["send"]) if live else 0, "rules_live": bool((live or {}).get("rules")),
+        return {"offline": why, "waiting": len(found["send"]) if live else 0,
+                "published": len((live or {}).get("topics") or {}), "rules_live": bool((live or {}).get("rules")),
                 "can_undo": bool((live or {}).get("topics_undo")),
                 "with_notes": found["with_notes"], "without_notes": found["without_notes"]}
 

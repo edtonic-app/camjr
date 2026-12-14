@@ -353,6 +353,14 @@ class MainWindow(QMainWindow):
         from app import edition
         return edition.is_studio()
 
+    def _frame_classic(self):
+        """Where a classic page goes: beside the side menu on the new screens, under the header on the old ones."""
+        from app.ui.webshell import STUDIO_HEADER, STUDIO_SIDE, STUDIO_TOP
+        holder = self.centralWidget()
+        new = self.web.url().fileName() == "studio2.html"
+        holder.sidebar, holder.top = (STUDIO_SIDE, STUDIO_TOP) if new else (0, STUDIO_HEADER)
+        holder.relayout()
+
     def studio_home(self):
         """Back to the command center from a classic page (the page asked for it)."""
         self._right.hide()
@@ -475,6 +483,7 @@ class MainWindow(QMainWindow):
                 self.current = key
                 self.web.bridge.send("go", {"view": "cockpit"})
                 return
+            self._frame_classic()
             self._right.show()
             self._right.raise_()
             self.web.bridge.send("legacy", {"page": key})

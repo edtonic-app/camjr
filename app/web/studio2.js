@@ -1,11 +1,11 @@
 /* CamJr Studio, the six-tab screens (10 Dec 2026). Plain JavaScript; everything comes from the app through window.bridge. */
 "use strict";
 
-const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
+const S = { view: "overview", boot: null, subject: "", rid: null, item: null, page: 1, role: "", dirty: false, filters: {},
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["overview", "gaps", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
 const $ = (s, el = document) => el.querySelector(s);
@@ -39,7 +39,7 @@ function raw(method, args) {
   });
 }
 /** The answer, or null after showing why not. */
-async function api(action, args = {}) {
+async function api(action, args = {}, quiet = false) {
   let o;
   if (SLOW.has(action)) {
     const ticket = String(++S.n);
@@ -47,7 +47,7 @@ async function api(action, args = {}) {
     const started = await raw("studio2_slow", { ticket, action, args });
     o = started.ok ? await waiting : started;
   } else o = await raw("studio2", { action, args });
-  if (!o.ok) { toast(o.error); return null; }
+  if (!o.ok) { if (!quiet) toast(o.error); return null; }
   return o.data ?? true;
 }
 function onEvent(name, payload) {
@@ -138,6 +138,7 @@ async function render() {
       <button class="btn" data-act="sync">Try again</button></div>`;
     return;
   }
+  counts();
   const y = main.scrollTop;
   if (S.rid) await resourceView(main);
   else await VIEWS[S.view](main);
@@ -291,13 +292,17 @@ async function libraryView(main) {
     ${statusBadge(r.status)}<span class="small muted">${r.items ? r.items + " items" : ""}${r.waiting + r.checks.length ? ` · <span class="flag">${r.waiting + r.checks.length} to check</span>` : ""}${r.cost_inr ? " · " + rs(r.cost_inr) : ""} ${day(r.created_at)}</span>
     ${r.error && r.status === "failed" ? `<div class="flag">${esc(r.error)}</div>` : ""}</div>`;
   const second = (r) => (type === "qp" ? (r.year ? String(r.year) : "School and other papers") : r.book || "Book not named");
-  const tree = Object.entries(groupBy(rows, (r) => r.subject)).map(([s, list]) => branch(`${type}:${s}`, subjectName(s),
+  const n = (f) => rows.filter(f).length;
+  const tiles = [["Files", rows.length, ""], ["Approved", n((r) => r.status === "approved"), "var(--emerald)"], ["To check", n((r) => r.status === "review_required"), "var(--gold)"],
+    ...(type === "qp" ? [["Without mark scheme", n((r) => !r.has_ms), "#FF9E7A"]] : []), ["Failed", n((r) => r.status === "failed"), "var(--coral)"]]
+    .map(([label, v, colour]) => `<div class="stat"><b style="color:${colour || "var(--t1)"}">${v}</b><span class="small muted">${label}</span></div>`).join("");
+  const tree = Object.entries(groupBy(rows, (r) => r.subject)).map(([s, list]) => `<div class="s-${s}">${branch(`${type}:${s}`, subjectName(s),
     Object.entries(groupBy(list, second)).sort((a, b) => b[0].localeCompare(a[0], undefined, { numeric: true }) * (type === "qp" ? 1 : -1))
       .map(([g, l]) => branch(`${type}:${s}:${g}`, g, (type === "qp" ? l : [...l].sort((a, b) => String(a.chapter_no).localeCompare(String(b.chapter_no), undefined, { numeric: true }))).map(line).join(""),
-        { check: true, count: `${l.length}` })).join(""), { check: true, count: `${list.length}`, open: true })).join("");
+        { check: true, count: `${l.length}` })).join(""), { check: true, count: `${list.length}`, open: true }).replace('<details class="node"', `<details class="node s-${s}"`)}</div>`).join("");
   main.innerHTML = `<div class="bar"><h1>${HEAD[type]}</h1>${subjectSelect("f-subject", S.subject, true)}<span class="grow"></span>
     ${can("process") && rows.length ? `<button class="btn" data-act="read-selected">Read selected with AI</button>` : ""}${upload}</div>
-    <div class="card">${rows.length ? `<div class="bar"><label><input type="checkbox" data-top> Select all</label></div>${tree}`
+    ${rows.length ? `<div class="stats">${tiles}</div>` : ""}<div class="card files">${rows.length ? `<div class="bar"><label><input type="checkbox" data-top> Select all</label></div>${tree}`
     : `<div class="empty">Nothing here yet.${can("upload") ? " Upload a PDF, or bring in your old library from Settings." : ""}</div>`}</div>`;
   syncTree();
 }
@@ -737,7 +742,121 @@ async function showInvite(email, name) {
     <div class="bar" style="margin-top:8px"><button class="btn gold" data-act="invite-copy">Copy message</button><button class="btn" data-act="invite-gmail">Open in Gmail</button><span class="grow"></span><button class="btn ghost" data-act="close">Close</button></div>`);
 }
 
-const VIEWS = { updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+// ------------------------------------------------------------------ overview and gaps
+const NOTE_WORDS = { current: "Notes done", changed: "Material changed", failed: "Rejected by check", new: "Not written yet", empty: "No material" };
+const COLOURS = { MATH: "Maths", ENG: "English", SCI: "Science" };
+const setCount = (view, n) => { const e = $(`#tabs [data-count="${view}"]`); if (e) e.textContent = n ? Number(n).toLocaleString("en-IN") : ""; };
+/** The numbers beside the side menu. */
+async function counts() {
+  if (!S.boot.me.email || !S.boot.folder_ok) return;
+  const c = await api("counts");
+  if (c) ["qp", "textbook", "workbook", "review"].forEach((k) => setCount(k, c[k]));
+}
+const line = (n, what, where, colour, view, button) => `<button class="line" data-act="go" data-view="${view}"><span class="n" style="color:${colour}">${n}</span>
+  <span class="what">${esc(what)}<small>${esc(where)}</small></span><span class="go">${esc(button)}</span></button>`;
+async function overviewView(main) {
+  if (!main.querySelector(".pipe")) main.innerHTML = `<div class="empty">Counting…</div>`;
+  const d = await api("overview");
+  if (!d || S.view !== "overview" || S.rid) return;
+  S.over = d;
+  setCount("updates", d.run.notes + d.run.files);
+  const total = d.topics.length, written = d.topics.filter((t) => t.written).length;
+  const share = (n, of) => (of ? Math.min(100, Math.round((100 * n) / of)) : 0);
+  const stage = (name, value, unit, note, colour, width, view, id = "") => `<button data-act="go" data-view="${view}">
+    <span class="meter"><i style="width:${width}%;background:${colour}"></i></span><small>${name}</small>
+    <span><b${id ? ` id="${id}"` : ""}>${value}</b> <span class="muted small">${unit}</span></span><span class="note" style="color:${colour}"${id ? ` id="${id}-note"` : ""}>${note}</span></button>`;
+  const pipe = stage("Uploaded", d.files, "files", d.not_read ? `${d.not_read} not read yet` : "All read", "#8EA2FF", d.files ? 100 : 0, "qp")
+    + stage("Read by AI", d.read, "files", d.to_look ? `${d.to_look} need a look` : "Nothing waiting", "#A593FF", share(d.read, d.files), "review")
+    + stage("Matched", d.matched.toLocaleString("en-IN"), "items", d.to_match ? `${d.to_match} matches to check` : "Nothing waiting", "#B47BF2", share(d.matched - d.to_match, d.matched), "review")
+    + stage("Notes written", written, `of ${total}`, d.run.notes ? `${d.run.notes} to run` : "Up to date", "#FFD95A", share(written, total), "updates")
+    + stage("Published", "…", "topics", "Asking the server", "#43D399", 0, "updates", "o-pub");
+  const map = Object.entries(S.boot.subjects).map(([code, name]) => {
+    const list = d.topics.filter((t) => t.subject === code);
+    if (!list.length) return "";
+    return `<div><b class="c-${code}">${esc(name)}</b> <span class="muted small">${list.filter((t) => t.state === "current").length} of ${list.length} done</span>
+      <div class="map c-${code}">${list.map((t) => `<button class="${t.state}" data-act="see-notes" data-id="${esc(t.lo_code)}" title="${esc(t.lo_code)}: ${NOTE_WORDS[t.state]}" aria-label="${esc(t.lo_code)}: ${NOTE_WORDS[t.state]}"></button>`).join("")}</div></div>`;
+  }).join("");
+  const n = d.needs;
+  const needs = [[n.clashes, "Clashes: two people changed the same thing", "Review and Approval", "var(--coral)", "review", "Settle"],
+    [n.reports, "Learners said something is wrong", "Updates", "#FF9E7A", "updates", "See"],
+    [n.rejected, "Notes rejected by check", "Updates", "var(--amber)", "updates", "Retry"],
+    [n.held, "Reference sheets held for a look", "Lesson visuals", "var(--amber)", "pictures", "Look"],
+    [n.no_ms, "Papers without a mark scheme", "Question Papers", "var(--gold)", "qp", "Add"],
+    [n.matches, "Syllabus matches to check", "Review and Approval", "var(--blue)", "review", "Check"]].filter(([count]) => count);
+  const have = (name, id, text) => `<div class="line" style="cursor:default;min-height:36px"><span class="what" style="font-weight:400">${name}</span><span class="small muted" id="${id}">${text}</span></div>`;
+  main.innerHTML = `<div class="bar"><h1>Overview</h1><span class="muted small">Everything in Studio at a glance</span></div>
+    <div class="card"><h2>From upload to learner</h2><div class="pipe">${pipe}</div></div>
+    <div class="row"><div class="card wide"><h2>Syllabus map</h2><p class="small muted">One square per learning objective. Click a square to see its notes.</p>
+        ${map || `<div class="empty">No syllabus yet. Open Studio on the computer that holds your library.</div>`}
+        <div class="legend"><span><i style="background:var(--blue)"></i>Notes done (subject colour)</span><span><i style="background:var(--gold)"></i>Material changed</span>
+          <span><i style="background:var(--coral)"></i>Rejected by check</span><span><i style="border:2px solid #3A4461"></i>Not written yet</span></div></div>
+      <div class="card"><h2>Needs you</h2>${needs.map((x) => line(...x)).join("") || `<div class="empty">Nothing is waiting for you.</div>`}</div></div>
+    <div class="row"><div class="card" id="o-cost"><h2>AI cost this month</h2><div class="muted small">Asking the server…</div></div>
+      <div class="card"><h2>What learners have</h2>
+        ${have("Lesson notes", "o-notes", "…")}${have("Tutor instructions", "o-rules", "…")}${have("Tutor Persona", "o-voice", "…")}
+        ${have("Pictures", "o-pics", `${d.visuals.pictures} of ${total} topics here`)}${have("Infographic", "o-info", `${d.visuals.infographics} of ${total} topics here`)}
+        ${have("What it is about", "o-about", `${d.visuals.about} of ${total} topics here`)}${have("Lesson visuals", "o-visuals", "…")}</div>
+      <div class="card"><h2>Next run</h2><div class="big">${d.run.notes} notes · ${d.run.files} files</div>
+        <p class="muted small">${d.run.notes + d.run.files ? `About ${rs(Math.max(1, Math.round(d.run.cost)))} (estimate). Nothing is sent to the AI until you press Run.` : "Nothing needs running."}</p>
+        ${d.run.last ? `<p class="muted small">Last run ${day(d.run.last_at)}: ${esc(d.run.last)}</p>` : ""}
+        <button class="btn gold" data-act="go" data-view="updates">Open Updates</button></div></div>`;
+  overviewLive();
+}
+/** What only the server knows, filled in as it answers. */
+async function overviewLive() {
+  const put = (id, text) => { const e = $("#" + id); if (e) e.textContent = text; };
+  const state = (x) => (!x ? "Could not ask" : x.offline ? "Server not reached" : !x.live ? "Not published" : x.changed ? "Changed since publish" : "Published");
+  api("notes_status").then((x) => {
+    const ok = x && !x.offline;
+    put("o-notes", !x ? "Could not ask" : x.offline ? "Server not reached" : x.waiting ? `${x.waiting} waiting to publish` : "Up to date");
+    put("o-pub", ok ? x.published : "?"); put("o-pub-note", !ok ? "Server not reached" : x.waiting ? `${x.waiting} waiting` : "Up to date");
+    const bar = $("#o-pub")?.closest("button").querySelector(".meter i");
+    if (bar && ok) bar.style.width = `${Math.min(100, Math.round((100 * x.published) / (S.over.topics.length || 1)))}%`;
+  });
+  api("instructions").then((x) => put("o-rules", state(x)));
+  api("voice").then((x) => put("o-voice", state(x)));
+  api("visuals_status").then((x) => put("o-visuals", !x ? "Could not ask" : x.offline ? "Server not reached" : x.changed ? "Changed since publish" : x.live ? "Published" : "Not published"));
+  const u = await api("usage", { month: 0 }, true);       // the card says so itself
+  const box = $("#o-cost");
+  if (!box) return;
+  if (!u || !u.month) { box.innerHTML = `<h2>AI cost this month</h2><div class="muted small">The AI cost could not be fetched.</div>`; return; }
+  const pct = u.cap_inr ? Math.min(100, Math.round((100 * u.spent_inr) / u.cap_inr)) : 0;
+  box.innerHTML = `<h2>AI cost this month</h2><div class="bar" style="gap:20px;margin:0"><div class="ring" style="background:conic-gradient(var(--blue) ${pct}%, #1B2133 0)"><span>${pct}%</span></div>
+    <div><div class="big">${rs(u.spent_inr)}</div><div class="muted small">of ${rs(u.cap_inr)} limit · ${u.month.calls} calls</div>
+    <button class="btn small" data-act="go" data-view="money">Every call and Excel</button></div></div>`;
+}
+const PART = { qp: "QP", ms: "MS", insert: "IN" };
+async function gapsView(main) {
+  main.innerHTML = `<div class="empty">Counting…</div>`;
+  const d = await api("gaps");
+  if (!d || S.view !== "gaps") return;
+  const chip = ([part, held]) => `<span class="chip${held ? " held" : ""}" title="${PART[part]}: ${held ? "in the library" : "missing"}">${PART[part]}${held ? " ✓" : ""}</span>`;
+  const heads = d.rows[0].cells.map((c) => `<th><span class="c-${c.subject}">${COLOURS[c.subject]} P${c.paper}</span></th>`).join("");
+  const grid = `<table class="cover"><tr><th>Series sat</th>${heads}</tr>${d.rows.map((r) => `<tr><td><b>${esc(r.series)}</b>${r.note ? `<div class="small" style="color:var(--gold)">${esc(r.note)}</div>` : ""}</td>
+    ${r.cells.map((c) => `<td>${c.parts.map(chip).join("")}</td>`).join("")}</tr>`).join("")}</table>`;
+  const tile = (label, part, colour) => `<div class="stat"><b style="color:${colour}">${d.held[part]} of ${d.total[part]}</b><span class="small muted">${label}</span></div>`;
+  const per = (x) => Object.entries(x).filter(([, v]) => v).map(([s, v]) => `${COLOURS[s]} ${v}`).join(", ");
+  const sum = (x) => Object.values(x).reduce((a, b) => a + b, 0);
+  const none = (x) => Object.entries(x).filter(([, v]) => !v).map(([s]) => COLOURS[s]);
+  const thin = [...none(d.textbooks).map((s) => `no ${s} textbook`), ...none(d.workbooks).map((s) => `no ${s} workbook`)];
+  const holes = [
+    [d.total.qp - d.held.qp + (d.total.ms - d.held.ms), "Exam papers and mark schemes not in the library", `${d.total.qp - d.held.qp} question papers, ${d.total.ms - d.held.ms} mark schemes, ${d.total.insert - d.held.insert} inserts`, "qp", "Upload"],
+    [sum(d.unread), "Files not read by AI yet", per(d.unread), "updates", "Run"],
+    [d.no_ms, "Papers without a mark scheme", "", "qp", "Add"],
+    [d.no_qp, "Mark schemes without a question paper", "", "qp", "Add"],
+    [d.unplaced, "Official papers not placed in a series", "Year, session or paper number is missing or unusual. Open the file and press Edit details.", "qp", "Fix"],
+    [thin.length, "Practice material is missing", thin.join(", "), "workbook", "Upload"],
+    [d.no_notes, "Topics without lesson notes", `of ${d.topics}`, "updates", "Run"],
+    [d.no_sheet, "Topics without a quick reference sheet", `of ${d.topics}`, "pictures", "Make or upload"]].filter(([count]) => count);
+  main.innerHTML = `<div class="bar"><h1>Gaps</h1><span class="muted small">What is missing and what to plug · Checkpoint Maths 0862, English 0861, Science 0893 · counted from what is uploaded into Studio</span></div>
+    <div class="stats"><div class="stat"><b>${d.rows.length}</b><span class="small muted">series sat since 2023</span></div>${tile("question papers in the library", "qp", "var(--t1)")}${tile("mark schemes in the library", "ms", "var(--t1)")}${tile("English inserts in the library", "insert", "var(--t1)")}</div>
+    <div class="card"><h2>Exam papers, series by series</h2><p class="small muted"><span class="chip held">QP ✓</span> in the library <span class="chip">QP</span> missing · QP question paper, MS mark scheme, IN insert. Specimen and school papers are not counted.</p>
+      <div class="grid-scroll">${grid}</div></div>
+    <div class="card"><h2>What to plug</h2>${holes.map(([count, what, detail, view, button], i) => line(count, what, detail, ["var(--coral)", "#FF9E7A", "var(--gold)"][Math.min(i, 2)], view, button)).join("") || `<div class="empty">Nothing is missing.</div>`}
+      <div class="line" style="cursor:default"><span class="n muted">–</span><span class="what">Examiner reports have nowhere to go<small>Studio has no upload slot for them yet, so they are not counted here.</small></span></div></div>`;
+}
+
+const VIEWS = { overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions

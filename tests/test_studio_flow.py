@@ -138,6 +138,9 @@ def test_owner_and_expert_work_in_one_folder_and_publishing_reaches_the_lesson(t
     boot = owner.call("boot")
     assert boot["folder_ok"] and boot["me"]["owner"] and any(o["lo_code"] == "DEMO-M1.1" for o in boot["objectives"])
     owner.call("save_user", {"email": "expert@example.com", "name": "E", "roles": ["subject_expert"]})
+    over, gaps = owner.call("overview"), owner.call("gaps")          # the Overview and Gaps screens
+    assert over["run"]["notes"] == len(over["topics"]) > 0 and over["counts"]["qp"] == over["files"]
+    assert gaps["total"]["qp"] >= 54 and gaps["topics"] == len(over["topics"])
 
     expert, ehost = studio("expert")
     with pytest.raises(api.ApiError, match="Sign in"):
