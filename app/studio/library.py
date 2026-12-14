@@ -414,7 +414,7 @@ class Library:
         """Pictures of one objective, or all of them. Chapter pictures from before objectives were used are not shown."""
         return [p for p in self.store.all("picture", **({"lo": lo} if lo else {})) if p.get("lo")]
 
-    def add_infograph(self, lo: str, jpeg: bytes) -> dict:
+    def add_infograph(self, lo: str, jpeg: bytes, made: str = "uploaded") -> dict:
         """One infographic for each objective: a new one replaces the old, and the old file is deleted."""
         objective = next((o for o in self.curriculum()["objectives"] if o["lo_code"] == lo), None)
         if not objective:
@@ -428,10 +428,36 @@ class Library:
         if not dest.exists():
             dest.write_bytes(jpeg)
         rec = self.store.write("infograph", lo, {"lo": lo, "chapter": objective["chapter"], "image": digest,
-                                                 "file": f"{PICTURES}/{digest}.jpg", "deleted": False}, action="added")
+                                                 "file": f"{PICTURES}/{digest}.jpg", "made": made, "deleted": False}, action="added")
         if old and old.get("file") and old["file"] != rec["file"]:
             self._delete_file(old["file"])
         return rec
+
+    # a sheet the AI check doubted waits here: it is shown in Studio and never published
+    def hold_infograph(self, lo: str, jpeg: bytes, problems: list[str]) -> None:
+        if not jpeg or len(jpeg) > 440_000:
+            raise LibraryError("The infographic is too large after shrinking.")
+        self.discard_held(lo)
+        digest = hashlib.sha256(b"held" + lo.encode() + jpeg).hexdigest()[:24]
+        dest = self.root / PICTURES / f"{digest}.jpg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(jpeg)
+        self.store.write("infograph_held", lo, {"file": f"{PICTURES}/{digest}.jpg", "problems": problems[:8], "deleted": False},
+                         action="held for a look")
+
+    def held(self, lo: str) -> dict | None:
+        r = self.store.get("infograph_held", lo)
+        return None if not r or r.get("deleted") else r
+
+    def held_all(self) -> list[str]:
+        return sorted(r["id"] for r in self.store.all("infograph_held") if r.get("file"))
+
+    def discard_held(self, lo: str) -> None:
+        r = self.held(lo)
+        if not r:
+            return
+        self.store.write("infograph_held", lo, {"deleted": True}, action="removed")
+        self._delete_file(r["file"])
 
     def infograph(self, lo: str) -> dict | None:
         r = self.store.get("infograph", lo)

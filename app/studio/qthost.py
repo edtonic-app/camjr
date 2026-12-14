@@ -170,6 +170,10 @@ class QtHost:
     def infograph_jpeg(self, path: str) -> bytes:
         return infograph_jpeg(QImage(path))
 
+    def infograph_from_url(self, url: str) -> bytes:
+        """A sheet the image AI sent back, as a data URL."""
+        return infograph_jpeg(QImage.fromData(base64.b64decode(url.split(",", 1)[1])))
+
     def clipboard_infograph(self) -> bytes:
         image = QApplication.clipboard().image()
         return b"" if image.isNull() else infograph_jpeg(image)

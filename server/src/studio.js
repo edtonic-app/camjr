@@ -12,13 +12,17 @@ export const DEFAULT_ROLES = {
   prompt_engineer: ['process', 'prompts_edit', 'persona_edit', 'prompts_approve', 'persona_approve'],
 };
 export const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
+// 0.47.0: quick reference sheets made by an image model. The text default must never be used for a picture.
+export const IMAGE_MODEL = 'google/gemini-3.1-flash-image';
+const CHECK_MODEL = 'anthropic/claude-sonnet-5.5';
 export const DEFAULT_CONF = { cap_inr: 2000, reserve_inr: 3, roles: DEFAULT_ROLES, models: { default: DEFAULT_MODEL } };
 
 const TOKEN_SECONDS = 30 * 86400;          // the user is checked against the list on every request as well
 const IST = 19800;                          // the cap and the monthly totals go by Indian time
 const TASKS = { extract: 'process', mapping: 'process', generate: 'process', maths_test: 'process',
   prompt_test: 'prompts_edit', simulate: 'persona_edit',
-  notes: 'process', notes_check: 'process', exam_style: 'process' };
+  notes: 'process', notes_check: 'process', exam_style: 'process',
+  quick_ref: 'process', quick_ref_check: 'process', plain_words: 'process' };
 const MAX_OUT = 32000;
 
 export async function studioConf(env) {
@@ -105,7 +109,9 @@ async function studioAi(request, env, h, user) {
   const subject = /^[A-Z]{2,8}$/.test(String(body.subject || '')) ? body.subject : '';
   const models = user.conf.models;
   const chosen = user.permissions.includes('settings') && /^[a-z0-9_.:/-]{3,100}$/i.test(String(body.model || '')) ? body.model : '';
-  const model = chosen || models[`${task}/${subject}`] || models[task] || models.default;
+  const picture = task === 'quick_ref';
+  const fallback = picture ? IMAGE_MODEL : task === 'quick_ref_check' ? CHECK_MODEL : models.default;
+  const model = chosen || models[`${task}/${subject}`] || models[task] || fallback;
 
   const rate = settings.inr_per_usd;
   const spent = await spentThisMonth(env, h);
@@ -116,7 +122,7 @@ async function studioAi(request, env, h, user) {
   const pages = Number.isInteger(body.pages) && body.pages > 0 ? Math.min(body.pages, 100) : 0;
   const row = await env.DB.prepare(`INSERT INTO studio_usage (at, email, task, file, subject, model, pages, cost_usd, inr_per_usd, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'held')`)
-    .bind(t, user.email, task, String(body.file || '').slice(0, 200), subject, model, pages, (user.conf.reserve_inr || 0) / rate, rate).run();
+    .bind(t, user.email, task, String(body.file || '').slice(0, 200), subject, model, pages, (picture ? Math.max(12, user.conf.reserve_inr || 0) : user.conf.reserve_inr || 0) / rate, rate).run();
   const id = row.meta.last_row_id;
   const release = (why) => env.DB.prepare("UPDATE studio_usage SET status = 'released', cost_usd = 0, reason = ? WHERE id = ?")
     .bind(String(why).slice(0, 300), id).run();
@@ -131,6 +137,7 @@ async function studioAi(request, env, h, user) {
       headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
         'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr Studio' },
       body: JSON.stringify({ model, messages: body.messages, max_tokens: maxTokens,
+        ...(picture ? { modalities: ['image', 'text'], image_config: { aspect_ratio: '2:3' } } : {}),
         ...(thinking ? { reasoning: thinking === 'off' ? { enabled: false } : { effort: thinking, exclude: true } } : {}) }),
       signal: AbortSignal.timeout(240000),
     });
@@ -149,7 +156,9 @@ async function studioAi(request, env, h, user) {
   await env.DB.prepare(`UPDATE studio_usage SET status = 'done', model = ?, tokens_in = ?, tokens_out = ?, cost_usd = ? WHERE id = ?`)
     .bind(String(data.model || model).slice(0, 120), usage.prompt_tokens || 0, usage.completion_tokens || 0, cost, id).run();
   const choice = data.choices[0];
-  return h.reply({ text: String((choice.message && choice.message.content) || ''), finish_reason: choice.finish_reason || '',
+  const images = ((choice.message && choice.message.images) || []).map((i) => i && i.image_url && i.image_url.url)
+    .filter((u) => typeof u === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(u)).slice(0, 1);
+  return h.reply({ ...(picture ? { images } : {}), text: String((choice.message && choice.message.content) || ''), finish_reason: choice.finish_reason || '',
     model: data.model || model, tokens_in: usage.prompt_tokens || 0, tokens_out: usage.completion_tokens || 0,
     cost_inr: cost * rate, spent_inr: spent + cost * rate, cap_inr: user.conf.cap_inr });
 }

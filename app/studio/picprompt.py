@@ -89,7 +89,7 @@ def build(objective: dict, chapter: str, subject: str, angle: int = 0) -> str:
     return "\n".join(lines)
 
 
-def build_words(objective: dict, chapter: str, subject: str) -> str:
+def build_words(objective: dict, chapter: str, subject: str, auto: bool = False) -> str:
     """The brief for the few plain sentences beside the picture. It is about the WHOLE objective, never about one picture,
     because every picture of the objective shares these words."""
     near = [str(x) for x in (objective.get("before") or [])] + [str(x) for x in (objective.get("after") or [])]
@@ -120,6 +120,6 @@ def build_words(objective: dict, chapter: str, subject: str) -> str:
         "- No jargon, do not repeat the objective's wording, no bullet points.",
         "- Do not mention any picture, drawing or scene. The words must still make sense with any picture.",
         "",
-        "Reply with the list from Step 1, then the words from Step 2.",
+        "Reply with the words from Step 2 only: no list, no heading." if auto else "Reply with the list from Step 1, then the words from Step 2.",
     ]
     return "\n".join(lines)

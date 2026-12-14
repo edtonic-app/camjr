@@ -14,13 +14,13 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
-from app.studio import instructions, sync, visuals
+from app.studio import instructions, quickref, sync, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
 ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError,
-          StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError, instructions.InstructionsError)
+          StoreError, PremiumError, notes.NotesError, quickref.QuickRefError, modelchoice.ChoiceError, instructions.InstructionsError)
 
 
 # what OpenRouter says when the key or the account has no money left
@@ -766,7 +766,12 @@ class StudioApi:
             path = self.lib.path(p["file"])
             shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
         return {"counts": counts, "pictures": shown, "about": self.lib.about(lo) if lo else "", "written": sorted(self.lib.abouts()),
-                "with_infograph": sorted(self.lib.infographs()), "infograph": self._infograph_shown(lo)}
+                "with_infograph": sorted(self.lib.infographs()), "infograph": self._infograph_shown(lo), "held": self._held_shown(lo)}
+
+    def _held_shown(self, lo: str):
+        r = self.lib.held(lo) if lo else None
+        path = self.lib.path(r["file"]) if r else None
+        return {"image": self.host.data_url(path), "problems": r.get("problems") or []} if path and path.exists() else None
 
     def _infograph_shown(self, lo: str):
         r = self.lib.infograph(lo) if lo else None
@@ -805,6 +810,7 @@ class StudioApi:
         if not files:
             return None
         self.lib.add_infograph(lo, self.host.infograph_jpeg(files[0]))
+        self.lib.discard_held(lo)
         return True
 
     @needs("upload")
@@ -813,11 +819,74 @@ class StudioApi:
         if not data:
             raise ApiError("There is no picture on the clipboard. Copy the infographic first.")
         self.lib.add_infograph(lo, data)
+        self.lib.discard_held(lo)
         return True
 
     @needs("upload")
     def do_remove_infograph(self, lo: str):
         self.lib.remove_infograph(lo)
+        return True
+
+    # -- optional: let Studio make the sheets. Upload, paste and copy brief above stay as they were.
+    @needs("process", "upload")
+    def do_quickref_plan(self, subject: str):
+        plan = quickref.missing(self.lib, subject)
+        return plan | {"held": self.lib.held_all(), "models": [[m, n] for m, n, _ in quickref.MODELS],
+                       "cost": {m: quickref.estimate(1, m) for m, _, _ in quickref.MODELS},
+                       "last": self.lib.store.get("config", "last_sheets") or {}}
+
+    @needs("process", "upload")
+    def do_make_quickrefs(self, los: list, model: str = ""):
+        """Only what is ticked (or the one open topic) is sent. A sheet is replaced only when its own topic is asked for."""
+        if not los:
+            raise ApiError("Tick the topics you want sheets for.")
+        model = model if model in {m for m, _, _ in quickref.MODELS} else quickref.DEFAULT
+
+        def work(progress):
+            ai, made, held, failed, stopped = self._ai(), 0, 0, [], ""
+            for n, lo in enumerate(los, start=1):
+                progress(f"{n} of {len(los)}: {lo}")
+                try:
+                    if quickref.make(self.lib, lo, ai, self.host.infograph_from_url, model):
+                        held += 1
+                    else:
+                        made += 1
+                    quickref.words(self.lib, lo, ai)
+                except PremiumError as exc:
+                    if exc.code == "bad_task":
+                        stopped = "The server has not been updated for this yet. Run “Deploy credits server”, then try again."
+                    elif _KEY_LIMIT.search(str(exc)):
+                        stopped = "Your OpenRouter key has reached its limit. Raise it at openrouter.ai, under Keys."
+                    elif exc.code in ("cap_reached", "offline", "studio_signed_out", "not_a_member"):
+                        stopped = str(exc)
+                    failed.append(f"{lo}: {stopped or exc}"[:300])
+                    if stopped:
+                        break
+                except ERRORS as exc:
+                    failed.append(f"{lo}: {exc}"[:300])
+                except Exception as exc:  # noqa: BLE001 - one bad topic must not stop the rest
+                    failed.append(f"{lo}: unexpected problem: {exc}"[:300])
+            summary = f"{made} sheet(s) made, {held} held for a look, {len(failed)} failed."
+            self.lib.store.write("config", "last_sheets", {"at": now(), "summary": summary, "failed": failed[:40]},
+                                 action="AI run", note=summary)
+            if stopped:
+                raise ApiError(f"Stopped. {stopped} So far: {summary}")
+            return summary
+        return self._start("Making quick reference sheets", work)
+
+    @needs("upload")
+    def do_accept_held(self, lo: str):
+        r = self.lib.held(lo)
+        path = self.lib.path(r["file"]) if r else None
+        if not path or not path.exists():
+            raise ApiError("There is no held sheet for this topic on this computer.")
+        self.lib.add_infograph(lo, path.read_bytes(), made="ai")
+        self.lib.discard_held(lo)
+        return True
+
+    @needs("upload")
+    def do_discard_held(self, lo: str):
+        self.lib.discard_held(lo)
         return True
 
     @needs("upload")

@@ -113,7 +113,8 @@ before(async () => {
       ai.calls.push({ auth: req.headers.authorization, body });
       if (ai.fail) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":{"message":"provider down"}}'); return; }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: 'Try adding them on a number line.' }, finish_reason: 'stop' }],
+      res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: 'Try adding them on a number line.',
+        ...(body.modalities ? { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } }] } : {}) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 120, completion_tokens: 30, cost: ai.cost } }));
     });
   });
@@ -1229,4 +1230,18 @@ test('Claude gets cache marks, and Studio can preview unpublished words', async 
   const marked = body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((p) => p.cache_control);
   assert.equal(marked.length, 3);
   await setModels();
+});
+
+test('studio: a quick reference sheet goes to an image model and the picture comes back', async () => {
+  const messages = [{ role: 'user', content: 'Make one page.' }];
+  const r = await studio('ai', { method: 'POST', admin: ADMIN, body: { task: 'quick_ref', subject: 'MATH', messages } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(ai.calls.at(-1).body.model, 'google/gemini-3.1-flash-image', 'never the text default');
+  assert.deepEqual(ai.calls.at(-1).body.modalities, ['image', 'text']);
+  assert.equal(ai.calls.at(-1).body.image_config.aspect_ratio, '2:3');
+  assert.equal(r.data.images.length, 1);
+  const check = await studio('ai', { method: 'POST', admin: ADMIN, body: { task: 'quick_ref_check', messages } });
+  assert.equal(ai.calls.at(-1).body.model, 'anthropic/claude-sonnet-5.5');
+  assert.equal(ai.calls.at(-1).body.modalities, undefined);
+  assert.equal(check.data.images, undefined);
 });

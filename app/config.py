@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.46.1"
+APP_VERSION = "0.47.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -27,6 +27,10 @@ GITHUB_REPO = "edtonic-app/camjr"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.47.0": [
+        "Studio: quick reference sheets can be made with AI, if you wish. Each one is checked, and doubtful ones wait for your look.",
+        "Studio: Paste infographic and Choose file are now offered on every topic.",
+    ],
     "0.46.1": [
         "A long answer from the tutor now starts at its first line and follows along as it is spoken. You can scroll back.",
         "The My credits box opens your credit usage and recharge, on small screens too.",

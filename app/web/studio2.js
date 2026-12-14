@@ -181,6 +181,7 @@ function ticksChanged(box) {
   }
   syncTree();
   if (S.view === "updates") runBar();
+  if (S.view === "pictures") sheetBar();
 }
 
 // ------------------------------------------------------------------ updates: what changed, what it costs, run
@@ -578,6 +579,42 @@ async function visualsPublishCard() {
     ${liveLine(d.live, d.offline, d.changed)}
     ${d.missing ? `<div class="flag">${d.missing} picture file(s) have not arrived on this computer yet.</div>` : ""}`;
 }
+/** Optional: Studio makes the quick reference sheets itself. Nothing is ticked, and nothing is sent, until you say. */
+async function sheetMaker() {
+  if (!can("process") || !can("upload")) return;
+  const subject = S.picsubject;
+  const d = await api("quickref_plan", { subject });
+  const box = $("#sheet-maker");
+  if (!d || !box || subject !== S.picsubject) return;
+  S.sheets = d;
+  const codes = new Set(d.ready.map((r) => r.lo_code));
+  S.upd.sheets = new Set([...(S.upd.sheets || [])].filter((x) => codes.has(x)));
+  const tree = Object.entries(groupBy(d.ready, (r) => r.chapter)).map(([c, l]) => branch(`sh:${subject}:${c}`, c,
+    l.map((r) => `<div class="leaf">${leafBox("sheets", r.lo_code, r.lo_code)}<b>${esc(r.lo_code)}</b><span class="grow small">${esc(r.lo_text)}</span></div>`).join(""),
+    { check: true, count: `${l.length}` })).join("");
+  const held = d.held.filter((c) => S.boot.objectives.some((o) => o.lo_code === c && o.subject === subject));
+  const failed = d.last.failed || [];
+  box.innerHTML = `<div class="card">${branch("sh:top", "Make quick reference sheets with AI (optional)",
+    `<div class="small muted">Only topics with no sheet are listed, so your own uploads are never overwritten here. You can still upload or paste a sheet on any topic.</div>
+    ${d.without ? `<div class="flag">${d.without} topic(s) have no matched textbook explanation or example, so no sheet can be made for them.</div>` : ""}
+    ${tree || `<div class="muted">No topic is waiting for a sheet.</div>`}
+    <div class="bar" style="margin-top:8px"><label class="small">Image model <select id="sheet-model">${d.models.map(([v, n]) => opt(v, n, S.sheetModel || d.models[0][0])).join("")}</select></label>
+      <span class="grow" id="sheet-sum"></span><button class="btn gold" data-act="make-sheets" disabled>Make ticked sheets</button></div>`,
+    { count: `${d.ready.length} can be made` })}
+    ${held.length ? `<div class="flag">Held for a look: ${held.map((c) => `<button class="link" data-act="pic-lo" data-id="${esc(c)}">${esc(c)}</button>`).join(", ")}</div>` : ""}
+    ${d.last.summary ? `<div class="small muted">Last run: ${esc(d.last.summary)}</div>` : ""}
+    ${failed.map((f) => `<div class="small muted">${esc(f)}</div>`).join("")}</div>`;
+  syncTree();
+  sheetBar();
+}
+function sheetBar() {
+  const button = $("[data-act=make-sheets]");
+  if (!button) return;
+  const n = S.upd.sheets.size, model = val("sheet-model");
+  button.disabled = !n;
+  $("#sheet-sum").textContent = n ? `${n} sheet(s) · about ${rs(n * S.sheets.cost[model])} (estimate)` : "Nothing ticked.";
+}
+
 const FILTERS = [["pic", "Pictures"], ["info", "Infographic"], ["words", "What it is about"]];
 async function picturesView(main) {
   const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
@@ -599,10 +636,12 @@ async function picturesView(main) {
   const filters = FILTERS.map(([k, name]) => `<label class="small">${name} <select data-pf="${k}">${opt("", "All", S.pf[k])}${opt("has", "Has", S.pf[k])}${opt("none", "Missing", S.pf[k])}</select></label>`).join(" ");
   main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. Learners get them when you press Publish lesson visuals.</span></div>
     <div class="card" id="visuals-publish"><span class="muted small">Looking at what is on the server…</span></div>
+    <div id="sheet-maker"></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
     <div class="bar">${filters} <span class="small muted">● done, ○ missing: infographic, words. Number: pictures. Showing ${los.length} of ${all.length}.</span></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">${all.length ? "Nothing matches these filters." : "No syllabus yet."}</div>`}</div><div id="pic-panel"></div></div>`;
   visualsPublishCard();
+  sheetMaker();
   const lo = all.find((o) => o.lo_code === S.piclo);
   if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get briefs to paste into an image AI.</div>`; return; }
   const [b, inf] = await Promise.all([api("picture_prompt", { lo: lo.lo_code, angle: S.angle }), api("infograph_prompt", { lo: lo.lo_code })]);
@@ -621,8 +660,12 @@ async function picturesView(main) {
       <div class="small muted">A quick-reference sheet built only from the textbook content matched to this objective. Learners open it from the lesson's help tools, and can switch it off in Settings.</div>
       ${inf.text ? `<div class="small" style="margin-top:6px">Built from ${inf.count} textbook item${inf.count === 1 ? "" : "s"}: ${esc(inf.sources.slice(0, 4).join("; "))}${inf.sources.length > 4 ? "…" : ""}</div>` :
         `<div class="notice" style="margin-top:6px;padding:10px;border:1px solid #c33;border-radius:8px"><b>No infographic brief yet.</b> ${esc(inf.reason)}</div>`}
-      ${up && inf.text ? `<pre class="small" style="max-height:200px;overflow:auto">${esc(inf.text)}</pre><div class="bar"><button class="btn gold" data-act="info-copy">Copy brief</button>
+      ${up && inf.text ? `<pre class="small" style="max-height:200px;overflow:auto">${esc(inf.text)}</pre>` : ""}
+      ${up ? `<div class="bar" style="margin-top:8px">${inf.text ? `<button class="btn gold" data-act="info-copy">Copy brief</button>` : ""}
         <button class="btn gold" data-act="info-paste">Paste infographic</button><button class="btn" data-act="info-add">Choose file</button></div>` : ""}
+      ${up && can("process") && inf.text ? `<div class="bar" style="margin-top:8px"><button class="btn" data-act="make-sheet" data-id="${d.infograph ? "replace" : "new"}">${d.infograph ? "Make a new one with AI" : "Make with AI"}</button><span class="small muted">Optional. Or paste or choose your own above.</span></div>` : ""}
+      ${d.held ? `<div class="flag" style="margin-top:8px"><b>A sheet from the AI is held for a look</b>${d.held.problems.map((p) => `<div>${esc(p)}</div>`).join("")}</div>
+        <div class="bar"><img src="${d.held.image}" alt="Held sheet" style="max-width:260px;border-radius:8px">${up ? `<button class="btn small good" data-act="keep-held">Use this sheet</button><button class="btn small bad" data-act="drop-held">Discard</button>` : ""}</div>` : ""}
       ${d.infograph ? `<div class="bar" style="margin-top:8px"><img src="${d.infograph.image}" alt="Infographic" style="max-width:260px;border-radius:8px">${up ? `<button class="btn small bad" data-act="info-remove">Remove</button>` : ""}</div>` : ""}</div>
     <div class="card"><h2>What it is about, in plain words ${d.about ? "(done)" : "(missing)"}</h2>
       <div class="small muted">Shown beside the picture on the learner's topic card: 2 or 3 short sentences a 13-year-old understands. They are about the whole objective, shared by all its pictures, so they come from their own brief.</div>
@@ -854,6 +897,18 @@ const ACT = {
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
   "info-copy": async () => { if (await api("copy_infograph_prompt", { lo: S.piclo })) toast("Copied. Paste it into your image AI, then come back and press Paste infographic."); },
+  "make-sheets": () => {
+    const los = [...S.upd.sheets], model = val("sheet-model");
+    ask("Make quick reference sheets?", `${los.length} sheet(s), about ${rs(los.length * S.sheets.cost[model])}. Doubtful ones are held for you. Learners get nothing until you publish.`, "Make",
+      () => { S.upd.sheets = new Set(); job("make_quickrefs", { los, model }); });
+  },
+  "make-sheet": (el) => {
+    const go = () => job("make_quickrefs", { los: [S.piclo], model: S.sheetModel || "" });
+    if (el.dataset.id !== "replace") return go();
+    ask("Replace this sheet?", "The sheet here now is replaced by a new one from the AI. If the check doubts the new one, the old sheet stays.", "Replace", go);
+  },
+  "keep-held": () => done(api("accept_held", { lo: S.piclo })),
+  "drop-held": () => done(api("discard_held", { lo: S.piclo })),
   "info-paste": () => done(api("paste_infograph", { lo: S.piclo })),
   "info-add": () => done(api("add_infograph", { lo: S.piclo })),
   "info-remove": () => done(api("remove_infograph", { lo: S.piclo })),
@@ -932,6 +987,7 @@ document.addEventListener("change", async (e) => {
     if (await api("save_ai_choice", { jobs })) render();
     return;
   }
+  if (e.target.id === "sheet-model") { S.sheetModel = e.target.value; sheetBar(); return; }
   if (e.target.dataset.slot) { slotChange(e.target); return; }
   if (e.target.dataset.pf) { (S.pf ||= {})[e.target.dataset.pf] = e.target.value; render(); return; }
   const id = e.target.id;

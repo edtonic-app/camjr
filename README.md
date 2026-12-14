@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.47.0** - Studio: optional AI-made quick reference sheets on Lesson visuals, checked by a second AI; upload and paste stay and now show on every topic. Run "Deploy credits server". Studio installer published.
 - **0.46.1** - Long tutor answers show from the first line; the My credits box opens usage and recharge; Edtonic has a bold "Ed". Studio installer published.
 - **0.46.0** - One way only: every Studio part has its own Publish (topic list, tutor instructions, voice, lesson notes, lesson visuals); old prompts, persona and charter removed. Run "Deploy credits server", then publish all five. Studio installer published.
 - **0.45.0** - Each Studio menu publishes its own part (tutor instructions, voice, lesson notes) and the server only stitches them; the learner's record is fixed at the start of a lesson. Run "Deploy credits server". Studio installer published.

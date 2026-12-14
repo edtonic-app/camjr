@@ -59,7 +59,8 @@ def source_text(pairs: list) -> str:
     return "\n\n".join(out)
 
 
-def build(objective: dict, chapter: str, subject: str, content: str) -> str:
+def build(objective: dict, chapter: str, subject: str, content: str, auto: bool = False) -> str:
+    """`auto`: Studio sends it itself, so it must not ask a question or wait for an answer."""
     near = [str(x) for x in (objective.get("before") or [])] + [str(x) for x in (objective.get("after") or [])]
     plain = (objective.get("plain") or "").strip()
     lines = [
@@ -87,11 +88,12 @@ def build(objective: dict, chapter: str, subject: str, content: str) -> str:
         "- Stay inside this objective. The same pages may also teach other things; leave those out.",
         "- Restate everything in short, plain words. Do not copy the textbook's sentences, and do not copy its pictures.",
         "",
-        "STEP 1 - UNDERSTAND BEFORE YOU DRAW (write these first, in short lines)",
+        "STEP 1 - UNDERSTAND BEFORE YOU DRAW (think this through; do not write it out)" if auto else "STEP 1 - UNDERSTAND BEFORE YOU DRAW (write these first, in short lines)",
         "1. The ONE teaching idea of this objective, in a single sentence of your own words.",
         "2. Which parts of the objective the source material covers, and which parts it does not.",
         "3. How this objective differs from its neighbours, and what a student can do after it.",
         "4. The most common mistake or confusion a student has with it.",
+        "Never ask a question: take the reading that stays closest to the source material." if auto else
         "If anything is unclear or could be read in two ways, ask me ONE short question and wait. If it is clear, carry on.",
         "",
         "STEP 2 - THE PAGE",
@@ -112,6 +114,7 @@ def build(objective: dict, chapter: str, subject: str, content: str) -> str:
         "c. Are all numbers, labels and worked steps correct?",
         "d. Could a student understand it in under a minute?",
         "",
+        "Reply with the infographic image only." if auto else
         "Reply with: the lines from Step 1, then the infographic, then one line saying what you left out because the source did not cover it. If you could not meet any point above, say which one.",
     ]
     return "\n".join(lines)
