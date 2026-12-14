@@ -55,3 +55,15 @@ def test_words_a_person_wrote_are_kept(lib):
     lib.set_about(lo, "Mine")
     quickref.words(lib, lo, ai)
     assert lib.about(lo) == "Mine" and not ai.calls
+
+
+def test_the_list_goes_through_the_library_once(lib, monkeypatch):
+    calls = []
+    real = quickref.mapping.usable_by_outcome
+    monkeypatch.setattr(quickref.mapping, "usable_by_outcome", lambda x: calls.append(1) or real(x))
+    lib.store.write("resource", "B1", {"type": "textbook", "subject": "MATH", "title": "Book", "files": {}})
+    lo = _lo(lib)
+    lib.store.write("item", "I1", {"resource": "B1", "type": "explanation", "text": "Powers.", "status": "approved"})
+    lib.store.write("mapping", "I1", {"resource": "B1", "outcomes": [lo], "status": "approved"})
+    plan = quickref.missing(lib, "MATH")
+    assert [r["lo_code"] for r in plan["ready"]] == [lo] and len(calls) == 1

@@ -13,7 +13,7 @@ export const DEFAULT_ROLES = {
 };
 export const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5';
 // 0.47.0: quick reference sheets made by an image model. The text default must never be used for a picture.
-export const IMAGE_MODEL = 'google/gemini-3.1-flash-image';
+export const IMAGE_MODEL = 'openai/gpt-image-2.6-sunburst';
 const CHECK_MODEL = 'anthropic/claude-sonnet-5.5';
 export const DEFAULT_CONF = { cap_inr: 2000, reserve_inr: 3, roles: DEFAULT_ROLES, models: { default: DEFAULT_MODEL } };
 
@@ -130,19 +130,26 @@ async function studioAi(request, env, h, user) {
   const maxTokens = Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? Math.min(body.max_tokens, MAX_OUT) : 4000;
   // 0.43.0: thinking level, only when Studio asks for one. Without it the call is exactly as before.
   const thinking = ['off', 'low', 'medium', 'high'].includes(body.thinking) ? body.thinking : '';
+  // 0.48.1: OpenAI's image models are asked through OpenRouter's Images API: one prompt in, the picture in data[].
+  const viaImages = picture && model.startsWith('openai/');
+  const url = viaImages ? env.OPENROUTER_IMAGES_URL || 'https://openrouter.ai/api/v1/images'
+    : env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions';
   let data;
   try {
-    const res = await fetch(env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions', {
+    const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json',
         'HTTP-Referer': 'https://edtonic.com', 'X-Title': 'CamJr Studio' },
-      body: JSON.stringify({ model, messages: body.messages, max_tokens: maxTokens,
-        ...(picture ? { modalities: ['image', 'text'], image_config: { aspect_ratio: '2:3' } } : {}),
-        ...(thinking ? { reasoning: thinking === 'off' ? { enabled: false } : { effort: thinking, exclude: true } } : {}) }),
+      body: JSON.stringify(viaImages ? { model, aspect_ratio: '2:3', quality: 'high',
+        prompt: body.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n\n').trim() }
+        : { model, messages: body.messages, max_tokens: maxTokens,
+          ...(picture ? { modalities: ['image', 'text'], image_config: { aspect_ratio: '2:3' } } : {}),
+          ...(thinking ? { reasoning: thinking === 'off' ? { enabled: false } : { effort: thinking, exclude: true } } : {}) }),
       signal: AbortSignal.timeout(240000),
     });
     data = await res.json().catch(() => null);
-    if (!res.ok || !data || !Array.isArray(data.choices) || !data.choices.length) {
+    const answered = data && (viaImages ? data.data : data.choices);
+    if (!res.ok || !Array.isArray(answered) || !answered.length) {
       const detail = (data && data.error && data.error.message) || `HTTP ${res.status}`;
       await release(detail);
       return h.fail(502, 'ai_unavailable', `The AI did not answer (${detail}). Nothing was counted.`);
@@ -155,7 +162,8 @@ async function studioAi(request, env, h, user) {
   const cost = typeof usage.cost === 'number' && usage.cost > 0 ? usage.cost : 0;
   await env.DB.prepare(`UPDATE studio_usage SET status = 'done', model = ?, tokens_in = ?, tokens_out = ?, cost_usd = ? WHERE id = ?`)
     .bind(String(data.model || model).slice(0, 120), usage.prompt_tokens || 0, usage.completion_tokens || 0, cost, id).run();
-  const choice = data.choices[0];
+  const choice = viaImages ? { message: { images: data.data.map((d) => ({ image_url: {
+    url: d && d.b64_json ? `data:${d.media_type || 'image/png'};base64,${d.b64_json}` : '' } })) } } : data.choices[0];
   const images = ((choice.message && choice.message.images) || []).map((i) => i && i.image_url && i.image_url.url)
     .filter((u) => typeof u === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(u)).slice(0, 1);
   return h.reply({ ...(picture ? { images } : {}), text: String((choice.message && choice.message.content) || ''), finish_reason: choice.finish_reason || '',

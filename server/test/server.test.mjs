@@ -113,6 +113,7 @@ before(async () => {
       ai.calls.push({ auth: req.headers.authorization, body });
       if (ai.fail) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":{"message":"provider down"}}'); return; }
       res.writeHead(200, { 'content-type': 'application/json' });
+      if (req.url.endsWith('/images')) { res.end(JSON.stringify({ data: [{ b64_json: 'aGk=', media_type: 'image/png' }], usage: { prompt_tokens: 16, completion_tokens: 4096, cost: ai.cost } })); return; }
       res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: 'Try adding them on a number line.',
         ...(body.modalities ? { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } }] } : {}) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 120, completion_tokens: 30, cost: ai.cost } }));
@@ -126,7 +127,7 @@ before(async () => {
     scriptPath: new URL('../src/index.js', import.meta.url).pathname,
     compatibilityDate: '2026-08-01',
     d1Databases: ['DB', 'LESSONS'],
-    bindings: { ADMIN_KEY: ADMIN, TOKEN_SECRET: SECRET, OPENROUTER_KEY: 'sk-or-test', OPENROUTER_URL: fakeUrl,
+    bindings: { ADMIN_KEY: ADMIN, TOKEN_SECRET: SECRET, OPENROUTER_KEY: 'sk-or-test', OPENROUTER_URL: fakeUrl, OPENROUTER_IMAGES_URL: `${fakeUrl}/images`,
       OPENROUTER_API: fakeUrl.replace('/chat', '/or'), OPENROUTER_MGMT_KEY: 'sk-or-mgmt',
       RAZORPAY_API: fakeUrl.replace('/chat', '/rzp'), RAZORPAY_KEY_ID: 'rzp_test_id', RAZORPAY_KEY_SECRET: 'rzp-secret',
       RAZORPAY_WEBHOOK_SECRET: WEBHOOK, GOOGLE_CLIENT_ID: GOOGLE_ID, GOOGLE_CLIENT_SECRET: 'google-secret',
@@ -1236,7 +1237,13 @@ test('studio: a quick reference sheet goes to an image model and the picture com
   const messages = [{ role: 'user', content: 'Make one page.' }];
   const r = await studio('ai', { method: 'POST', admin: ADMIN, body: { task: 'quick_ref', subject: 'MATH', messages } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(ai.calls.at(-1).body.model, 'google/gemini-3.1-flash-image', 'never the text default');
+  assert.equal(ai.calls.at(-1).body.model, 'openai/gpt-image-2.6-sunburst', 'never the text default');
+  assert.equal(ai.calls.at(-1).body.prompt, 'Make one page.');
+  assert.equal(ai.calls.at(-1).body.aspect_ratio, '2:3');
+  assert.equal(ai.calls.at(-1).body.messages, undefined);
+  assert.match(r.data.images[0], /^data:image\/png;base64,/);
+  const nano = await studio('ai', { method: 'POST', admin: ADMIN, body: { task: 'quick_ref', model: 'google/gemini-3.1-flash-image', messages } });
+  assert.equal(nano.data.images.length, 1);
   assert.deepEqual(ai.calls.at(-1).body.modalities, ['image', 'text']);
   assert.equal(ai.calls.at(-1).body.image_config.aspect_ratio, '2:3');
   assert.equal(r.data.images.length, 1);

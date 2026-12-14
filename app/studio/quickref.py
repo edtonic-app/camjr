@@ -8,10 +8,11 @@ from __future__ import annotations
 import json
 import re
 
-from app.studio import infograph, library, picprompt
+from app.studio import infograph, library, mapping, picprompt
 
 # (model, name, US dollars for one 1K picture, list price December 2026)
-MODELS = [("google/gemini-3.1-flash-image", "Nano Banana 2", 0.067),
+MODELS = [("openai/gpt-image-2.6-sunburst", "GPT Image (OpenAI, as in ChatGPT)", 0.08),
+          ("google/gemini-3.1-flash-image", "Nano Banana 2", 0.067),
           ("google/gemini-3.1-flash-lite-image", "Nano Banana 2 Lite (cheaper)", 0.034),
           ("google/gemini-3-pro-image", "Nano Banana Pro (dearer)", 0.134)]
 DEFAULT = MODELS[0][0]
@@ -43,12 +44,17 @@ def missing(lib, subject: str) -> dict:
     cur = lib.curriculum()
     names = {c["key"]: c["name"] for c in cur["chapters"]}
     have = set(lib.infographs()) | set(lib.held_all())
+    # the library is gone through once, not once for every topic: that froze the screen on a real library
+    books = any(r.get("type") in infograph.BOOKS and r.get("subject") == subject for r in lib.store.all("resource"))
+    teaches = {lo for lo, pairs in mapping.usable_by_outcome(lib).items()
+               if any(r.get("type") in infograph.BOOKS and i.get("type") in infograph.TEACHING and (i.get("text") or "").strip()
+                      for r, i in pairs)} if books else set()
     ready, without = [], 0
     for o in cur["objectives"]:
         if o["subject"] != subject or o["lo_code"] in have:
             continue
         chapter = names.get(o["chapter"], o["chapter"])
-        if infograph.sources(lib, o["lo_code"], subject, o["chapter"], chapter)["items"]:
+        if o["lo_code"] in teaches:
             ready.append({"lo_code": o["lo_code"], "lo_text": o["lo_text"], "chapter": chapter})
         else:
             without += 1

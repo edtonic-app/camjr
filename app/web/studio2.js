@@ -5,7 +5,7 @@ const S = { view: "overview", boot: null, subject: "", rid: null, item: null, pa
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["overview", "gaps", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
 const $ = (s, el = document) => el.querySelector(s);
