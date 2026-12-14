@@ -184,7 +184,10 @@ class QtHost:
 
 # actions that wait for the server: run off the window's thread so the screen never freezes
 SLOW = {"updates", "boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
-        "page", "sync_wait"}
+        "page", "sync_wait",
+        # what the tutor is told (14 Dec 2026): these ask the server what is live
+        "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part",
+        "preview_instructions"}
 
 
 def make_api(ctx, host) -> StudioApi:

@@ -21,7 +21,8 @@
 // Optional (0.16.8): OPENROUTER_MGMT_KEY (lets the Studio see the OpenRouter balance left),
 // RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (learners top up with UPI), RAZORPAY_WEBHOOK_SECRET (instant confirmation).
 
-import { BriefError, buildBrief, charterProblem, cleanRequest, lessonProblem, sharedProblem, dropSourceNames } from './brief.js';
+import { BriefError, buildBrief, oneBrief, ONE_LAYOUT, charterProblem, cleanRequest, lessonProblem, sharedProblem, dropSourceNames } from './brief.js';
+import * as instructions from './instructions.js';
 import { studioRoutes, studioUser, studioMember, studioToken, need } from './studio.js';
 import { DRIVE_SCOPE, driveConnect } from './drive.js';
 
@@ -666,6 +667,7 @@ async function chat(request, env, lessonHook = null) {
   watch.mark('checks');
   // 0.18.0: a lesson message. The server builds the teaching brief; the app can only choose a published lesson.
   let brief = '';
+  let one = null;
   if (lessonHook) {
     if (body.messages.some((m) => m.role === 'system')) throw new HttpError(400, 'bad_messages', 'Only the server sets the lesson instructions.');
     const last = body.messages[body.messages.length - 1];
@@ -673,6 +675,7 @@ async function chat(request, env, lessonHook = null) {
     const dropped = asked(CHANGE_TEXT);
     const stuck = Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 ? body.stuck : 0;
     const built = await lessonHook(body);
+    one = built.one || null;
     const style = built.lean && String(body.screen || '').startsWith('notebook') ? LEAN_STYLE : screenStyle(body.screen);
     const extra = [style, body.subject === 'ENG' ? ENGLISH_STYLE : '', built.lean && !isReport(body) ? '' : REPORT_NOTES,
       body.power_up && !isReport(body) ? POWER_STYLE : '',
@@ -681,7 +684,7 @@ async function chat(request, env, lessonHook = null) {
       asked(DUNNO_TEXT) ? DUNNO_NOW : '',
       asked(WRONG_TEXT) ? WRONG_NOW : '',
       stuck && !dropped && !asked(HINT_TEXT) && !asked(DUNNO_TEXT) && !asked(WRONG_TEXT) && !isReport(body) && String(body.screen || '').startsWith('notebook') ? stuckNow(stuck, built.lean) : ''].filter(Boolean);
-    brief = [built.main, ...extra, built.tail].filter(Boolean).join('\n\n');   // the Power Up rules are last: they win
+    if (!one) brief = [built.main, ...extra, built.tail].filter(Boolean).join('\n\n');   // the Power Up rules are last: they win
   }
   watch.mark('lesson');
 
@@ -729,7 +732,10 @@ async function chat(request, env, lessonHook = null) {
       },
       body: JSON.stringify({
         model,
-        messages: [{ role: 'system', content: brief ? `${SAFETY_PROMPT}\n\n${brief}` : SAFETY_PROMPT }, ...body.messages],
+        messages: one ? oneMessages(one, body.messages, model)
+          : [{ role: 'system', content: brief ? `${SAFETY_PROMPT}\n\n${brief}` : SAFETY_PROMPT }, ...body.messages],
+        // keeps one lesson on the same provider machine, so the unchanged start of the prompt can be reused
+        ...(one && ref ? { session_id: `${acc.id}:${String(body.session_ref)}` } : {}),
         max_tokens: maxTokens,
         reasoning: level.thinking === 'off' ? { enabled: false } : { effort: level.thinking, exclude: true },
         user: acc.id,
@@ -827,7 +833,8 @@ async function loadLesson(env, codes) {
   const lessons = {};
   for (const c of codes) lessons[c] = await getBlob(db, meta.version, 'objective', c);
   const shared = Object.values(lessons).some((o) => o && o.studio) ? await getBlob(db, meta.version, 'studio', 'shared') : null;
-  return { meta, charter, lessons, shared };
+  const parts = await instructions.publishedParts(db, codes);
+  return { meta, charter, lessons, shared, parts };
 }
 
 function briefFailure(e) {
@@ -835,13 +842,46 @@ function briefFailure(e) {
   return e;
 }
 
+/** What this message is, for the line added to it: a report, a button, or one more try on the same question. */
+function turnOf(body) {
+  const last = (body.messages || [])[(body.messages || []).length - 1] || {};
+  const words = typeof last.content === 'string' ? last.content
+    : (Array.isArray(last.content) ? (last.content.find((p) => p && p.type === 'text') || {}).text : '');
+  const pressed = last.role !== 'user' ? '' : words === CHANGE_TEXT ? 'new' : words === HINT_TEXT ? 'hint'
+    : words === DUNNO_TEXT ? 'dunno' : words === WRONG_TEXT ? 'wrong' : '';
+  return { reporting: isReport(body), pressed, stuck: !pressed && Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 };
+}
+
+/** The request's messages for a one-path lesson. The note goes on the learner's latest message, so it stays last. */
+function oneMessages(one, messages, model) {
+  const claude = String(model).startsWith('anthropic/');      // Claude needs to be told where to cache; others do not
+  const mark = { cache_control: { type: 'ephemeral' } };
+  const system = claude
+    ? one.blocks.map((text, i) => ({ type: 'text', text, ...(i < 2 ? mark : {}) }))
+    : one.blocks.join('\n\n');
+  const out = messages.slice(0, -1);
+  const last = messages[messages.length - 1];
+  const parts = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content.map((p) => ({ ...p }));
+  if (claude) parts[parts.length - 1] = { ...parts[parts.length - 1], ...mark };
+  let content = last.content;
+  if (claude || Array.isArray(last.content)) content = one.note ? [...parts, { type: 'text', text: one.note }] : parts;
+  else if (one.note) content = `${last.content}\n\n${one.note}`;
+  return [{ role: 'system', content: system }, ...out, { ...last, content }];
+}
+
+/** The stitched system message as Studio shows it. */
+const oneText = (one) => one.blocks.join('\n\n');
+
 /** What the lesson route gives chat(): builds the brief for the lesson this message belongs to. */
 function lessonHook(env) {
   return async (body) => {
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
-      const { charter, lessons, shared } = await loadLesson(env, codes);
-      return buildBrief(charter, lessons, { ...cleanRequest(body, charter), reporting: isReport(body) }, shared);
+      const { charter, lessons, shared, parts } = await loadLesson(env, codes);
+      const req = { ...cleanRequest(body, charter), reporting: isReport(body) };
+      // One path: once Studio has published the tutor instructions, only the published parts are used.
+      if (parts && String(body.screen || '').startsWith('notebook')) return { one: oneBrief(charter, lessons, req, parts, turnOf(body)) };
+      return buildBrief(charter, lessons, req, shared);
     } catch (e) { throw briefFailure(e); }
   };
 }
@@ -866,6 +906,14 @@ async function studioPreview(request, env) {
   try {
     const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type, mode: body.mode,
       session_ref: 'studio-test', snapshot: body.snapshot }, charter);
+    // Studio's unpublished instructions, shown exactly as a lesson would be stitched from them
+    if (body.instructions) {
+      const problem = instructions.partProblem('rules', body.instructions.rules);
+      if (problem) throw new HttpError(400, 'bad_preview', problem);
+      const text = oneText(oneBrief(charter, { [o.lo_code]: o }, req, { rules: body.instructions.rules,
+        persona: body.instructions.persona, topics: { [o.lo_code]: body.instructions.topic || {} } }));
+      return reply({ text, chars: text.length });
+    }
     // 'lean' tries the lean lesson before it is switched on; 'full' shows today's even after it is
     if (body.style === 'lean') req.lean = true;
     const chosen = body.style === 'full' ? { ...charter, lesson_style: '' } : charter;
@@ -948,6 +996,35 @@ async function lessonAdmin(request, env, path) {
       template_version: meta.template_version, counts: JSON.parse(meta.counts || '{}') } : null });
   }
   needLessons(env);
+  // 14 Dec 2026: the parts with their own Publish. None of them touches the lessons version.
+  if (path === '/v1/admin/lessons/instructions' && m === 'GET') {
+    return reply({ ...(await instructions.status(db)), layout: ONE_LAYOUT });
+  }
+  if (path === '/v1/admin/lessons/instructions' && m === 'PUT') {
+    const body = await readJson(request);
+    const part = String(body.part || '');
+    const problem = instructions.partProblem(part, body.body);
+    if (problem) throw new HttpError(400, 'bad_part', problem);
+    return reply({ ok: true, part, version: await instructions.publishPart(db, part, body.body, now()) });
+  }
+  if (path === '/v1/admin/lessons/instructions/undo' && m === 'POST') {
+    const body = await readJson(request);
+    const part = String(body.part || '');
+    if (!instructions.PARTS.includes(part)) throw new HttpError(400, 'bad_part', 'Unknown part.');
+    const done = await instructions.undoPart(db, part);
+    if (!done) throw new HttpError(409, 'nothing_published', 'Nothing has been published for this part.');
+    return reply({ ok: true, part, ...done });
+  }
+  if (path === '/v1/admin/lessons/topics' && m === 'PUT') {
+    const body = await readJson(request);
+    const list = Array.isArray(body.topics) ? body.topics : [];
+    if (!list.length || list.length > 25) throw new HttpError(400, 'bad_topics', 'Send 1 to 25 topics at a time.');
+    for (const x of list) {
+      const problem = instructions.topicProblem(x);
+      if (problem) throw new HttpError(400, 'bad_topics', problem);
+    }
+    return reply({ ok: true, stored: await instructions.publishTopics(db, list, now()) });
+  }
   if (path === '/v1/admin/lessons/begin' && m === 'POST') {
     await db.prepare('DELETE FROM lesson_staging WHERE started_at < ?').bind(now() - 86400).run();
     const a = await db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM lesson_meta').first();
@@ -1047,7 +1124,12 @@ async function lessonAdmin(request, env, path) {
     const body = await readJson(request);
     try {
       const codes = Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String) : [];
-      const { meta, charter, lessons, shared } = await loadLesson(env, codes);
+      const { meta, charter, lessons, shared, parts } = await loadLesson(env, codes);
+      if (parts) {
+        const text = oneText(oneBrief(charter, lessons, cleanRequest(body, charter), parts));
+        return reply({ version: meta.version, chars: text.length, examples: 0, scope: 0, omitted: [],
+          template_version: charter.template_version || '', text });
+      }
       const built = buildBrief(charter, lessons, cleanRequest(body, charter), shared);
       return reply({ version: meta.version, chars: built.chars, examples: built.examples, scope: built.scope,
         omitted: built.omitted, template_version: built.template_version, text: built.text });

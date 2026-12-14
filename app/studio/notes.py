@@ -13,6 +13,7 @@ Owner, 13 Dec 2026:
 from __future__ import annotations
 
 import hashlib
+import re
 
 from app.studio import extract, mapping, modelchoice
 from app.studio.library import SUBJECTS, Library
@@ -37,6 +38,10 @@ TUTOR_STANCE = (
 SECTIONS = ("What to teach", "Words and methods", "How it is practised, easy to hard", "How Checkpoint asks and marks",
             "Model questions", "Common mistakes", "From my own knowledge")
 
+# Bloom's levels, lowest first; the writer says how far each objective can honestly go (owner, 14 Dec 2026)
+LEVELS = ("Remember", "Understand", "Apply", "Analyse", "Evaluate", "Create")
+_TOP = re.compile(r"\n[ \t*#_-]*Highest level[ \t*_]*:[ \t*_]*(" + "|".join(LEVELS) + r")[ \t*_.]*$", re.I)
+
 WRITER = """You are preparing lesson notes for a tutor who teaches one Cambridge Lower Secondary Stage 9 {subject} \
 learning objective to a 14-year-old getting ready for Cambridge Checkpoint.
 
@@ -52,6 +57,8 @@ Rules:
 answer. Solve each yourself first. Only the expected answer may fit the clues you give.
 - Never copy a past-paper question or its reading text. Never mention a page, figure or text the student cannot see.
 - Under "From my own knowledge" list what you added that is not in the material, or write "Nothing".
+- After that add one last line, exactly "Highest level: X", where X is the highest of Remember, Understand, Apply, \
+Analyse, Evaluate and Create that this objective can honestly reach. Many cannot reach Create.
 
 {objective}"""
 
@@ -74,6 +81,14 @@ many marks typically go with what, what a marker accepts and rejects, and the wa
 
 class NotesError(Exception):
     pass
+
+
+def split_top(text: str) -> tuple[str, str]:
+    """(notes without the last "Highest level" line, that level or '')."""
+    m = _TOP.search("\n" + text)
+    if not m:
+        return text, ""
+    return ("\n" + text)[:m.start()].strip(), m[1].capitalize()
 
 
 # ------------------------------------------------------------------ what an objective is built from
@@ -365,7 +380,7 @@ def write(lib: Library, lo_code: str, ai, *, check_ai=None, page_picture=None, p
         reply = ai("notes", messages, subject=o["subject"], file=lo_code, pages=0, max_tokens=16000)
         cost += reply.get("cost_inr") or 0
         model = reply.get("model") or model
-        text = (reply.get("text") or "").strip()
+        text, top = split_top((reply.get("text") or "").strip())
         if not text or reply.get("finish_reason") == "length":
             problems, ok = ["The reply was empty or cut off."], False
         elif len(text) > MAX_NOTES * 1.3:
@@ -387,9 +402,9 @@ def write(lib: Library, lo_code: str, ai, *, check_ai=None, page_picture=None, p
         return {"ok": False, "problems": problems, "cost_inr": round(cost, 2)}
     versions = list(old.get("versions") or [])
     n = (versions[-1]["n"] if versions else 0) + 1
-    versions = (versions + [{"n": n, "text": text, "at": now(), "model": model, "by": lib.store.user}])[-KEPT_VERSIONS:]
+    versions = (versions + [{"n": n, "text": text, "top": top, "at": now(), "model": model, "by": lib.store.user}])[-KEPT_VERSIONS:]
     lib.store.write("notes", lo_code, {
-        "text": text, "version": n, "versions": versions, "sources": mark, "model": model, "built_at": now(), "failed": None,
+        "text": text, "top": top, "version": n, "versions": versions, "sources": mark, "model": model, "built_at": now(), "failed": None,
         "reports_seen": sorted(set(old.get("reports_seen") or []) | {r["id"] for r in reported}),
         "cost_inr": total, "deleted": False}, action="notes written")
     return {"ok": True, "problems": [], "cost_inr": round(cost, 2)}
@@ -400,7 +415,7 @@ def restore(lib: Library, lo_code: str, n: int) -> None:
     v = next((v for v in (have or {}).get("versions") or [] if v["n"] == n), None)
     if not v:
         raise NotesError("No such version.")
-    lib.store.write("notes", lo_code, {"text": v["text"], "version": n}, action=f"restored version {n}")
+    lib.store.write("notes", lo_code, {"text": v["text"], "top": v.get("top", ""), "version": n}, action=f"restored version {n}")
 
 
 # ------------------------------------------------------------------ what a run would cost, before it runs

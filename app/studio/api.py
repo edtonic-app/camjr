@@ -14,13 +14,13 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, compare, extract, infograph, library, mapping, mathstest, modelchoice, notes, persona, picprompt
-from app.studio import prompts, publish, sync
+from app.studio import instructions, prompts, publish, sync
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
 ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError, prompts.PromptError, persona.PersonaError,
-          StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError)
+          StoreError, PremiumError, notes.NotesError, modelchoice.ChoiceError, instructions.InstructionsError)
 
 
 # what OpenRouter says when the key or the account has no money left
@@ -1058,6 +1058,117 @@ class StudioApi:
         reply = self.client.ai("prompt_test", [{"role": "system", "content": system}] + messages,
                                subject=prompts.objective_of(self.lib, lo_code)["subject"], file=lo_code, max_tokens=2000)
         return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
+
+    # ------------------------------------------------------------- what the tutor is told: each part has its own Publish
+    def _live(self) -> tuple[dict | None, str]:
+        """What the server has published for these parts, or (None, why it cannot be read)."""
+        try:
+            return self.client.instructions(), ""
+        except PremiumError as exc:
+            if exc.code == "not_found":
+                return None, "The server has not been updated yet. Run “Deploy credits server”, then try again."
+            if exc.code == "not_allowed":
+                return None, "Only someone allowed to publish can see what is live."
+            return None, f"What is live could not be read: {exc}"
+
+    def _require_live(self) -> dict:
+        live, why = self._live()
+        if live is None:
+            raise ApiError(why)
+        return live
+
+    @needs()
+    def do_instructions(self):
+        self.lib.store.refresh()
+        rules = instructions.draft(self.lib)
+        live, why = self._live()
+        have = (live or {}).get("rules")
+        return {"draft": rules, "fields": instructions.FIELDS, "problem": instructions.problem(rules), "offline": why,
+                "layout": (live or {}).get("layout", ""),
+                "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
+                "changed": bool(live) and not instructions.same(rules, have and have["body"])}
+
+    @needs("prompts_edit")
+    def do_save_instructions(self, data: dict):
+        instructions.save(self.lib, data)
+        return True
+
+    @needs("publish")
+    def do_publish_instructions(self, safety_confirmed: bool = False):
+        rules = instructions.draft(self.lib)
+        why = instructions.problem(rules)
+        if why:
+            raise ApiError(f"Not published. {why}")
+        have = self._require_live().get("rules")
+        # the safety rules can be edited in Studio, so any change to them is asked about before it goes to children
+        if not safety_confirmed and (not have or have["body"].get("safety") != rules["safety"].strip()):
+            return {"confirm_safety": rules["safety"], "first": not have}
+        done = self.client.publish_part("rules", rules)
+        return {"version": done["version"]}
+
+    @needs()
+    def do_voice(self):
+        self.lib.store.refresh()
+        text = instructions.voice(self.lib)
+        live, why = self._live()
+        have = (live or {}).get("persona")
+        return {"text": text, "offline": why, "rules_live": bool((live or {}).get("rules")),
+                "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
+                "changed": bool(live) and (not have or have["body"]["text"] != text.strip())}
+
+    @needs("persona_edit")
+    def do_save_voice(self, text: str):
+        instructions.save_voice(self.lib, text)
+        return True
+
+    @needs("publish")
+    def do_publish_voice(self):
+        text = instructions.voice(self.lib).strip()
+        if not text:
+            raise ApiError("Not published. The tutor's voice is empty.")
+        self._require_live()
+        return {"version": self.client.publish_part("persona", {"text": text})["version"]}
+
+    @needs("publish")
+    def do_undo_part(self, part: str):
+        return self.client.undo_part(part)
+
+    @needs()
+    def do_topic(self, lo_code: str):
+        return instructions.topic(self.lib, lo_code)
+
+    @needs("prompts_edit")
+    def do_save_topic(self, lo_code: str, top: str = "", add: str = ""):
+        instructions.save_topic(self.lib, lo_code, top, add)
+        return True
+
+    @needs()
+    def do_notes_status(self):
+        self.lib.store.refresh()
+        live, why = self._live()
+        found = instructions.topic_changes(self.lib, (live or {}).get("topics") or {})
+        return {"offline": why, "waiting": len(found["send"]) if live else 0, "rules_live": bool((live or {}).get("rules")),
+                "with_notes": found["with_notes"], "without_notes": found["without_notes"]}
+
+    @needs("publish")
+    def do_publish_notes(self):
+        self.lib.store.refresh()
+        send = instructions.topic_changes(self.lib, self._require_live().get("topics") or {})["send"]
+        if not send:
+            raise ApiError("The lesson notes on the server are already up to date.")
+
+        def work(progress):
+            return f"Published notes and settings for {self.client.publish_topics(send, progress)} topic(s)"
+        return self._start("Publishing lesson notes", work)
+
+    @needs("prompts_edit")
+    def do_preview_instructions(self, lo_code: str):
+        """Exactly what a lesson on this topic would be stitched from, using the unpublished wording."""
+        o = prompts.objective_of(self.lib, lo_code)
+        return self.client.preview({
+            "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"]}, "session_type": "tutoring",
+            "instructions": {"rules": instructions.draft(self.lib), "persona": {"text": instructions.voice(self.lib)},
+                             "topic": instructions.topic_body(self.lib, lo_code)}})["text"]
 
     # ------------------------------------------------------------- persona
     @needs()

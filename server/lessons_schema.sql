@@ -33,3 +33,19 @@ CREATE TABLE IF NOT EXISTS lesson_index (
   subject TEXT NOT NULL,
   PRIMARY KEY (version, lo_code)
 );
+
+-- 14 Dec 2026: parts Studio publishes on their own. They do not belong to a lessons version and survive a lessons publish.
+CREATE TABLE IF NOT EXISTS instruction_part (
+  part         TEXT NOT NULL,          -- 'rules' or 'persona'
+  version      INTEGER NOT NULL,       -- the highest is live; the last few are kept so a publish can be undone
+  body         TEXT NOT NULL,          -- JSON
+  published_at INTEGER NOT NULL,
+  PRIMARY KEY (part, version)
+);
+
+CREATE TABLE IF NOT EXISTS topic_notes (
+  lo_code      TEXT PRIMARY KEY,
+  body         TEXT NOT NULL,          -- JSON: {notes, top, add}
+  mark         TEXT NOT NULL,          -- Studio's fingerprint of what it sent
+  published_at INTEGER NOT NULL
+);

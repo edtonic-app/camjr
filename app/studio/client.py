@@ -191,5 +191,25 @@ class StudioClient(AdminClient):
     def conf(self, changes: dict | None = None) -> dict:
         return self._admin("PUT" if changes else "GET", "/v1/studio/conf", changes)
 
+    # the parts with their own Publish (14 Dec 2026)
+    def instructions(self) -> dict:
+        return self._admin("GET", "/v1/admin/lessons/instructions")
+
+    def publish_part(self, part: str, body: dict) -> dict:
+        return self._admin("PUT", "/v1/admin/lessons/instructions", {"part": part, "body": body})
+
+    def undo_part(self, part: str) -> dict:
+        return self._admin("POST", "/v1/admin/lessons/instructions/undo", {"part": part})
+
+    def publish_topics(self, topics: list[dict], progress=None) -> int:
+        """Changed topics only, 25 at a time."""
+        sent = 0
+        for i in range(0, len(topics), 25):
+            self._admin("PUT", "/v1/admin/lessons/topics", {"topics": topics[i:i + 25]})
+            sent += len(topics[i:i + 25])
+            if progress:
+                progress(f"Sent {sent} of {len(topics)} topics")
+        return sent
+
     def preview(self, body: dict) -> dict:
         return self._admin("POST", "/v1/studio/preview", body)

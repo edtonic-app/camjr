@@ -211,9 +211,8 @@ const POWER_UP = [
 // 0.44.2: said after the published lines, so it holds whatever they say
 const NEW_QUESTIONS = 'NEW QUESTIONS ONLY, and this outranks the lines above. The mistake and the old answer below tell you what goes wrong; they are not material to teach from again. Never ask the learner to redo, explain or judge that old question, and never reuse its numbers, names or claim. Every question uses different numbers and a different setting that would catch the same mistake. Where the lines above say to use their answer, use the answer they give in this session. The one exception: at stage spotted, when no earlier questions are listed, you may ask once, in your first message, how they got the old answer.';
 
-function powerUpBlock(charter, p) {
-  const lines = Array.isArray(charter.power_up) && charter.power_up.length ? charter.power_up : POWER_UP;
-  return ['<power_up>', ...lines, NEW_QUESTIONS,
+function powerUpFacts(p) {
+  return [
     ...(p.used.length ? ['Already asked in earlier sessions on this mistake. Ask none of these again, nor one with only small changes:', ...p.used.map((q) => `- ${q}`)] : []),
     `The mistake: ${p.description}`,
     ...(p.passage ? ['What was on the learner\'s screen then (the text and the question):', p.passage] : []),
@@ -222,7 +221,12 @@ function powerUpBlock(charter, p) {
     `Kind so far: ${KINDS[p.kind]}. Stage: ${p.stage}.`,
     ...(p.cameBack ? ['It was cracked before and has popped up again, so call this one more round.'] : []),
     ...(p.stage === 'cracked' ? ['This mistake is now cracked. Ask no more check or proof questions: close warmly, answer what the learner asks, and write the report when asked.'] : []),
-    '</power_up>'].join('\n');
+  ];
+}
+
+function powerUpBlock(charter, p) {
+  const lines = Array.isArray(charter.power_up) && charter.power_up.length ? charter.power_up : POWER_UP;
+  return ['<power_up>', ...lines, NEW_QUESTIONS, ...powerUpFacts(p), '</power_up>'].join('\n');
 }
 
 /** The report example the tutor ends with; the app's own checker reads it afterwards. */
@@ -380,6 +384,116 @@ function leanReport(charter, req) {
     'Leave modelled_on empty. Mark an item you are unsure of as uncertain.', '</report>'].join('\n');
 }
 
+function prereqLines(objs, req) {
+  const out = [];
+  const seen = new Set();
+  for (const o of objs) {
+    for (const p of o.prerequisites || []) {
+      if (seen.has(p.lo_code)) continue;
+      seen.add(p.lo_code);
+      out.push(`${p.lo_code}: ${p.lo_text} (student status: ${String(req.prereqStatus[p.lo_code] || 'unknown').replace(/_/g, ' ')})`);
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ one path (14 Dec 2026)
+// Once Studio has published "Tutor instructions", every lesson is stitched from the published parts and nothing else.
+// The wording is Studio's; the code here holds only the screen layout and the report's data format, which the app reads.
+export const LEVELS = ['Remember', 'Understand', 'Apply', 'Analyse', 'Evaluate', 'Create'];
+export const DEFAULT_TOP = 'Analyse';
+export const NOTE_HEAD = '[CamJr to the tutor. The learner did not write this and cannot see it.]';
+
+export const ONE_LAYOUT = [
+  'HOW YOUR REPLY IS LAID OUT. What you SAY is read aloud and then gone. The NOTEBOOK stays on screen, is never read aloud, and holds what the learner studies: the question, working, a passage, a drawing. Call it "the screen" to the learner.',
+  'Every reply, except the session report, is only these parts:',
+  '<say>Your words to the learner.</say>',
+  'Every reply has spoken words inside <say>, never empty, even when you are only changing the screen. Nothing you want them to hear goes outside <say>. No data, working or formula only in <say>.',
+  '<notebook action="new">one item per line</notebook>',
+  '<state>open</state>',
+  '<heard>right</heard>',
+  'notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).',
+  'Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.',
+  'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. Write powers with raised figures (4⁻¹, 3⁵), never with ^.',
+  'state: open = they still have to answer; solved = just got it right; shown = you wrote the full solution; finished = only when they ask to stop, or a Power Up mistake is cracked.',
+  'heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.',
+  'Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).',
+  'You see their drawing or working only when a picture is attached.',
+].join('\n');
+
+const ONE_POWER_TAG = 'End EVERY reply except the session report with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. It is part of the layout; never mention it in say. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake). On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished.';
+
+const tagged = (tag, lines) => `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
+
+/** The report as the app's checker reads it: fixed values and the example. The advice on filling it in is Studio's. */
+function oneReportFormat(charter, req) {
+  const rep = charter.report || {};
+  return [
+    'DATA FORMAT (fixed; the app reads it).',
+    'Output the JSON report inside <session_report></session_report> tags, nothing else inside the tags.',
+    `Item purpose: ${(rep.purpose_guide || {})[req.sessionType] || (rep.purpose_guide || {}).tutoring || ''}`,
+    'support_level is one of independent, nudge, scaffold, worked_step, worked_solution. Values separated by \'|\' in the example are the allowed options - choose one.',
+    'Every question is your own: origin "ai_generated", question_key null, question_text exactly as you asked it, tutor_mark_scheme with the points you marked against, modelled_on []. Label stretch questions with "stretch": true.',
+    'When unsure of a marking set "uncertain": true with a reason.',
+    'errors_observed "kind" is misconception (a wrong idea), method (a method step), calculation, reading (a misread question), writing or unsure.',
+    '"summary" also has "student_well" and "student_next", written to the learner as "you": these two are shown to the learner. "strengths" and "gaps" are notes for the adult.',
+    'Leave "activities" as an empty list.',
+    `Report schema example:\n${JSON.stringify(reportExample(charter, req, []), null, 2)}`,
+  ];
+}
+
+/** Lesson notes already published with the lessons, when Studio has not sent this topic's notes on their own. */
+const notesBlockOf = (o) => (String(o.notes || '').match(/<lesson_notes>[\s\S]*?<\/lesson_notes>/g) || []).join('\n\n');
+
+/**
+ * parts: { rules, persona, topics: {lo_code: {notes, top, add}} } as published. turn: { pressed, stuck, reporting }.
+ * Returns { blocks: [same for a subject, same for a topic, one child], note } - note goes on the learner's last message.
+ */
+export function oneBrief(charter, lessons, req, parts, turn = {}) {
+  const objs = req.codes.map((c) => lessons[c]);
+  if (objs.some((o) => !o)) throw new BriefError('lesson_missing', 'This lesson is not on the server yet. Ask the person who runs CamJr to publish it.');
+  if (objs.some((o) => o.subject !== req.subject)) throw new BriefError('bad_lesson', 'The objectives are not all in this subject.');
+  const r = parts.rules;
+  const persona = String((parts.persona || {}).text || '').trim();
+  const english = req.subject === 'ENG';
+
+  // 1 safety, 2 teaching rules, 3 persona, 4 screen layout and English rules
+  const same = [r.safety, tagged('teaching', [r.teaching, ...(r.check_wrong ? [r.check_wrong_text] : [])]),
+    ...(persona ? [tagged('persona', [persona])] : []), ONE_LAYOUT,
+    ...(english ? [tagged('english', [r.english])] : [])].filter(Boolean).join('\n\n');
+
+  // 5 the topic. In Power Up the levels are left out.
+  const topic = [tagged('topic', [`Subject: Cambridge Lower Secondary Stage 9 ${charter.subject_names[req.subject]}`,
+    ...objectiveLines(objs, req)])];
+  if (!req.powerUp) topic.push(tagged('levels', [r.levels]));
+  for (const o of objs) {
+    const sent = (parts.topics || {})[o.lo_code];
+    const t = sent || {};
+    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}.`);
+    const notes = sent ? String(t.notes || '').trim() : notesBlockOf(o);   // what Studio sent wins, even if empty
+    if (notes) topic.push(notes);
+    if (String(t.add || '').trim()) topic.push(tagged('owner_additions', [r.additions_head, String(t.add).trim()]));
+  }
+
+  // 6 this child, and the Power Up mistake. No session reference: it is in the report format.
+  const prereq = prereqLines(objs, req);
+  const child = [tagged('student', [`Session type: ${charter.session_types[req.sessionType]}`,
+    ...(prereq.length ? ['Needed before this:', ...prereq] : []),
+    ...evidenceLines(req),
+    ...(english ? englishLines(req.spec) : [])])];
+  if (req.powerUp) child.push(tagged('power_up', [r.power_up, ONE_POWER_TAG, ...powerUpFacts(req.powerUp)]));
+
+  // 8 after the chat: the report instructions, or the line for the button just pressed
+  let note = '';
+  if (turn.reporting) {
+    note = tagged('report', ['Write the session report now.', r.report, ...oneReportFormat(charter, req)]);
+  } else {
+    const line = { new: r.one_new, hint: r.one_hint, dunno: r.one_dunno, wrong: r.one_wrong }[turn.pressed];
+    note = line || (turn.stuck ? r.one_stuck : '');
+  }
+  return { blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '' };
+}
+
 // ------------------------------------------------------------------ the brief
 /**
  * charter: the published wording. lessons: { lo_code: exported objective }. req: cleanRequest(...).
@@ -407,15 +521,7 @@ function lessonBrief(charter, lessons, req, shared) {
   planLines.push(NO_TIME_LIMIT);
   if (!req.powerUp && ['tutoring', 'practice'].includes(req.sessionType)) planLines.push(charter.stretch_line, AIM_ANALYSE);
 
-  const prereq = [];
-  const seen = new Set();
-  for (const o of objs) {
-    for (const p of o.prerequisites || []) {
-      if (seen.has(p.lo_code)) continue;
-      seen.add(p.lo_code);
-      prereq.push(`${p.lo_code}: ${p.lo_text} (student status: ${String(req.prereqStatus[p.lo_code] || 'unknown').replace(/_/g, ' ')})`);
-    }
-  }
+  const prereq = prereqLines(objs, req);
 
   if (req.lean || charter.lesson_style === 'lean') {
     const text = leanBrief(charter, objs, req, prereq);

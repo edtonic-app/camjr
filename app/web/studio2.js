@@ -6,7 +6,8 @@ const S = { view: "qp", boot: null, subject: "", rid: null, item: null, page: 1,
 let bridge = null;
 
 const SLOW = new Set(["boot", "usage", "users", "save_user", "conf", "save_conf", "exact_prompt", "test_prompt", "simulate",
-  "page", "sync_wait", "updates"]);
+  "page", "sync_wait", "updates",
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -237,10 +238,10 @@ async function updatesView(main) {
     ? `<div class="card flag">The maths reading test has ${test.model === undefined ? "not been run" : "not passed"}. <button class="btn small" data-act="maths-run">Run it now</button></div>` : "";
   const reports = d.reports.length ? `<div class="card">${branch("u:reports", "Learners said something is wrong", d.reports.map((r) =>
       `<div class="leaf"><b>${esc(r.lo_code)}</b><span class="grow small">${esc((r.question || "").slice(0, 400))}</span><span class="muted small">${r.at ? day(r.at * 1000) : ""}</span></div>`).join(""), { count: `${d.reports.length}` })}</div>` : "";
-  main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you press Publish.</span><span class="grow"></span>
+  main.innerHTML = `<div class="bar"><h1>Updates</h1><span class="muted small">Nothing is sent to the AI until you press Run. Learners get nothing until you publish.</span><span class="grow"></span>
       ${d.cap === null || d.cap === undefined ? "" : `<span class="small">Spent this month ${rs(d.spent)} of ${rs(d.cap)}</span>`}</div>
-    ${maths}${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}${opt("", "Old: seven-step plan", d.lesson_style)}</select>
-      <span class="small muted">Learners get it from your next Publish. Compare them first: Prompt Engineering, then Compare.</span></div></div>` : ""}<div id="run-report">${runReport(run)}</div>
+    ${maths}<div class="card" id="notes-publish"><span class="muted small">Looking at what is on the server…</span></div>${can("publish") ? `<div class="card"><div class="bar"><b>Lesson style for learners</b><select id="u-style">${opt("lean", "Lean: goal-led, no fixed plan", d.lesson_style)}${opt("", "Old: seven-step plan", d.lesson_style)}</select>
+      <span class="small muted">Learners get it from your next Publish. Compare them first: Prompt Engineering, then Compare. Not used once the tutor instructions are published.</span></div></div>` : ""}<div id="run-report">${runReport(run)}</div>
     <div class="card"><div class="tally"><span><b>${tally(["current"])}</b>Notes done</span><span><b>${tally(["new", "empty"])}</b>Not written yet</span>
       <span><b>${tally(["failed"])}</b>Rejected by check</span><span><b>${tally(["changed"])}</b>Material changed</span><span><b>${d.files.length}</b>Files to read</span></div>
       <p class="small muted">Everything listed below needs running. ${S.showAll ? "" : "What is already done is hidden."}</p>
@@ -252,6 +253,18 @@ async function updatesView(main) {
     <div class="card">${ai}</div>${reports}`;
   syncTree();
   runBar();
+  notesPublishCard();
+}
+/** Lesson notes have their own Publish: only the topics that differ from the server's are sent. */
+async function notesPublishCard() {
+  const d = await api("notes_status");
+  const box = $("#notes-publish");
+  if (!d || !box) return;
+  box.innerHTML = `<div class="bar" style="margin:0"><b>Lesson notes for learners</b><span class="small">${d.with_notes} topic(s) with notes</span>
+      ${d.without_notes ? badge("changed", `Teaching without notes: ${d.without_notes}`) : ""}<span class="grow"></span>
+      ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-notes"${d.waiting ? "" : " disabled"}>Publish lesson notes${d.waiting ? ` (${d.waiting})` : ""}</button>` : ""}</div>
+    <div class="small muted">${d.offline ? esc(d.offline) : !d.rules_live ? "Learners use these once the tutor instructions are published (Prompt Engineering)." : d.waiting ? "Changed since the last publish." : "The server is up to date."}
+      A topic without notes is still taught, from its goal alone.</div>`;
 }
 async function runBar() {
   const rids = [...S.upd.files], los = [...S.upd.los], button = $("[data-act=run-updates]");
@@ -466,11 +479,49 @@ async function promptsView(main) {
       <span class="dots">${d.modes.map((m) => `<span class="dot ${o.states[m.id]}" title="${esc(m.name)}: ${o.states[m.id]}"></span>`).join("")}</span>
       <div class="small muted">${esc(o.lo_text.slice(0, 70))}</div></button>`).join("")}`, { count: `${los.length}`, open: los.some((o) => o.lo_code === S.lo) })).join("");
   main.innerHTML = `<div class="bar"><h1>Prompt Engineering</h1>${subjectSelect("p-subject", S.psubject, false)}<span class="grow"></span>
-      <button class="btn" data-act="shared">Shared parts</button><button class="btn" data-act="modes">Learning modes</button></div>
+      <button class="btn${S.lo || S.shared !== null ? "" : " on"}" data-act="tutor">Tutor instructions</button><button class="btn" data-act="shared">Shared parts</button><button class="btn" data-act="modes">Learning modes</button></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">No syllabus yet. Open Studio on the computer that holds your library.</div>`}</div><div id="prompt"></div></div>`;
   if (S.shared !== null) sharedPanel();
   else if (S.lo && d.objectives.some((o) => o.lo_code === S.lo)) await promptPanel();
-  else $("#prompt").innerHTML = `<div class="card empty">Choose an objective. Write the shared parts first: they are used by every objective.</div>`;
+  else await instructionsPanel();
+}
+const when = (seconds) => day(seconds * 1000);
+const liveLine = (live, offline, changed) => offline ? `<div class="flag">${esc(offline)}</div>`
+  : `<div class="small muted">${live ? `On the server: version ${live.version}, published ${when(live.published_at)}.` : "Never published."} ${changed && live ? "Your wording here is different." : ""}</div>`;
+async function instructionsPanel() {
+  const d = await api("instructions");
+  if (!d || !$("#prompt") || S.lo || S.shared !== null) return;
+  S.instructions = d;
+  const edit = can("prompts_edit"), ro = edit ? "" : " readonly";
+  $("#prompt").innerHTML = `<div class="card"><div class="bar"><h2>Tutor instructions</h2>${badge(!d.live ? "draft" : d.changed ? "changed" : "approved", !d.live ? "Not published" : d.changed ? "Changed" : "Published")}<span class="grow"></span>
+        ${edit ? `<button class="btn" data-act="save-instructions">Save draft</button>` : ""}
+        ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-instructions">Publish tutor instructions</button>` : ""}
+        ${can("publish") && d.live ? `<button class="btn ghost" data-act="undo-part" data-id="rules">Undo last publish</button>` : ""}</div>
+      ${liveLine(d.live, d.offline, d.changed)}
+      <p class="small">What every lesson is told. Publishing this changes only this: not the voice, not the lesson notes. Until it is published once, learners' lessons stay as they are now.</p>
+      <div class="small muted">Pick an objective on the left to set its highest level and additions, and to see exactly what is sent.</div></div>
+    ${d.fields.map(([key, label, rows]) => `<div class="card"><label class="f">${esc(label)}</label><textarea data-r="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea>
+      ${key === "check_wrong_text" ? `<label><input type="checkbox" id="r-check"${d.draft.check_wrong ? " checked" : ""}${edit ? "" : " disabled"}> Check again before ever telling a learner they are wrong</label>` : ""}</div>`).join("")}
+    <div class="card"><h2>Screen layout (fixed)</h2><p class="small muted">The learner's app reads replies in this shape, so it cannot be edited here.</p>
+      <pre>${esc(d.layout || "Shown once the server has been updated.")}</pre></div>`;
+}
+const instructionValues = () => ({ ...Object.fromEntries($$("[data-r]").map((e) => [e.dataset.r, e.value])), check_wrong: $("#r-check").checked });
+/** Saves what is on screen first, so what is published is what is seen. */
+async function saveInstructions() {
+  if (!can("prompts_edit")) return true;
+  const ok = await api("save_instructions", { data: instructionValues() });
+  if (ok !== null) S.dirty = false;
+  return ok;
+}
+async function publishInstructions(safety_confirmed) {
+  const r = await api("publish_instructions", { safety_confirmed });
+  if (!r) return;
+  if (r.confirm_safety) {
+    ask(r.first ? "Publish these safety rules?" : "The safety rules have changed", `Every learner's lesson will follow exactly these. Read them before you publish.\n\n${r.confirm_safety}`, "Publish", () => publishInstructions(true));
+    return;
+  }
+  toast(`Tutor instructions published (version ${r.version}). Lessons use them from the next message.`);
+  render();
 }
 const notesCard = (n) => `<div class="card" id="notes"><div class="bar"><h2>Lesson notes</h2>${badge(...NOTE_STATE[n.state])}<span class="grow"></span>
     ${n.built_at ? `<span class="small muted">Written ${day(n.built_at)} · ${esc(n.model)} · ${rs(n.cost_inr)}</span>` : ""}</div>
@@ -478,8 +529,16 @@ const notesCard = (n) => `<div class="card" id="notes"><div class="bar"><h2>Less
   ${n.text ? `<pre>${esc(n.text)}</pre>` : `<div class="muted">Not written yet. Tick this objective on Updates and press Run.</div>`}
   ${n.built_from.length ? `<div class="small muted">Built from: ${n.built_from.map((s) => esc(s.title)).join(", ")}</div>` : ""}
   ${n.versions.length > 1 ? `<div class="small">Earlier versions: ${n.versions.filter((v) => v.n !== n.version).map((v) => `<button class="btn small ghost" data-act="restore-notes" data-n="${v.n}">Restore ${v.n} (${day(v.at)})</button>`).join(" ")}</div>` : ""}</div>`;
+const LEVELS = ["Remember", "Understand", "Apply", "Analyse", "Evaluate", "Create"];
+const topicCard = (t) => `<div class="card" id="topic"><div class="bar"><h2>This topic</h2><span class="grow"></span>
+    ${can("prompts_edit") ? `<button class="btn" data-act="save-topic">Save</button><button class="btn" data-act="preview-new">Show what learners will get</button>` : ""}</div>
+  <label class="f">Highest level the learner climbs to</label>
+  <select id="t-top"${can("prompts_edit") ? "" : " disabled"}>${opt("", t.ai_top ? `As the AI suggests: ${t.ai_top}` : "Not suggested yet: Analyse", t.top)}${LEVELS.map((l) => opt(l, l, t.top)).join("")}</select>
+  <label class="f">Your additions for this topic (they win over the AI's notes, and stay when the notes are written again)</label>
+  <textarea id="t-add" rows="4"${can("prompts_edit") ? "" : " readonly"}>${esc(t.add)}</textarea>
+  <div class="small muted">Saving keeps it in Studio. Learners get it when you press “Publish lesson notes” on Updates.</div></div>`;
 async function promptPanel() {
-  const [p, notes] = await Promise.all([api("prompt", { lo_code: S.lo, mode: S.mode }), api("notes", { lo_code: S.lo })]);
+  const [p, notes, topic] = await Promise.all([api("prompt", { lo_code: S.lo, mode: S.mode }), api("notes", { lo_code: S.lo }), api("topic", { lo_code: S.lo })]);
   if (!p || !$("#prompt")) return;
   S.prompt = p;
   const edit = can("prompts_edit");
@@ -496,8 +555,9 @@ async function promptPanel() {
       <div><b>${esc(S.lo)}</b> ${esc(loText(S.lo))}</div>${p.why.map((w) => `<div class="flag">⚠ ${esc(w)}</div>`).join("")}
       <div class="bar" style="margin:10px 0 0">${edit ? `<button class="btn" data-act="save-prompt">Save draft</button>` : ""}
         ${can("prompts_approve") ? `<button class="btn good" data-act="approve-prompt">Approve</button>` : ""}
-        ${edit ? `<button class="btn" data-act="exact">Show exactly what is sent</button><button class="btn" data-act="test">Test it</button><button class="btn gold" data-act="ways">Compare</button>` : ""}</div></div>
-    <div id="extra"></div>
+        ${edit ? `<button class="btn" data-act="exact">Show the older prompt</button><button class="btn" data-act="test">Test it</button><button class="btn gold" data-act="ways">Compare</button>` : ""}</div></div>
+    <div id="extra"></div>${topic ? topicCard(topic) : ""}
+    <div class="small muted" style="margin:0 0 8px">Once the tutor instructions are published, the parts below are no longer sent to learners. “Show the older prompt”, “Test it” and “Compare” use these older parts.</div>
     ${p.full ? `<div class="card"><h2>Whole prompt, edited by hand</h2><textarea id="full" rows="22">${esc(p.full)}</textarea>
         <div class="bar"><span class="small muted">Used as written. Shared parts are not added.</span><span class="grow"></span><button class="btn small bad" data-act="unfull">Go back to parts</button></div></div>`
       : `<div class="card">${parts}</div><div class="card"><div class="bar"><h2>Assembled prompt</h2><span class="grow"></span>${edit ? `<button class="btn small" data-act="edit-full">Edit the whole prompt by hand</button>` : ""}</div><pre>${esc(p.assembled)}</pre></div>`}
@@ -586,15 +646,25 @@ async function personaView(main) {
   const p = await api("persona");
   if (!p) return;
   S.persona = p;
+  const voice = await api("voice");
+  if (!voice || S.view !== "persona") return;
   const edit = can("persona_edit");
   const d = p.draft, ro = edit ? "" : " readonly";
   const rows = (s) => Math.min(14, Math.max(3, String(s || "").split("\n").length + 1));
   const section = ([key, title, fields]) => `<div class="card"><h2>${esc(title)}</h2>${fields.map(([f, label]) => `<label class="f">${esc(label)}</label><textarea data-p="${key}.${f}" rows="${rows(d[key][f])}"${ro}>${esc(d[key][f])}</textarea>`).join("")}</div>`;
-  main.innerHTML = `<div class="bar"><h1>Tutor Persona</h1>${badge(!p.approved ? "draft" : p.changed ? "changed" : "approved", !p.approved ? "Not approved yet" : p.changed ? `Approved v${p.approved}, changed` : `Approved v${p.approved}`)}<span class="grow"></span>
+  const voiceCard = `<div class="bar"><h1>Tutor Persona</h1></div>
+    <div class="card"><div class="bar"><h2>The tutor's voice</h2>${badge(!voice.live ? "draft" : voice.changed ? "changed" : "approved", !voice.live ? "Not published" : voice.changed ? "Changed" : "Published")}<span class="grow"></span>
+        ${edit ? `<button class="btn" data-act="save-voice">Save draft</button>` : ""}
+        ${can("publish") && !voice.offline ? `<button class="btn gold" data-act="publish-voice">Publish voice</button>` : ""}
+        ${can("publish") && voice.live ? `<button class="btn ghost" data-act="undo-part" data-id="persona">Undo last publish</button>` : ""}</div>
+      ${liveLine(voice.live, voice.offline, voice.changed)}
+      <p class="small">Only how the tutor sounds. Rules about teaching are on Prompt Engineering.${voice.rules_live ? "" : " Learners hear it once the tutor instructions are published there."}</p>
+      <textarea id="voice" rows="10"${ro}>${esc(voice.text)}</textarea></div>`;
+  main.innerHTML = `${voiceCard}<details${voice.rules_live ? "" : " open"}><summary>The older persona: used only until the tutor instructions are published</summary><div class="bar"><h2>Older persona</h2>${badge(!p.approved ? "draft" : p.changed ? "changed" : "approved", !p.approved ? "Not approved yet" : p.changed ? `Approved v${p.approved}, changed` : `Approved v${p.approved}`)}<span class="grow"></span>
       ${edit ? `<button class="btn" data-act="save-persona">Save draft</button>` : ""}${can("persona_approve") ? `<button class="btn good" data-act="approve-persona">Approve</button>` : ""}</div>
     <div class="split"><div><div class="small muted" style="margin:0 0 8px">Only what changes how the tutor teaches and talks goes here. Empty boxes add nothing to the prompt.</div>${p.sections.map(section).join("")}</div>
       <div>${can("persona_edit", "prompts_edit") ? chatBox("sim", S.sim, "sim-send", "Try a conversation") : ""}
-        <div class="card"><h2>What the AI is told</h2><pre>${esc(p.text || "Fill in the persona and save.")}</pre></div><div id="extra"></div>${versions("persona", "tutor", p.versions)}</div></div>`;
+        <div class="card"><h2>What the AI is told</h2><pre>${esc(p.text || "Fill in the persona and save.")}</pre></div><div id="extra"></div>${versions("persona", "tutor", p.versions)}</div></div></details>`;
 }
 function personaValues() {
   const data = {};
@@ -867,7 +937,7 @@ const ACT = {
     if (S.dirty && (await savePrompt()) === null) return;
     S.dirty = false;
     const text = await api("exact_prompt", { lo_code: S.lo, mode: S.mode });
-    if (text) modal(`<h2>Exactly what is sent</h2><p class="small muted">With a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+    if (text) modal(`<h2>The older prompt</h2><p class="small muted">With a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
   test: async () => { if (S.dirty && (await savePrompt()) === null) return; S.dirty = false; $("#extra").innerHTML = chatBox("pt", S.chat, "test-send", "Test this draft"); $("#pt").focus(); },
   "test-send": () => chat("chat", "test_prompt", { lo_code: S.lo, mode: S.mode }, "pt"),
@@ -877,6 +947,25 @@ const ACT = {
     return job("compare_ways", { lo_code: S.lo, mode: S.mode, messages: S.cmpSaid.split("\n").filter((l) => l.trim()), model: S.cmpModel });
   },
   "sim-send": () => chat("sim", "simulate", {}, "sim"),
+  tutor: () => { S.lo = null; S.shared = null; S.dirty = false; render(); },
+  "save-instructions": () => done(saveInstructions(), "Draft saved. Learners get it when you press Publish tutor instructions."),
+  "publish-instructions": async () => { if ((await saveInstructions()) !== null) await publishInstructions(false); },
+  "save-voice": () => done(api("save_voice", { text: $("#voice").value }), "Draft saved."),
+  "publish-voice": async () => {
+    if (can("persona_edit") && (await api("save_voice", { text: $("#voice").value })) === null) return;
+    S.dirty = false;
+    done(api("publish_voice"), "Voice published.");
+  },
+  "undo-part": (el) => ask("Undo the last publish?", el.dataset.id === "rules"
+    ? "The server goes back to the tutor instructions published before. If there were none, lessons go back to the way they were."
+    : "The server goes back to the voice published before.", "Undo", () => done(api("undo_part", { part: el.dataset.id }), "Undone.")),
+  "publish-notes": () => ask("Publish lesson notes?", "Learners get the changed notes, levels and your additions for these topics. Nothing else is published.", "Publish", () => job("publish_notes")),
+  "save-topic": () => done(api("save_topic", { lo_code: S.lo, top: $("#t-top").value, add: $("#t-add").value }), "Saved in Studio. Publish lesson notes on Updates to send it."),
+  "preview-new": async () => {
+    const lo = S.lo;
+    const text = await api("preview_instructions", { lo_code: lo });
+    if (text) modal(`<h2>What learners will get for ${esc(lo)}</h2><p class="small muted">Your wording as it is now, published or not, for a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
+  },
   "clear-chat": (el) => { S.chat.length = 0; S.sim.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
   shared: () => { S.shared = "general||"; S.dirty = false; sharedPanel(); },
   "shared-close": () => { S.shared = null; S.dirty = false; render(); },
@@ -994,7 +1083,7 @@ document.addEventListener("change", async (e) => {
   else if (["s-type", "s-subject", "s-mode"].includes(id)) { S.shared = `${val("s-type")}|${val("s-subject")}|${val("s-mode")}`; S.dirty = false; sharedPanel(); }
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("[data-f], [data-own], [data-p], #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
+  if (e.target.matches("[data-f], [data-own], [data-p], [data-r], #voice, #t-add, #t-top, #r-check, #full, #s-text") && !e.target.closest("#modal")) S.dirty = true;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });
 document.addEventListener("keydown", (e) => {

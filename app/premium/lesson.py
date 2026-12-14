@@ -79,12 +79,14 @@ def asked_before(db: Database, error_id: int, session_id: int) -> list[str]:
     return list(asked)[-10:]
 
 
-def lesson_body(db: Database, session_id: int, level: str, messages: list[dict]) -> dict:
+def lesson_body(db: Database, session_id: int, level: str, messages: list[dict], record: dict | None = None) -> dict:
+    """`record`: the student's records as they were when the lesson began, so the tutor is told the same thing on every
+    message (and the unchanged start of the prompt can be reused)."""
     s = sessions.get_session(db, session_id)
     body = {"level": level, "subject": s["subject_code"], "lo_codes": [o["lo_code"] for o in s["objectives"]],
             "session_type": s["session_type"], "session_ref": s["session_ref"],
             "plan": [{"id": a["id"], "skip": bool(a.get("skip")), "minutes": a.get("minutes")} for a in s["plan"]],
-            "snapshot": snapshot(db, session_id), "messages": messages, "screen": SCREEN}
+            "snapshot": record or snapshot(db, session_id), "messages": messages, "screen": SCREEN}
     if s.get("english_spec_json"):
         body["english_spec"] = json.loads(s["english_spec_json"])
     m = mistakes.get(db, s["power_error_id"]) if s.get("power_error_id") else None
@@ -145,6 +147,7 @@ class LessonChat:
         self.marks: dict = {}              # what the learner wrote or highlighted, by notebook page
         self.reported = 0                  # 0.39.0: messages already counted by an earlier progress update
         self.updating = False              # a progress update is being made (app/premium/progress.py)
+        self.record: dict | None = None    # the student's records, fixed when the lesson's first message is sent
         d = sessions.get_draft(db, session_id)
         try:
             state = json.loads(d["state_json"]) if d and d.get("state_json") else {}
@@ -158,6 +161,8 @@ class LessonChat:
             self.marks = state["marks"]
         if isinstance(state, dict) and isinstance(state.get("reported"), int):
             self.reported = max(0, state["reported"])
+        if isinstance(state, dict) and isinstance(state.get("record"), dict):
+            self.record = state["record"]
 
     def window(self, messages: list[dict]) -> list[dict]:
         """For a report after an earlier update: only the question on the screen then, and everything since."""
@@ -171,7 +176,8 @@ class LessonChat:
 
     def save(self) -> None:
         sessions.save_draft(self.db, self.session_id, {"chat": self.messages, "level": self.level, "lesson": True,
-                                                       "marks": self.marks, "reported": self.reported})
+                                                       "marks": self.marks, "reported": self.reported,
+                                                       "record": self.record})
 
     @property
     def started(self) -> bool:
@@ -194,7 +200,9 @@ class LessonChat:
         if picture:                        # only the newest message carries the picture; the saved chat stays text
             content = [{"type": "text", "text": noted(text)}, {"type": "image_url", "image_url": {"url": picture}}]
         sent = self.messages + [{"role": "user", "content": content}]
-        body = lesson_body(self.db, self.session_id, self.level, self.window(sent) if report else sent)
+        if self.record is None:
+            self.record = snapshot(self.db, self.session_id)
+        body = lesson_body(self.db, self.session_id, self.level, self.window(sent) if report else sent, self.record)
         if report and self.updating:
             body["update"] = True          # the credit list calls this a progress update
         if report:

@@ -1401,3 +1401,88 @@ test('lessons: the lean lesson leads with the goal, has no plan, and asks for th
   const ending = ai.calls.at(-1).body.messages[0].content;
   assert.ok(ending.includes('<report>') && ending.includes('student_well') && ending.includes('"activities": []'));
 });
+
+// ------------------------------------------------------------------ one path: parts published on their own (14 Dec 2026)
+const RULES = { safety: `SAFETY-WORDS ${'stay safe. '.repeat(30)}`, teaching: 'TEACHING-WORDS', levels: 'LEVEL-WORDS', english: 'ENGLISH-WORDS',
+  additions_head: 'OWNER-WINS', check_wrong_text: 'CHECK-FIRST', check_wrong: false, one_new: 'NEW-LINE', one_hint: 'HINT-LINE',
+  one_dunno: 'DUNNO-LINE', one_wrong: 'WRONG-LINE', one_stuck: 'STUCK-LINE', power_up: 'POWER-WORDS', report: 'REPORT-WORDS' };
+const admin = (path, method = 'GET', body) => call(`/v1/admin/lessons/${path}`, { method, admin: ADMIN, ...(body ? { body } : {}) });
+
+test('one path: nothing changes until the tutor instructions are published, and each part has its own publish and undo', async () => {
+  await setModels();
+  await publish({ objs: [lesson('M2.1', { notes: '<lesson_notes>\nOLD-NOTES\n</lesson_notes>' })] });
+  const a = await enroll(hex('win-ONE'), hex('board-ONE'));
+  await call('/v1/admin/credit', { method: 'POST', admin: ADMIN, body: { account: a.data.account, paise: 50000, reason: 'test' } });
+  const send = async (more = {}) => {
+    const r = await lessonMsg(a.data.token, { screen: 'notebook3', ...more });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return ai.calls.at(-1).body;
+  };
+  const system = (body) => body.messages[0].content;
+  const lastSaid = (body) => body.messages.at(-1).content;
+
+  assert.ok(!system(await send()).includes('SAFETY-WORDS'));
+  assert.equal((await admin('instructions')).data.rules, null);
+  assert.match((await admin('instructions', 'PUT', { part: 'rules', body: { ...RULES, safety: 'short' } })).data.message, /safety/);
+  assert.match((await admin('instructions', 'PUT', { part: 'rules', body: { ...RULES, report: ' ' } })).data.message, /report/);
+  assert.equal((await admin('instructions', 'PUT', { part: 'rules', body: RULES })).data.version, 1);
+  assert.equal((await admin('instructions', 'PUT', { part: 'persona', body: { text: 'VOICE-WORDS' } })).data.version, 1);
+
+  let body = await send();
+  for (const has of ['SAFETY-WORDS', 'TEACHING-WORDS', 'VOICE-WORDS', 'HOW YOUR REPLY IS LAID OUT', 'LEVEL-WORDS', 'Highest level for M2.1: Analyse.', 'OLD-NOTES']) assert.ok(system(body).includes(has), has);
+  for (const not of ['CHECK-FIRST', 'ENGLISH-WORDS', 'Session reference', '<report>', 'COMMON-RULE-ONE', 'CHANGING THE QUESTION', 'Coach rather than hand over']) assert.ok(!system(body).includes(not), not);
+  assert.ok(system(body).indexOf('SAFETY-WORDS') < system(body).indexOf('TEACHING-WORDS') && system(body).indexOf('VOICE-WORDS') < system(body).indexOf('LEVEL-WORDS'));
+  assert.ok(system(body).indexOf('OLD-NOTES') < system(body).indexOf('<student>'), 'the child comes after the topic');
+  assert.match(body.session_id, /:/);
+  assert.equal(typeof lastSaid(body), 'string');
+
+  // the topic's own notes, level and the owner's additions
+  assert.equal((await admin('topics', 'PUT', { topics: [{ lo_code: 'M2.1', notes: '<lesson_notes>\nNEW-NOTES\n</lesson_notes>', top: 'Create', add: 'MY-ADDITION', mark: 'm1' }] })).status, 200);
+  assert.equal((await admin('topics', 'PUT', { topics: [{ lo_code: 'M2.1', top: 'Genius' }] })).status, 400);
+  body = await send();
+  for (const has of ['NEW-NOTES', 'Highest level for M2.1: Create.', 'OWNER-WINS\nMY-ADDITION']) assert.ok(system(body).includes(has), has);
+  assert.ok(!system(body).includes('OLD-NOTES'));
+  assert.equal((await admin('instructions')).data.topics['M2.1'].mark, 'm1');
+
+  // button lines and the report go on the child's latest message, not into the system message
+  const last = (text) => [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: '<say>Hi</say>' }, { role: 'user', content: text }];
+  for (const [text, line] of [['Give me a hint.', 'HINT-LINE'], ['Give me a different question.', 'NEW-LINE'], ["I don't know this.", 'DUNNO-LINE'], ['Something is wrong with this question.', 'WRONG-LINE']]) {
+    body = await send({ messages: last(text) });
+    assert.ok(lastSaid(body).startsWith(text) && lastSaid(body).includes(line), line);
+    assert.ok(!system(body).includes(line));
+  }
+  assert.ok(lastSaid(await send({ messages: last('is it 5'), stuck: 2 })).includes('STUCK-LINE'));
+  body = await send({ messages: last('END SESSION'), report: true });
+  for (const has of ['REPORT-WORDS', '<session_report>', '"activities": []', 'student_well', 'studio-test'.length ? 'session_ref' : '']) assert.ok(lastSaid(body).includes(has), has);
+  assert.ok(!system(body).includes('REPORT-WORDS'));
+
+  // Power Up: no levels, the mistake and the tag rule are there
+  body = await send({ power_up: { description: 'THE-MISTAKE', stage: 'spotted', kind: 'method' } });
+  for (const has of ['POWER-WORDS', 'THE-MISTAKE', '<powerup phase=']) assert.ok(system(body).includes(has), has);
+  assert.ok(!system(body).includes('LEVEL-WORDS') && !system(body).includes('Highest level'));
+
+  // publishing lessons again does not touch the parts; undo takes one publish back, then returns to the old way
+  await publish({ objs: [lesson('M2.1')] });
+  assert.ok(system(await send()).includes('NEW-NOTES'));
+  await admin('instructions', 'PUT', { part: 'rules', body: { ...RULES, teaching: 'SECOND-TEACHING', check_wrong: true } });
+  body = await send();
+  assert.ok(system(body).includes('SECOND-TEACHING') && system(body).includes('CHECK-FIRST'));
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'rules' })).data.live, 1);
+  assert.ok(system(await send()).includes('TEACHING-WORDS'));
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'rules' })).data.live, 0);
+  assert.ok(!system(await send()).includes('SAFETY-WORDS'));
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'rules' })).status, 409);
+});
+
+test('one path: Claude gets cache marks, English gets its rules, and Studio can preview unpublished words', async () => {
+  const { oneBrief, cleanRequest } = await import('../src/brief.js');
+  const o = lesson('E1.1', { subject: 'ENG' });
+  const req = cleanRequest({ subject: 'ENG', lo_codes: ['E1.1'], session_type: 'tutoring' }, charter);
+  const one = oneBrief(charter, { 'E1.1': o }, req, { rules: { ...RULES, check_wrong: false }, persona: null, topics: {} });
+  assert.ok(one.blocks[0].includes('ENGLISH-WORDS') && !one.blocks[0].includes('<persona>'));
+  assert.ok(!one.blocks.join('').includes('SCOPE-TEXT-ONE'), 'a topic without notes is taught from the goal alone');
+  const r = await call('/v1/studio/preview', { method: 'POST', admin: ADMIN, body: { objective: o, session_type: 'tutoring',
+    instructions: { rules: { ...RULES, check_wrong: false }, persona: { text: 'DRAFT-VOICE' } } } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.text.includes('DRAFT-VOICE') && r.data.text.includes('SAFETY-WORDS'));
+});
