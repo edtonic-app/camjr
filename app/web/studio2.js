@@ -5,7 +5,7 @@ const S = { view: "overview", boot: null, subject: "", rid: null, item: null, pa
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
 const $ = (s, el = document) => el.querySelector(s);
@@ -750,7 +750,7 @@ const setCount = (view, n) => { const e = $(`#tabs [data-count="${view}"]`); if 
 async function counts() {
   if (!S.boot.me.email || !S.boot.folder_ok) return;
   const c = await api("counts");
-  if (c) ["qp", "textbook", "workbook", "review"].forEach((k) => setCount(k, c[k]));
+  if (c) ["qp", "reports", "textbook", "workbook", "review"].forEach((k) => setCount(k, c[k]));
 }
 const line = (n, what, where, colour, view, button) => `<button class="line" data-act="go" data-view="${view}"><span class="n" style="color:${colour}">${n}</span>
   <span class="what">${esc(what)}<small>${esc(where)}</small></span><span class="go">${esc(button)}</span></button>`;
@@ -853,10 +853,38 @@ async function gapsView(main) {
     <div class="card"><h2>Exam papers, series by series</h2><p class="small muted"><span class="chip held">QP ✓</span> in the library <span class="chip">QP</span> missing · QP question paper, MS mark scheme, IN insert. Specimen and school papers are not counted.</p>
       <div class="grid-scroll">${grid}</div></div>
     <div class="card"><h2>What to plug</h2>${holes.map(([count, what, detail, view, button], i) => line(count, what, detail, ["var(--coral)", "#FF9E7A", "var(--gold)"][Math.min(i, 2)], view, button)).join("") || `<div class="empty">Nothing is missing.</div>`}
-      <div class="line" style="cursor:default"><span class="n muted">–</span><span class="what">Examiner reports have nowhere to go<small>Studio has no upload slot for them yet, so they are not counted here.</small></span></div></div>`;
+      ${d.rows.length > d.exam_reports.length ? line(d.rows.length - d.exam_reports.length, "Series without an examiner report", d.exam_reports.length ? `Uploaded: ${d.exam_reports.join(", ")}` : "None uploaded", "var(--gold)", "reports", "Upload") : ""}</div>`;
 }
 
-const VIEWS = { overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+// ------------------------------------------------------------------ examiner reports
+async function reportsView(main) {
+  const list = await api("exam_reports");
+  if (!list || S.view !== "reports") return;
+  const names = S.boot.subjects;
+  const state = (p) => !p.read ? `<span class="chip">Not read</span>` : p.stale ? `<span class="chip">Paper added since: read again</span>` : `<span class="chip held">${p.points} questions kept</span>`;
+  const row = (p) => `<tr><td><b>${esc(names[p.subject])} paper ${esc(p.paper)}</b></td><td class="small muted">pages ${esc(p.pages)} · ${p.questions} questions</td>
+    <td class="small">${p.has_paper ? "Question paper in library" : `<span class="muted">No question paper: topics matched by AI</span>`}</td><td>${state(p)}</td></tr>`;
+  const point = (x) => `<div class="small" style="margin:6px 0"><b>Paper ${esc(x.paper)}, Q${esc(x.q)}</b> ${x.codes.length ? x.codes.map((c) => `<b title="${esc(loText(c))}">${esc(c)}</b>`).join(", ") : `<span class="muted">no topic</span>`}
+    <span class="muted">${x.how === "paper" ? "from the paper" : "matched by AI"} · page ${x.page}</span>${x.mistakes.map((m) => `<div>✗ ${esc(m)}</div>`).join("")}${x.full_marks.map((m) => `<div class="muted">✓ ${esc(m)}</div>`).join("")}</div>`;
+  const card = (r) => {
+    const stale = r.parts.some((p) => p.stale);
+    const points = Object.entries(groupBy(r.points, (x) => x.subject)).map(([s, l]) => branch(`xr:${r.id}:${s}`, names[s], l.map(point).join(""), { count: `${l.length}` })).join("");
+    const wide = r.parts.filter((p) => p.wide.length).map((p) => `<div class="small" style="margin:6px 0"><b>${esc(names[p.subject])} paper ${esc(p.paper)}</b>${p.wide.map((w) => `<div>• ${esc(w)}</div>`).join("")}</div>`).join("");
+    return `<div class="card"><div class="bar"><h2>${esc(r.title)}</h2><span class="muted small">${esc(r.file)}</span><span class="grow"></span>
+      ${can("process") ? `<button class="btn${r.unread ? " gold" : ""}" data-act="read-report" data-id="${esc(r.id)}" data-again="${r.unread ? "" : "1"}" data-cost="${r.cost}" data-n="${r.unread || r.parts.length}">${r.unread ? "Read with AI" : "Read again"}</button>` : ""}
+      ${can("upload") ? `<button class="btn bad" data-act="remove-report" data-id="${esc(r.id)}">Remove</button>` : ""}</div>
+      <table class="cover">${r.parts.map(row).join("")}</table>
+      ${r.skipped.length ? `<p class="small muted">Left out: syllabus ${r.skipped.map(esc).join(", ")}.</p>` : ""}
+      ${stale ? `<div class="flag small">A question paper was added after this report was read. Read again for sharper points.</div>` : ""}
+      ${r.unplaced ? `<div class="flag small">${r.unplaced} point(s) fit no topic and are not used.</div>` : ""}
+      ${points}${wide ? branch(`xr:${r.id}:wide`, "Advice on whole papers (goes into exam style)", wide) : ""}</div>`;
+  };
+  main.innerHTML = `<div class="bar"><h1>Examiner Reports</h1><span class="grow"></span>${can("upload") ? `<button class="btn gold" data-act="upload-report">Upload a report</button>` : ""}</div>
+    <p class="muted small">One end of series report for each exam series. Studio takes Mathematics, English and Science from it. What students got wrong goes into the lesson notes of its topic when you run Updates.</p>
+    ${list.map(card).join("") || `<div class="card empty">No report yet. Upload the whole PDF as Cambridge gives it.</div>`}`;
+}
+
+const VIEWS = { reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions
@@ -932,6 +960,21 @@ const ACT = {
   "add-ms": () => done(api("add_ms", { rid: S.rid })),
   "add-qp": () => done(api("add_qp", { rid: S.rid })),
   "add-insert": () => done(api("add_insert", { rid: S.rid })),
+  "upload-report": async () => {
+    const f = await api("pick_exam_report");
+    if (!f || f === true) return;
+    modal(`<h2>Examiner report</h2><div class="small muted">${esc(f.name)}</div>
+      <div class="grid2"><div><label class="f">Exam series (when the papers were sat)</label><select id="x-series">${opt("", "-", f.series)}${f.choices.map((s) => opt(s, s, f.series)).join("")}</select></div>
+      <div><label class="f">Year</label><input id="x-year" value="${esc(f.year)}" size="5"></div></div>
+      <p class="small muted">Check these: the cover can show the month the report was printed.</p>
+      <div class="bar"><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn gold" data-act="add-report" data-path="${esc(f.path)}">Upload</button></div>`);
+  },
+  "add-report": async (el) => {
+    const r = await api("add_exam_report", { path: el.dataset.path, series: val("x-series"), year: val("x-year") });
+    if (r) { closeModal(); toast(`${r.title}: ${r.parts} papers found.`); render(); }
+  },
+  "read-report": (el) => ask("Read with AI?", `${el.dataset.n} paper(s) will be read, about ${rs(Number(el.dataset.cost))} (an estimate).`, "Read", () => job("read_exam_report", { rid: el.dataset.id, again: !!el.dataset.again })),
+  "remove-report": (el) => ask("Remove this report?", "Its PDF and points are no longer used. Lesson notes already written keep their wording until they are written again.", "Remove", () => done(api("remove_exam_report", { rid: el.dataset.id }), "Removed.")),
   join: async () => {
     const list = await api("join_candidates", { rid: S.rid });
     if (!list) return;

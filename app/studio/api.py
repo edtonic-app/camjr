@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
-from app.studio import dashboard, instructions, quickref, sync, visuals
+from app.studio import dashboard, examiner, instructions, quickref, sync, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -403,6 +403,7 @@ class StudioApi:
         rows = self._all_summaries()
         out = {kind: sum(r["type"] == kind for r in rows) for kind in library.TYPES}
         out["review"] = sum(r["status"] == "review_required" for r in rows)
+        out["reports"] = len(examiner.all_reports(self.lib))
         return out
 
     @needs()
@@ -449,7 +450,8 @@ class StudioApi:
                 "no_qp": sum(r["type"] == "qp" and not r["has_qp"] for r in rows),
                 "textbooks": by("textbook"), "workbooks": by("workbook"),
                 "topics": len(topics), "no_notes": sum(not t["written"] for t in topics),
-                "no_sheet": len(codes - set(self.lib.infographs()))}
+                "no_sheet": len(codes - set(self.lib.infographs())),
+                "exam_reports": [f"{r['series']} {r['year']}" for r in examiner.all_reports(self.lib)]}
 
     @needs()
     def do_clashes(self):
@@ -611,6 +613,73 @@ class StudioApi:
         r = self.lib.require(rid)
         return self._start(f"Drafting questions for {r['title']}",
                            lambda progress: f"{extract.generate(self.lib, rid, self._ai(), max(1, min(20, int(count))))} drafts to check")
+
+    # ------------------------------------------------------------- examiner reports
+    def _report_cost(self, lib_report: dict, unread: list[dict]) -> float:
+        """Rupees, roughly: about 700 tokens of report a page, plus the syllabus list and the paper."""
+        choice = modelchoice.get(self.lib)
+        return round(sum(modelchoice.rupees(choice, "exam_report", p["subject"], 700 * (p["last"] - p["first"] + 1) + 6000, 4000)
+                         for p in unread), 1)
+
+    @needs()
+    def do_exam_reports(self):
+        self.lib.store.refresh()
+        linked = {m["id"]: notes._linked(m) for m in self.lib.store.all("mapping")}
+        points = examiner.placed(self.lib, lambda iid: linked.get(iid, set()))
+        out = []
+        for r in examiner.all_reports(self.lib):
+            read = {(x["subject"], x["paper"]): x for x in examiner.readings(self.lib, r["id"])}
+            parts, unread = [], []
+            for p in r["parts"]:
+                got = read.get((p["subject"], p["paper"]))
+                if not got:
+                    unread.append(p)
+                held = bool(examiner.paper_items(self.lib, r, p["subject"], p["paper"]))
+                parts.append({"subject": p["subject"], "paper": p["paper"], "pages": f"{p['first']}-{p['last']}",
+                              "questions": len(p["questions"]), "has_paper": held, "read": bool(got),
+                              "points": len(got["points"]) if got else 0, "wide": got["wide"] if got else [],
+                              "stale": bool(got) and held and not got["with_paper"]})
+            mine = [{k: p[k] for k in ("subject", "paper", "q", "codes", "mistakes", "full_marks", "how", "page")}
+                    for p in points if p["report"] == r["id"]]
+            out.append({"id": r["id"], "title": examiner.title(r), "file": r["files"]["report"]["name"], "parts": parts,
+                        "skipped": r["skipped"], "unread": len(unread), "cost": self._report_cost(r, unread or r["parts"]),
+                        "points": mine, "unplaced": sum(not p["codes"] for p in mine)})
+        return out
+
+    @needs("upload")
+    def do_pick_exam_report(self):
+        files = self.host.choose_files("Choose the end of series report", "PDF files (*.pdf)", False)
+        if not files:
+            return None
+        first = (self.host.page_texts(Path(files[0])) or [""])[0]
+        return {"path": files[0], "name": Path(files[0]).name, **examiner.guess_series(Path(files[0]).name, first),
+                "choices": list(examiner.SERIES)}
+
+    @needs("upload")
+    def do_add_exam_report(self, path: str, series: str, year: str):
+        r = examiner.add(self.lib, path, series, str(year).strip(), self.host.page_texts(Path(path)))
+        return {"id": r["id"], "title": examiner.title(r), "parts": len(r["parts"])}
+
+    @needs("process")
+    def do_read_exam_report(self, rid: str, again: bool = False):
+        r = examiner.require(self.lib, rid)
+
+        def work(progress):
+            try:
+                got = examiner.read(self.lib, rid, self._ai(), self.host.page_texts, progress=progress, again=again)
+            except PremiumError as exc:
+                if exc.code == "bad_task":
+                    raise ApiError("The server has not been updated for examiner reports yet. Run “Deploy credits server”, then try again.") from exc
+                raise
+            if got["failed"]:
+                raise ApiError(f"{got['read']} paper(s) read. " + "; ".join(got["failed"][:3]))
+            return f"{got['read']} paper(s) read, {got['points']} questions kept. Run Updates to put them into the lesson notes."
+        return self._start(f"Reading {examiner.title(r)}", work)
+
+    @needs("upload")
+    def do_remove_exam_report(self, rid: str):
+        examiner.remove(self.lib, rid)
+        return True
 
     # ------------------------------------------------------------- updates: what changed, what it costs, run
     def _ai(self):

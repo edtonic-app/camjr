@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.49.0** - Studio: new Examiner Reports screen for Cambridge end of series reports; their points go into lesson notes and exam style. Run "Deploy credits server". Studio installer published.
 - **0.48.1** - Studio: Lesson visuals no longer freezes on a large library; GPT Image added and made the default for quick reference sheets. Run "Deploy credits server". Studio installer published.
 - **0.48.0** - Studio: new look with a side menu; new Overview and Gaps screens (counted from the library); Question Papers, Textbooks and Workbooks as cards; March and May sessions. No server deploy of its own. Studio installer published.
 - **0.47.0** - Studio: optional AI-made quick reference sheets on Lesson visuals, checked by a second AI; upload and paste stay and now show on every topic. Run "Deploy credits server". Studio installer published.

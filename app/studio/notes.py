@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from app.studio import extract, mapping, modelchoice
+from app.studio import examiner, extract, mapping, modelchoice
 from app.studio.library import SUBJECTS, Library
 from app.studio.store import now
 
@@ -103,7 +103,7 @@ def _linked(m: dict | None) -> set[str]:
 
 def index(lib: Library) -> dict:
     """The library sorted for this module, built once per change (there are hundreds of objectives)."""
-    key = lib.store.revision("resource", "item", "mapping")
+    key = lib.store.revision("resource", "item", "mapping", "exreport", "exreading")
     cached = getattr(lib, "_notes_index", None)
     if cached and cached[0] == key:
         return cached[1]
@@ -124,7 +124,12 @@ def index(lib: Library) -> dict:
                     books_for.setdefault(code, set()).add(rid)
                 elif item.get("type") != "passage":
                     questions_for.setdefault(code, []).append(item)
-    built = {"resources": resources, "pieces": pieces, "books_for": books_for, "questions_for": questions_for}
+    reported: dict[str, list] = {}
+    for p in examiner.placed(lib, lambda iid: _linked(matches.get(iid))):
+        for code in p["codes"]:
+            reported.setdefault(code, []).append(p)
+    built = {"resources": resources, "pieces": pieces, "books_for": books_for, "questions_for": questions_for,
+             "examiner_for": reported}
     lib._notes_index = (key, built)
     return built
 
@@ -145,7 +150,8 @@ def sources(lib: Library, o: dict) -> dict:
     questions = [(resources[i["resource"]], i) for i in ix["questions_for"].get(code, [])]
     questions.sort(key=lambda x: (-(x[0].get("year") or 0), x[0]["id"], x[1].get("seq", 0)))
     passages = {r["id"]: [i for i in ix["pieces"].get(r["id"], []) if i.get("type") == "passage"] for r, _ in questions}
-    return {"books": books, "questions": questions[:MAX_QUESTIONS], "passages": passages}
+    return {"books": books, "questions": questions[:MAX_QUESTIONS], "passages": passages,
+            "examiner": ix["examiner_for"].get(code, [])}
 
 
 def _hash(items: list[dict]) -> str:
@@ -165,6 +171,11 @@ def fingerprint(found: dict) -> dict:
     for rid, (r, items) in by_paper.items():
         items = sorted(items, key=lambda i: i["id"]) + found["passages"].get(rid, [])
         out[rid] = {"title": r["title"], "type": "qp", "hash": _hash(items)}
+    by_report: dict[str, list] = {}
+    for p in found["examiner"]:
+        by_report.setdefault(p["report"], []).append(p)
+    for xid, points in by_report.items():
+        out[xid] = {"title": f"Examiner report {points[0]['series']}", "type": "report", "hash": examiner.digest(points)}
     return out
 
 
@@ -198,7 +209,8 @@ def source_text(found: dict) -> str:
             lines.append(f"Marking: {q.get('mark_scheme') or q.get('answer')}")
         asked.append("\n".join(lines))
     exam = "\n\n".join(asked)[:MAX_SOURCE // 3]
-    room = MAX_SOURCE - len(exam)
+    said = examiner.prompt_block(found["examiner"])
+    room = MAX_SOURCE - len(exam) - len(said)
     books = []
     share = room // max(1, len(found["books"]))
     for r, items in found["books"]:
@@ -206,7 +218,7 @@ def source_text(found: dict) -> str:
         if len(body) > share:
             body = body[:share] + "\n[the rest of this chapter was left out to keep within limits]"
         books.append(f"== {r['type'].upper()}: {r['title']} ==\n{body}")
-    parts = books + ([f"== PAST QUESTIONS ==\n{exam}"] if exam else [])
+    parts = books + ([f"== PAST QUESTIONS ==\n{exam}"] if exam else []) + ([said] if said else [])
     return "\n\n".join(parts) or "There is no material for this objective yet. Write from your own knowledge."
 
 
@@ -312,7 +324,8 @@ def exam_style(lib: Library, subject: str, ai, *, progress=lambda t: None) -> st
     """How Checkpoint asks and marks this subject: from the uploaded papers, or from the AI's knowledge without them.
     Written again only when the papers have changed."""
     found = _paper_questions(lib, subject)
-    mark = _hash([i for _, i in found])
+    wide = examiner.paper_wide(lib, subject)
+    mark = _hash([i for _, i in found] + [{"text": w} for w in wide])
     have = lib.store.get("examstyle", subject) or {}
     if have.get("text") and have.get("hash") == mark:
         return have["text"]
@@ -322,6 +335,8 @@ def exam_style(lib: Library, subject: str, ai, *, progress=lambda t: None) -> st
         basis = "Base it on these real questions and mark schemes, and on what you know:\n" + "\n".join(lines)[:40_000]
     else:
         basis = "No past papers have been uploaded: write it from what you know."
+    if wide:
+        basis += "\nExaminers' advice on whole papers, to include under how marks are lost:\n- " + "\n- ".join(wide)
     progress(f"Exam style, {SUBJECTS[subject]}")
     reply = ai("exam_style", [{"role": "user", "content": STYLE.format(subject=SUBJECTS[subject], limit=MAX_STYLE, basis=basis)}],
                subject=subject, file=f"Exam style {subject}", max_tokens=8000)

@@ -187,7 +187,7 @@ class QtHost:
 
 
 # actions that wait for the server: run off the window's thread so the screen never freezes
-SLOW = {"updates", "boot", "overview", "gaps", "counts", "quickref_plan", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+SLOW = {"exam_reports", "add_exam_report", "updates", "boot", "overview", "gaps", "counts", "quickref_plan", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
         "page", "sync_wait",
         # what the tutor is told (14 Dec 2026): these ask the server what is live
         "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part",
