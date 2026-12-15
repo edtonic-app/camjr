@@ -29,11 +29,20 @@ MAX_PER_QUESTION = 4
 MAX_IN_PROMPT = 4_000       # characters of points given to the notes writer for one topic
 MAX_WIDE = 3_000            # characters of paper-wide advice added to a subject's exam style
 
-# "3.1 Cambridge Lower Secondary Checkpoint Mathematics 0862 - Component 01"; a long name may wrap before "Component"
-_HEADING = re.compile(r"^[ \t]*\d\.\d[ \t]+Cambridge Lower Secondary Checkpoint[^\n]{0,60}?\b(\d{4})\b\s*[–—-]\s*"
-                      r"(?:Component|Paper)\s*0?(\d)\b", re.M)
-_CHAPTER = re.compile(r"^[ \t]*\d[ \t]+Cambridge Lower Secondary Checkpoint[^\n]*$", re.M)   # "2 Cambridge ... 0861"
-_QUESTION = re.compile(r"^[ \t]*Question[ \t]+(\d{1,2})[ \t]*(?:Writing Task)?[ \t]*$", re.M)
+def _loose(words: str) -> str:
+    """A pattern for `words` as a PDF may hand them over: "Secondar y", "Ch eckpoint", or wrapped onto two lines."""
+    return r"\s*".join(map(re.escape, words.replace(" ", "")))
+
+
+_NAME = _loose("Cambridge Lower Secondary Checkpoint")
+# "3.1 Cambridge Lower Secondary Checkpoint Mathematics 0862 - Component 01"; the line may break anywhere in it
+_HEADING = re.compile(rf"^[ \t]*\d\.\d\s+{_NAME}[^\d]{{0,80}}?(\d{{4}})\s*[–—-]?\s*"
+                      rf"(?:{_loose('Component')}|{_loose('Paper')})\s*0?\s*(\d)", re.M)
+# the heading over a subject's papers, "2. Cambridge ... English 0861"
+_CHAPTER = re.compile(rf"^[ \t]*\d\.?[ \t]+{_NAME}", re.M)
+_QUESTION = re.compile(rf"^[ \t]*{_loose('Question')}[ \t]+(\d{{1,2}})[ \t]*(?:{_loose('Writing Task')})?[ \t]*$", re.M)
+# the notice some reports print after the last paper
+_NOTICE = re.compile(_loose("We are committed to making our documents accessible"))
 
 READER = """These are the pages of a Cambridge Checkpoint examiner's report about {subject} paper {paper}, {series}.
 Turn every question comment into short points a teacher can act on.
@@ -71,11 +80,13 @@ def _clean_page(text: str) -> str:
 
 
 def split(texts: list[str]) -> dict:
-    """{"parts": [{subject, paper, first, last, questions, text}], "skipped": [syllabus codes left out]}."""
+    """{"parts": [{subject, paper, first, last, questions, text}], "skipped": [syllabus codes left out],
+    "missing": [papers the contents page lists whose section was not found]}."""
     pages = [_clean_page(t) for t in texts]
-    body, starts = "", []
+    body, starts, listed = "", [], set()
     for n, page in enumerate(pages, start=1):
         if "......" in page:                 # the contents page lists every heading
+            listed |= {(m[1], m[2]) for m in _HEADING.finditer(page) if m[1] in SYLLABUS}
             continue
         starts.append((len(body), n))
         body += page + "\n"
@@ -89,7 +100,8 @@ def split(texts: list[str]) -> dict:
             skipped.append(code)
             continue
         end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
-        end = min([end] + [c for c in chapters if m.end() < c < end])
+        notice = _NOTICE.search(body, m.end(), end)
+        end = min([end] + [c for c in chapters if m.end() < c < end] + ([notice.start()] if notice else []))
         marked, last = f"=== PAGE {page_of(m.start())} ===\n", page_of(m.start())
         at = m.start()
         for pos, n in starts:
@@ -100,7 +112,9 @@ def split(texts: list[str]) -> dict:
         numbers = sorted({int(q) for q in _QUESTION.findall(body[m.start():end])})
         parts.append({"subject": SYLLABUS[code], "paper": paper, "first": page_of(m.start()), "last": last,
                       "questions": numbers, "text": marked.strip()})
-    return {"parts": parts, "skipped": sorted(set(skipped))}
+    found = {(m[1], m[2]) for m in heads}
+    return {"parts": parts, "skipped": sorted(set(skipped)),
+            "missing": [f"{SUBJECTS[SYLLABUS[c]]} paper {p}" for c, p in sorted(listed - found)]}
 
 
 def guess_series(filename: str, first_page: str = "") -> dict:
@@ -151,6 +165,9 @@ def add(lib: Library, pdf: str, series: str, year, texts: list[str]) -> dict:
     if not found["parts"]:
         raise LibraryError("No Mathematics, English or Science section was found in this PDF. It may be a scan, or laid "
                            "out differently from the reports Studio knows.")
+    if found["missing"]:
+        raise LibraryError(f"The contents page lists {', '.join(found['missing'])}, but Studio could not find that part. "
+                           "Nothing was uploaded.")
     xid = new_id("X")
     return lib.store.write("exreport", xid, {
         "series": series, "year": year, "files": {"report": lib._copy(xid, "report", pdf)},

@@ -159,3 +159,26 @@ def test_the_screens_can_upload_read_and_list(lib, tmp_path):
     assert got["parts"] == 2
     row = studio.do_exam_reports()[0]
     assert row["unread"] == 2 and row["cost"] > 0 and row["skipped"] == ["0876"]
+
+
+def test_headings_broken_over_lines_and_inside_words_are_still_found():
+    pages = [
+        HEAD + "3.1 Cambridge Lower Secondary Checkpoint Mathematics 0862 – \nComponent 01 \nQuestion 1\n• MATHS",
+        HEAD + "4. Cambridge Lower Secondary Checkpoint Science \n0893 \n \n4.1 Cambridge Lower Secondar y Checkpoint Science 0893 – \n"
+               "Component 01 \nQuestion 2\n• SCIENCE",
+        HEAD + "2.1 Cambridge Lower Secondary Ch eckpoint English \n0861 – \nCompon ent 02\nQuestion 3\n• ENGLISH\n"
+               "We are committed to making our documents accessible. NOTICE",
+    ]
+    got = examiner.split(pages)
+    assert [(p["subject"], p["paper"], p["questions"]) for p in got["parts"]] == \
+        [("MATH", "1", [1]), ("SCI", "1", [2]), ("ENG", "2", [3])]
+    assert "SCIENCE" not in got["parts"][0]["text"] and "NOTICE" not in got["parts"][2]["text"] and got["missing"] == []
+
+
+def test_a_listed_paper_that_cannot_be_found_stops_the_upload(lib, tmp_path):
+    contents = HEAD + "4.1 Cambridge Lower Secondary Checkpoint Science 0893 – Component 01 ........... 9"
+    pages = [contents, PAGES[3]]
+    assert examiner.split(pages)["missing"] == ["Science paper 1"]
+    with pytest.raises(library.LibraryError, match="Science paper 1"):
+        examiner.add(lib, str(_pdf(tmp_path, "part")), "May", 2026, pages)
+    assert examiner.all_reports(lib) == []
