@@ -16,9 +16,17 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Installers go to this public, installers-only repository as well (the apps update from it). The upload key is the
+  # repository secret RELEASES_TOKEN (a fine-grained token with Contents: read and write on that repository only).
+  RELEASES_REPO: edtonic-app/camjr-releases
+
 jobs:
   build:
-    runs-on: windows-latest
+    # Where the build runs. Not set: GitHub's Windows machines. To build on your own Windows PC instead, set the
+    # repository variable BUILD_RUNNER (Settings > Secrets and variables > Actions > Variables) to ["self-hosted","Windows"].
+    # Delete the variable to go back to GitHub's machines.
+    runs-on: ${{ fromJSON(vars.BUILD_RUNNER || '"windows-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -210,25 +218,37 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           $name = python -c "from app.speech import pack; print(pack.NAME)"
+          $zip = "build/voice/camjr-$name.zip"
+          $title = "CamJr tutor voice (downloaded by the app)"
+          $notes = "Not an update. CamJr downloads this when a learner turns the tutor's voice on. Kokoro-82M and misaki, Apache-2.0."
           gh release view $name --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "$name is already published."; exit 0 }
-          gh release create $name --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest=false `
-            --title "CamJr tutor voice (downloaded by the app)" `
-            --notes "Not an update. CamJr downloads this when a learner turns the tutor's voice on. Kokoro-82M and misaki, Apache-2.0." `
-            "build/voice/camjr-$name.zip"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -eq 0) { Write-Host "$name is already published in the code repository." }
+          else {
+            gh release create $name --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest=false --title $title --notes $notes $zip
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          # the apps download the voice from the installers-only repository
+          if ($env:RELEASES_TOKEN) {
+            $env:GH_TOKEN = $env:RELEASES_TOKEN
+            gh release view $name --repo $env:RELEASES_REPO *> $null
+            if ($LASTEXITCODE -eq 0) { Write-Host "$name is already published in $env:RELEASES_REPO." }
+            else {
+              gh release create $name --repo $env:RELEASES_REPO --latest=false --title $title --notes $notes $zip
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          } else { Write-Host "RELEASES_TOKEN is not set: the voice pack was not copied to $env:RELEASES_REPO." }
 
       - name: Publish release (only for a new version on main)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           $ver = "${{ steps.ver.outputs.version }}"
-          gh release view "v$ver" --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "v$ver is already released - nothing to publish."; exit 0 }
           python tools/release.py notes | Out-File -FilePath release_notes.md -Encoding utf8
           # CamJr Studio's installers are published only when STUDIO_RELEASE says this release changes the Studio
           $files = @("dist/installer/CamJr-Setup-$ver.exe", "dist/installer/CamJr-Setup-$ver.exe.sha256",
@@ -239,6 +259,20 @@ jobs:
                         "dist/installer/Stage9Studio-Setup-$ver.exe", "dist/installer/Stage9Studio-Setup-$ver.exe.sha256")
             $title = "CamJr and CamJr Studio $ver"
           }
-          gh release create "v$ver" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
-            --title $title --notes-file release_notes.md $files
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          function Publish-Release($repo, $isThisRepo) {
+            gh release view "v$ver" --repo $repo *> $null
+            if ($LASTEXITCODE -eq 0) { Write-Host "v$ver is already released in $repo - nothing to publish there."; return }
+            if ($isThisRepo) {
+              gh release create "v$ver" --repo $repo --target $env:GITHUB_SHA --title $title --notes-file release_notes.md $files
+            } else {
+              gh release create "v$ver" --repo $repo --title $title --notes-file release_notes.md $files
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          # Both repositories: computers older than 0.50.0 update from the code repository, newer ones from the
+          # installers-only repository. Stop publishing to the code repository once every computer is on 0.50.0 or later.
+          Publish-Release $env:GITHUB_REPOSITORY $true
+          if ($env:RELEASES_TOKEN) {
+            $env:GH_TOKEN = $env:RELEASES_TOKEN
+            Publish-Release $env:RELEASES_REPO $false
+          } else { Write-Host "RELEASES_TOKEN is not set: v$ver was not published to $env:RELEASES_REPO." }
