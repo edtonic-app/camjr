@@ -12,10 +12,11 @@ Nothing in this module reaches a learner.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 
 from app.studio import examiner, extract
-from app.studio.library import SUBJECTS, Library, LibraryError
+from app.studio.library import SUBJECTS, Library, LibraryError, PICTURES
 from app.studio.store import new_id, now
 
 MAX_TOKENS = 32000
@@ -36,6 +37,36 @@ Sharp angular linework, cel shading, strong contrast, dark moody lighting with o
 MOMENTS = [("Taunting", "Full strength, taunting the viewer. Low-angle three-quarter pose, glowing eyes, a smug or menacing expression.", ""),
            ("Hurt", "Just been hit. Staggering back, one arm raised to guard, the glow flickering, cracks of light across the body, angry and surprised.", " Keep exactly the same character, costume, setting, colours and style as the attached taunting picture."),
            ("Defeated", "Beaten. Down on one knee, head bowed, the glow almost out, body breaking apart into drifting sparks. No blood.", " Keep exactly the same character, costume, setting, colours and style as the attached taunting picture.")]
+
+
+KINDS = [label.lower() for label, _, _ in MOMENTS]
+
+
+def set_art(lib: Library, vid: str, kind: str, jpeg: bytes) -> None:
+    """One picture for each moment: a new one replaces the old, and the old file is deleted."""
+    v = require(lib, vid)
+    if kind not in KINDS:
+        raise LibraryError("Choose Taunting, Hurt or Defeated.")
+    if not jpeg or len(jpeg) > 440_000:
+        raise LibraryError("The picture is too large after shrinking. Try a smaller image.")
+    name = f"{PICTURES}/{hashlib.sha256(f'villain {vid} {kind} '.encode() + jpeg).hexdigest()[:24]}.jpg"
+    dest = lib.root / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        dest.write_bytes(jpeg)
+    art = dict(v.get("art") or {})
+    old, art[kind] = art.get(kind), name
+    lib.store.write("villain", vid, {"art": art}, action=f"{kind} picture added")
+    if old and old != name:
+        lib._delete_file(old)
+
+
+def remove_art(lib: Library, vid: str, kind: str) -> None:
+    art = dict(require(lib, vid).get("art") or {})
+    old = art.pop(kind, None)
+    if old:
+        lib.store.write("villain", vid, {"art": art}, action=f"{kind} picture removed")
+        lib._delete_file(old)
 
 
 def art_prompts(card: dict) -> list[dict]:
@@ -323,7 +354,7 @@ def screen(lib: Library) -> dict:
         out.append({"id": v["id"], "subject": v["subject"], "trap": v["trap"], "topic": v["topic"], "status": v["status"],
                     "series": series, "rarity": rarity(len(series), b) if series else "",
                     "lines": [{"where": _where(x), "text": x["text"]} for x in lines],
-                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {})})
+                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {}), "art": sorted(v.get("art") or {})})
     out.sort(key=lambda v: (v["subject"], -len(v["series"]), -len(v["lines"]), v["trap"]))
     found = mistakes(lib)
     return {"villains": out, "bands": b, "series": [f"{r['series']} {r['year']}" for r in reversed(reports)],

@@ -722,6 +722,36 @@ class StudioApi:
         villains.decide(self.lib, vid, status)
         return True
 
+    @needs()
+    def do_villain_art(self, vid: str):
+        out = {}
+        for kind, name in (villains.require(self.lib, vid).get("art") or {}).items():
+            path = self.lib.path(name)
+            if path and path.exists():
+                out[kind] = self.host.data_url(path)
+        return out
+
+    @needs("upload")
+    def do_paste_villain_art(self, vid: str, kind: str):
+        data = self.host.clipboard_infograph()
+        if not data:
+            raise ApiError("There is no picture on the clipboard. Copy the picture first.")
+        villains.set_art(self.lib, vid, kind, data)
+        return True
+
+    @needs("upload")
+    def do_add_villain_art(self, vid: str, kind: str):
+        files = self.host.choose_files("Choose the villain's picture", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", False)
+        if not files:
+            return None
+        villains.set_art(self.lib, vid, kind, self.host.infograph_jpeg(files[0]))
+        return True
+
+    @needs("upload")
+    def do_remove_villain_art(self, vid: str, kind: str):
+        villains.remove_art(self.lib, vid, kind)
+        return True
+
     @needs("settings")
     def do_save_villain_model(self, model: str):
         jobs = modelchoice.get(self.lib)

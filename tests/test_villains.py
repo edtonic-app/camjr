@@ -1,3 +1,4 @@
+from app.studio.library import LibraryError
 """Villain Cards: traps grouped from stored examiner points, counted by code, picked and written up. Made-up text only."""
 import pytest
 
@@ -166,3 +167,18 @@ def test_a_batch_that_is_cut_off_is_halved(lib, tmp_path):
 def test_if_even_the_smallest_batch_is_cut_off_nothing_is_changed(lib, tmp_path):
     out = villains.find(_many(lib, tmp_path, 30), BatchAI(fits=0))
     assert "cut off" in out["failed"][0] and villains.screen(lib)["villains"] == []
+
+
+def test_a_picture_can_be_added_replaced_and_removed_for_each_moment(two):
+    vid = found(two)["Adds the sides"]["id"]
+    villains.set_art(two, vid, "taunting", b"first")
+    first = two.store.get("villain", vid)["art"]["taunting"]
+    villains.set_art(two, vid, "hurt", b"ouch")
+    villains.set_art(two, vid, "taunting", b"second")
+    art = two.store.get("villain", vid)["art"]
+    assert set(art) == {"taunting", "hurt"} and art["taunting"] != first
+    assert (two.root / art["taunting"]).read_bytes() == b"second"
+    villains.remove_art(two, vid, "hurt")
+    assert next(v for v in villains.screen(two)["villains"] if v["id"] == vid)["art"] == ["taunting"]
+    with pytest.raises(LibraryError):
+        villains.set_art(two, vid, "dancing", b"x")

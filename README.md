@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.51.3** - Studio: each villain has Taunting, Hurt and Defeated picture slots with Paste picture, Choose file and Remove. Studio installer published.
 - **0.51.2** - Studio: villains and cards are auto-approved (Unapprove to drop one), three copyable art prompts per card, model picker on the Villain Cards screen. Studio installer published.
 - **0.51.1** - Studio: Find traps sends the mistakes in batches of 80 and halves a batch whose answer is cut off. Studio installer published.
 - **0.51.0** - Studio: Villain Cards. Traps are grouped from the examiner report mistakes and counted by exam series; the owner keeps, rejects or merges them and approves the drafted cards. New server task `villain` (run "Deploy credits server"). Nothing reaches learners yet. Studio installer published.

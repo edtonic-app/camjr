@@ -905,8 +905,12 @@ async function villainsView(main) {
     : `<input id="vc-${esc(v.id)}-${k}" data-vf style="width:100%" value="${esc(v.card[k] || "")}">`}`;
   const cardForm = (v) => `${field(v, "name", "Villain's name")}${field(v, "lurks", "Lurks in")}${field(v, "note", "Examiner note (the student sees this after beating the villain)", 4)}${field(v, "character", "Character, for the artist (the art prompts are made from this)", 4)}
       ${can("approve") ? `<div class="bar" style="margin-top:8px"><button class="btn" data-act="villain-save" data-id="${esc(v.id)}">Save changes</button></div>` : ""}`;
-  const prompts = (v) => `<p class="small muted">Paste into any image AI. For Hurt and Defeated, attach the Taunting picture you got first, so it stays the same character.</p>${v.prompts.map((p, i) => `<div style="margin-top:10px"><div class="bar"><b class="small">${i + 1}. ${esc(p.label)}</b><span class="grow"></span><button class="btn small" data-act="villain-copy" data-id="${esc(v.id)}" data-n="${i}">Copy</button></div>
-      <div class="small" style="white-space:pre-wrap;user-select:text;opacity:.85">${esc(p.text)}</div></div>`).join("")}`;
+  const prompts = (v) => `<p class="small muted">Copy the prompt into your image AI. Copy the picture it makes, come back and press Paste picture. For Hurt and Defeated, give the image AI your Taunting picture too, so it stays the same character.</p>
+    <div data-art="${esc(v.id)}" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">${v.prompts.map((p, i) => { const k = p.label.toLowerCase(), at = `data-id="${esc(v.id)}" data-kind="${k}"`; return `<div>
+      <b class="small">${i + 1}. ${esc(p.label)}</b>
+      <div data-slot="${k}" class="small muted" style="margin:6px 0;aspect-ratio:5/4;border:1px dashed currentColor;border-radius:10px;display:grid;place-items:center;overflow:hidden">No picture yet</div>
+      <div class="bar" style="flex-wrap:wrap;gap:6px;margin:0"><button class="btn small" data-act="villain-copy" data-id="${esc(v.id)}" data-n="${i}">Copy prompt</button>${can("upload") ? `<button class="btn small gold" data-act="villain-paste" ${at}>Paste picture</button><button class="btn small" data-act="villain-file" ${at}>Choose file</button><button class="btn small bad" data-act="villain-art-remove" ${at} hidden>Remove</button>` : ""}</div>
+      <details style="margin-top:6px"><summary class="small muted">See the prompt</summary><div class="small" style="white-space:pre-wrap;user-select:text;opacity:.85">${esc(p.text)}</div></details></div>`; }).join("")}</div>`;
   const button = (v) => !can("approve") ? "" : v.status === "kept"
     ? `<button class="btn" data-act="villain-unapprove" data-id="${esc(v.id)}">Unapprove</button>`
     : `<button class="btn gold" data-act="villain-approve" data-id="${esc(v.id)}">Approve</button>`;
@@ -917,7 +921,7 @@ async function villainsView(main) {
     <h2 style="margin:8px 0 6px">${esc(v.card.name || v.trap)}</h2>
     ${v.card.name ? `<p class="small" style="margin:0 0 6px">${esc(v.trap)}</p>` : ""}
     <div>${count(v)}</div>${proof(v)}
-    ${tab === "kept" && v.card.name ? branch(`vp:${v.id}`, "Art prompts", prompts(v), {}) + branch(`vc:${v.id}`, "The card", cardForm(v), {}) : ""}</div>`;
+    ${tab === "kept" && v.card.name ? branch(`vp:${v.id}`, "Pictures", prompts(v), { count: `${v.art.length} of 3` }) + branch(`vc:${v.id}`, "The card", cardForm(v), {}) : ""}</div>`;
   const empty = { kept: d.villains.length ? "No villains here." : "No villains yet. Press “Find traps” and Studio will make them from the mistakes in your examiner reports.", rejected: "Nothing unapproved." };
   main.innerHTML = `<div class="bar"><h1>Villain Cards</h1><span class="muted small">${kept.length} villain${kept.length === 1 ? "" : "s"} · ${kept.length - unwritten} with a card</span><span class="grow"></span>
       ${can("process") && unwritten ? `<button class="btn gold" data-act="villains-write" data-n="${unwritten}">Write cards (${unwritten})</button>` : ""}
@@ -930,6 +934,31 @@ async function villainsView(main) {
       <span class="small">series, Legendary from</span><input id="v-legendary" type="number" min="3" style="width:70px" value="${d.bands.legendary}"><span class="small">series. Below that, Common.</span>
       ${can("approve") ? `<button class="btn" data-act="villain-bands">Save</button>` : ""}</div></details>
     ${list.map(row).join("") || `<div class="card empty">${empty[tab]}</div>`}`;
+  $$("details[open] [data-art]", main).forEach((el) => villainArt(el.dataset.art));
+}
+/** Pictures are fetched only for a card that is open: there can be hundreds of villains. */
+async function villainArt(id) {
+  const art = await api("villain_art", { vid: id });
+  const box = $$("[data-art]").find((el) => el.dataset.art === id);
+  if (!art || !box) return;
+  $$("[data-slot]", box).forEach((slot) => {
+    const src = art[slot.dataset.slot], rm = $(`[data-act=villain-art-remove][data-kind=${slot.dataset.slot}]`, box);
+    slot.innerHTML = src ? `<img src="${src}" alt="" style="width:100%;height:100%;object-fit:cover">` : "No picture yet";
+    if (rm) rm.hidden = !src;
+  });
+  const count = box.closest("details").querySelector("summary .muted"), v = S.vd.villains.find((x) => x.id === id);
+  v.art = Object.keys(art);
+  if (count) count.textContent = `${v.art.length} of 3`;
+}
+document.addEventListener("toggle", (e) => {
+  const box = e.target.open && $(":scope > .kids > [data-art]", e.target);
+  if (box) villainArt(box.dataset.art);
+}, true);
+async function villainArtDo(action, el, message) {
+  const r = await api(action, { vid: el.dataset.id, kind: el.dataset.kind });
+  if (r === null) return;                 // failed (already said why) or no file chosen
+  toast(message);
+  villainArt(el.dataset.id);
 }
 function villainCard(id) {
   return Object.fromEntries(["name", "lurks", "note", "character"].map((k) => [k, val(`vc-${id}-${k}`)]));
@@ -1123,6 +1152,9 @@ const ACT = {
   "villain-unapprove": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Unapproved.")),
   "villain-approve": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Approved.")),
   "villain-copy": (el) => villainCopy(S.vd.villains.find((v) => v.id === el.dataset.id).prompts[+el.dataset.n].text),
+  "villain-paste": (el) => villainArtDo("paste_villain_art", el, "Picture saved."),
+  "villain-file": (el) => villainArtDo("add_villain_art", el, "Picture saved."),
+  "villain-art-remove": (el) => villainArtDo("remove_villain_art", el, "Picture removed."),
   "villain-save": (el) => done(api("save_villain_card", { vid: el.dataset.id, card: villainCard(el.dataset.id) }), "Saved."),
   "villain-bands": () => villainSafe(() => done(api("save_villain_bands", { rare: val("v-rare"), legendary: val("v-legendary") }), "Saved.")),
   "villains-find": () => villainSafe(() => ask("Find traps?", `The AI groups the mistakes from your examiner reports into traps, about ${rs(Math.max(1, Math.round(S.vd.find_cost)))} or less (an estimate).${S.vd.villains.length ? "\nThe villains you already have stay as they are. Only mistakes not already in one are looked at." : ""}`, "Find", () => job("find_villains"))),
