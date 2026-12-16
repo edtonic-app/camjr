@@ -53,7 +53,13 @@ def test_finding_again_keeps_what_the_owner_decided(two):
     got = found(two, traps(("Adds the sides", [1]), ("Leaves out units", [2]), ("Other", [3])))
     villains.decide(two, got["Adds the sides"]["id"], "kept")
     villains.decide(two, got["Leaves out units"]["id"], "rejected")
-    after = found(two, traps(known=[{"id": got["Adds the sides"]["id"], "lines": [1]}]))
+
+    def ai(task, messages, **_):
+        import json, re
+        tag = re.search(r"(T\d+): Adds the sides", messages[0]["content"])[1]      # the AI sees short ids
+        return {"text": json.dumps(traps(known=[{"id": tag, "lines": [1]}]))}
+    villains.find(two, ai)
+    after = {v["trap"]: v for v in villains.screen(two)["villains"]}
     assert {k: v["status"] for k, v in after.items()} == {"Adds the sides": "kept", "Leaves out units": "rejected"}
     assert after["Adds the sides"]["series"] == ["March 2026", "May 2026"]
 
@@ -115,3 +121,48 @@ def test_the_screen_gets_cost_estimates(two):
     studio.lib = two
     out = studio.do_villains()
     assert out["find_cost"] > 0 and out["mistakes"] == {"MATH": 3}
+
+
+def _many(lib, tmp_path, count):
+    r = upload(lib, tmp_path, "May")
+    lib.store.write("exreading", f"{r['id']}:MATH-1", {
+        "report": r["id"], "subject": "MATH", "paper": "1", "wide": [], "with_paper": False, "deleted": False,
+        "points": [{"q": str(n), "codes": [], "page": 4, "mistakes": [f"MISTAKE-{n}"], "full_marks": []} for n in range(1, count + 1)]})
+    return lib
+
+
+class BatchAI:
+    """Puts every line it is shown into one trap, joining the trap on file when there is one. Cuts off above `fits`."""
+
+    def __init__(self, fits=10_000):
+        self.fits, self.sizes = fits, []
+
+    def __call__(self, task, messages, **_):
+        import json
+        ask = messages[0]["content"]
+        n = ask.split("MISTAKES\n", 1)[1].count("MISTAKE-")
+        if n > self.fits:
+            return {"text": '{"traps": [{"trap": "Half a', "finish_reason": "length"}
+        self.sizes.append(n)
+        lines = list(range(1, n + 1))
+        reply = traps(known=[{"id": "T1", "lines": lines}]) if "T1:" in ask else traps(("One trap", lines))
+        return {"text": json.dumps(reply), "cost_inr": 1}
+
+
+def test_a_big_subject_goes_in_batches_and_later_batches_join_earlier_traps(lib, tmp_path):
+    ai = BatchAI()
+    out = villains.find(_many(lib, tmp_path, 200), ai)
+    assert ai.sizes == [80, 80, 40] and out == {"new": 1, "failed": []}
+    assert len(villains.screen(lib)["villains"][0]["lines"]) == 200
+
+
+def test_a_batch_that_is_cut_off_is_halved(lib, tmp_path):
+    ai = BatchAI(fits=25)
+    out = villains.find(_many(lib, tmp_path, 100), ai)
+    assert not out["failed"] and max(ai.sizes) <= 25 and sum(ai.sizes) == 100
+    assert len(villains.screen(lib)["villains"][0]["lines"]) == 100
+
+
+def test_if_even_the_smallest_batch_is_cut_off_nothing_is_changed(lib, tmp_path):
+    out = villains.find(_many(lib, tmp_path, 30), BatchAI(fits=0))
+    assert "cut off" in out["failed"][0] and villains.screen(lib)["villains"] == []

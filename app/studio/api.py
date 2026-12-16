@@ -687,7 +687,7 @@ class StudioApi:
         self.lib.store.refresh()
         out = villains.screen(self.lib)
         choice = modelchoice.get(self.lib)
-        out["find_cost"] = round(sum(modelchoice.rupees(choice, "villain", "", 45 * n + 600, 25 * n + 1500)
+        out["find_cost"] = round(sum(modelchoice.rupees(choice, "villain", "", 75 * n + 600, 45 * n + 1500)
                                      for n in out["mistakes"].values()), 1)
         waiting = sum(v["status"] == "kept" and not v["card"] for v in out["villains"])
         out["write_cost"] = round(modelchoice.rupees(choice, "villain", "", 350 * waiting + 500, 220 * waiting), 1)

@@ -17,8 +17,9 @@ from app.studio import examiner, extract
 from app.studio.library import SUBJECTS, Library, LibraryError
 from app.studio.store import new_id, now
 
-MAX_TOKENS = 16000
-MAX_LINES = 1500                                  # mistakes sent for one subject
+MAX_TOKENS = 32000
+BATCH = 80                                        # mistakes sent in one call: a whole subject's answer does not fit
+SMALLEST = 10                                     # a batch whose answer is cut off is halved, down to this
 BANDS = {"rare": 4, "legendary": 7}               # series from which a villain is Rare, and Legendary
 RARITY = ("Common", "Rare", "Legendary")
 CARD = {"name": 40, "lurks": 60, "note": 500, "character": 500}      # field -> most characters
@@ -69,6 +70,10 @@ Reply with one JSON object and nothing else:
 
 TRAPS
 {traps}"""
+
+
+class CutOff(LibraryError):
+    pass
 
 
 def bands(lib: Library) -> dict:
@@ -127,7 +132,9 @@ def _ask(ai, task_file: str, ask: str, field: str, subject: str = "") -> tuple[d
                 return data, spent
         except ValueError:
             pass
-        problem = "the reply was cut off" if reply.get("finish_reason") == "length" else "the reply could not be read"
+        if reply.get("finish_reason") == "length":
+            raise CutOff(f"{task_file}: the reply was cut off.")        # asking the same thing again would be cut off again
+        problem = "the reply could not be read"
     raise LibraryError(f"{task_file}: {problem}, twice.")
 
 
@@ -135,55 +142,79 @@ def _words(value, most: int) -> str:
     return " ".join(str(value or "").split())[:most]
 
 
-def find_subject(lib: Library, subject: str, lines: list[dict], ai) -> dict:
-    existing = [v for v in all_villains(lib) if v["subject"] == subject]
-    # an undecided trap is found afresh each time; kept and rejected ones are the owner's and stay
-    decided = [v for v in existing if v["status"] != "found"]
-    used = {_key(x) for v in decided for x in v["lines"]}
-    todo = [x for x in lines if _key(x) not in used][:MAX_LINES]
-    if not todo:
-        return {"new": 0, "cost_inr": 0.0}
+def _batch(subject: str, batch: list[dict], on_file: list[dict], ai) -> float:
+    """One call: each line of `batch` joins a trap in `on_file`, starts a new one there, or is left out."""
     known = ""
-    if decided:
-        known = KNOWN.format(rows="\n".join(
-            f"{v['id']}: {v['trap']}{' (rejected)' if v['status'] == 'rejected' else ''}" for v in decided))
+    ids = {f"T{n}": t for n, t in enumerate(on_file, start=1)}
+    if ids:
+        known = KNOWN.format(rows="\n".join(f"{i}: {t['trap']}{' (rejected)' if t['status'] == 'rejected' else ''}"
+                                            for i, t in ids.items()))
     ask = FINDER.format(subject=SUBJECTS[subject], known=known,
-                        lines="\n".join(f"{n}. {x['text']}" for n, x in enumerate(todo, start=1)))
+                        lines="\n".join(f"{n}. {x['text']}" for n, x in enumerate(batch, start=1)))
     data, spent = _ask(ai, f"Villains: finding traps, {SUBJECTS[subject]}", ask, "traps", subject)
     taken: set[int] = set()
 
     def pick(numbers) -> list[dict]:
         got = []
         for n in numbers if isinstance(numbers, list) else []:
-            if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(todo) and n not in taken:
+            if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(batch) and n not in taken:
                 taken.add(n)
-                got.append(todo[n - 1])
+                got.append(batch[n - 1])
         return got
 
-    by_id = {v["id"]: v for v in decided}
-    grown: dict[str, list[dict]] = {}
     for e in data.get("known") if isinstance(data.get("known"), list) else []:
-        if isinstance(e, dict) and e.get("id") in by_id:
-            grown.setdefault(e["id"], []).extend(pick(e.get("lines")))
-    traps = []
+        if isinstance(e, dict) and e.get("id") in ids:
+            ids[e["id"]]["more"] += pick(e.get("lines"))
     for e in data["traps"]:
         if not isinstance(e, dict) or not _words(e.get("trap"), 140):
             continue
         got = pick(e.get("lines"))
         if got:
-            traps.append({"trap": _words(e["trap"], 140), "topic": _words(e.get("topic"), 60), "lines": got})
-    if not traps and not any(grown.values()):
-        raise LibraryError(f"{SUBJECTS[subject]}: the AI found no traps. Nothing was changed.")
+            on_file.append({"trap": _words(e["trap"], 140), "topic": _words(e.get("topic"), 60), "status": "found", "more": got})
+    return spent
+
+
+def find_subject(lib: Library, subject: str, lines: list[dict], ai, progress=lambda t: None) -> dict:
+    existing = [v for v in all_villains(lib) if v["subject"] == subject]
+    # an undecided trap is found afresh each time; kept and rejected ones are the owner's and stay
+    decided = [v for v in existing if v["status"] != "found"]
+    used = {_key(x) for v in decided for x in v["lines"]}
+    todo = [x for x in lines if _key(x) not in used]
+    if not todo:
+        return {"new": 0, "cost_inr": 0.0, "failed": []}
+    on_file = [{"id": v["id"], "trap": v["trap"], "status": v["status"], "more": []} for v in decided]
+    queue = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
+    finished, spent, problems = 0, 0.0, []
+    while queue:
+        batch = queue.pop(0)
+        progress(f"{SUBJECTS[subject]}: {finished} of {len(todo)} mistakes done")
+        try:
+            spent += _batch(subject, batch, on_file, ai)
+        except CutOff as exc:
+            if len(batch) > SMALLEST:
+                half = len(batch) // 2
+                queue[:0] = [batch[:half], batch[half:]]
+                continue
+            problems.append(str(exc))
+        except LibraryError as exc:
+            problems.append(str(exc))
+        finished += len(batch)
+    traps = [t for t in on_file if "id" not in t]
+    grown = [t for t in on_file if "id" in t and t["more"]]
+    if not traps and not grown:
+        raise LibraryError(problems[0] if problems else f"{SUBJECTS[subject]}: the AI found no traps. Nothing was changed.")
     for v in existing:
         if v["status"] == "found":
             lib.store.write("villain", v["id"], {"deleted": True}, action="found again")
-    for vid, more in grown.items():
-        if more:
-            lib.store.write("villain", vid, {"lines": by_id[vid]["lines"] + more}, action="more proof found")
+    by_id = {v["id"]: v for v in decided}
+    for t in grown:
+        lib.store.write("villain", t["id"], {"lines": by_id[t["id"]]["lines"] + t["more"]}, action="more proof found")
     for t in traps:
-        lib.store.write("villain", new_id("V"), t | {"subject": subject, "status": "found", "card": {}, "card_approved": "",
-                                                     "deleted": False}, action="trap found")
-    return {"new": len(traps), "cost_inr": spent}
+        lib.store.write("villain", new_id("V"), {"trap": t["trap"], "topic": t["topic"], "lines": t["more"], "subject": subject,
+                                                 "status": "found", "card": {}, "card_approved": "", "deleted": False},
+                        action="trap found")
+    failed = [f"{problems[0]} Some {SUBJECTS[subject]} mistakes were not looked at."] if problems else []
+    return {"new": len(traps), "cost_inr": spent, "failed": failed}
 
 
 def find(lib: Library, ai, *, progress=lambda t: None) -> dict:
@@ -191,10 +222,11 @@ def find(lib: Library, ai, *, progress=lambda t: None) -> dict:
     if not found:
         raise LibraryError("No examiner report has been read yet. Read one under Examiner Reports first.")
     new, failed = 0, []
-    for n, (subject, lines) in enumerate(sorted(found.items()), start=1):
-        progress(f"{n} of {len(found)}: {SUBJECTS[subject]}, {len(lines)} mistakes")
+    for subject, lines in sorted(found.items()):
         try:
-            new += find_subject(lib, subject, lines, ai)["new"]
+            got = find_subject(lib, subject, lines, ai, progress)
+            new += got["new"]
+            failed += got["failed"]
         except LibraryError as exc:
             failed.append(str(exc))
     return {"new": new, "failed": failed}
