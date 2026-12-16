@@ -937,7 +937,7 @@ async function villainsView(main) {
       ${can("approve") ? `<button class="btn" data-act="villain-bands">Save</button>` : ""}</div></details>
     ${list.map(row).join("") || `<div class="card empty">${empty[tab]}</div>`}`;
   $$("details[open] [data-art]", main).forEach((el) => villainArt(el.dataset.art));
-  villainPublish(kept.filter((v) => v.card.name && !v.game).length);
+  villainPublish(kept.filter((v) => v.card.name && v.unpicked).length);
 }
 async function villainPublish(noGame) {
   const s = await api("villains_status"), box = $("#v-publish");
@@ -1178,7 +1178,7 @@ const ACT = {
   "villain-unapprove": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Unapproved.")),
   "villain-approve": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Approved.")),
   "villain-copy": (el) => villainCopy(S.vd.villains.find((v) => v.id === el.dataset.id).prompts[+el.dataset.n].text),
-  "villain-pick-games": () => villainSafe(() => ask("Pick games?", "The AI chooses the game that suits each villain. It costs very little (a few rupees at most). You can change any of them.", "Pick", () => job("pick_villain_games"))),
+  "villain-pick-games": () => villainSafe(() => ask("Pick games?", "The AI chooses the game that suits each villain, and the syllabus unit it is sorted under in her collection. It costs very little (a few rupees at most). Games you chose yourself stay.", "Pick", () => job("pick_villain_games"))),
   "villain-publish": () => villainSafe(() => ask("Publish to students?", "Students get every villain that has a card and pictures, in Power Up.", "Publish", () => job("publish_villains"))),
   "villain-batch": (el) => villainSafe(() => done(api("copy_villain_batch", { fresh: !!el.dataset.id }), "Prompt copied. Paste it into ChatGPT.")),
   "villain-sheet": (el) => villainSafe(() => villainSheet("paste_villain_sheet", el)),

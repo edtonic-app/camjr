@@ -148,10 +148,24 @@ GAMES = {
 PICKER = """Choose the one game that best suits each trap below, for a 14-year-old Cambridge Lower Secondary student. The games:
 {games}
 
+Also choose the syllabus unit each trap belongs to, copied exactly from the units listed for its subject. It is how the student's collection of villains is sorted.
+{units}
+
 The traps:
 {traps}
 
-Reply with JSON only: {{"games": {{"T1": "boss", "T2": "imposters"}}}} with every id above and only these game keys: {keys}"""
+Reply with JSON only: {{"games": {{"T1": "boss", "T2": "imposters"}}, "units": {{"T1": "a unit from the list", "T2": "another"}}}} with every id above and only these game keys: {keys}"""
+
+
+def units(lib: Library) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for c in lib.curriculum()["chapters"]:
+        out.setdefault(c["subject"], []).append(c["name"])
+    return out
+
+
+def needs_picking(v: dict, known: dict[str, list[str]]) -> bool:
+    return v.get("game") not in GAMES or bool(known.get(v["subject"]) and v.get("unit") not in known[v["subject"]])
 
 
 def set_game(lib: Library, vid: str, game: str) -> None:
@@ -162,7 +176,8 @@ def set_game(lib: Library, vid: str, game: str) -> None:
 
 
 def pick_games(lib: Library, ai, progress=lambda t: None) -> dict:
-    todo = sorted((v for v in all_villains(lib) if v["status"] == "kept" and v.get("card") and v.get("game") not in GAMES), key=lambda v: v["id"])
+    known = units(lib)
+    todo = sorted((v for v in all_villains(lib) if v["status"] == "kept" and v.get("card") and needs_picking(v, known)), key=lambda v: v["id"])
     if not todo:
         raise LibraryError("Every villain with a card already has a game.")
     done = 0
@@ -170,17 +185,24 @@ def pick_games(lib: Library, ai, progress=lambda t: None) -> dict:
         part = todo[n:n + 60]
         progress(f"Choosing games: {n} of {len(todo)}")
         prompt = PICKER.format(games="\n".join(f"- {k}: {name}. Best for {why}." for k, (name, why) in GAMES.items()), keys=", ".join(GAMES),
+                               units="\n".join(f"{s}: " + "; ".join(u) for s, u in known.items()) or "(no units are listed; leave units out)",
                                traps="\n".join(f"T{i + 1}: [{v['subject']}] {v['trap']} ({v['topic']})" for i, v in enumerate(part)))
         out = ai("villain", [{"role": "user", "content": prompt}], max_tokens=6000)
         text = out["text"]
         try:
-            got = json.loads(text[text.index("{"):text.rindex("}") + 1]).get("games") or {}
+            reply = json.loads(text[text.index("{"):text.rindex("}") + 1])
+            got, where = reply.get("games") or {}, reply.get("units") or {}
         except (ValueError, AttributeError):
             continue
         for i, v in enumerate(part):
-            game = got.get(f"T{i + 1}")
-            if game in GAMES:
-                set_game(lib, v["id"], game)
+            change = {}
+            game, unit = got.get(f"T{i + 1}"), where.get(f"T{i + 1}") if isinstance(where, dict) else None
+            if game in GAMES and v.get("game") not in GAMES:          # a game the owner chose is left alone
+                change["game"] = game
+            if unit in known.get(v["subject"], []) and unit != v.get("unit"):
+                change["unit"] = unit
+            if change:
+                lib.store.write("villain", v["id"], change, action="game and unit chosen")
                 done += 1
     if not done:
         raise LibraryError("The AI's answer could not be read. Try again, or choose another model.")
@@ -205,7 +227,7 @@ def to_publish(lib: Library) -> dict:
         series = {x["series"] for x in v["lines"] if x["report"] in live}
         out.append({"id": v["id"], "subject": v["subject"], "topic": v["topic"], "trap": v["trap"], "name": card["name"], "lurks": card["lurks"],
                     "note": card["note"], "rarity": rarity(max(1, len(series)), b), "series": len(series),
-                    "game": v.get("game") if v.get("game") in GAMES else "", "art": art})
+                    "game": v.get("game") if v.get("game") in GAMES else "", "unit": v.get("unit") or "", "art": art})
     return {"index": {"villains": out}, "files": files}
 
 
@@ -484,6 +506,7 @@ def _where(line: dict) -> str:
 
 
 def screen(lib: Library) -> dict:
+    known = units(lib)
     b = bands(lib)
     reports = examiner.all_reports(lib)
     live = {r["id"] for r in reports}
@@ -494,7 +517,7 @@ def screen(lib: Library) -> dict:
         out.append({"id": v["id"], "subject": v["subject"], "trap": v["trap"], "topic": v["topic"], "status": v["status"],
                     "series": series, "rarity": rarity(len(series), b) if series else "",
                     "lines": [{"where": _where(x), "text": x["text"]} for x in lines],
-                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {}), "art": sorted(v.get("art") or {}), "game": v.get("game") or ""})
+                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {}), "art": sorted(v.get("art") or {}), "game": v.get("game") or "", "unpicked": needs_picking(v, known)})
     out.sort(key=lambda v: (v["subject"], -len(v["series"]), -len(v["lines"]), v["trap"]))
     found = mistakes(lib)
     return {"villains": out, "bands": b, "series": [f"{r['series']} {r['year']}" for r in reversed(reports)],

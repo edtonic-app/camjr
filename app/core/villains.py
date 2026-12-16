@@ -82,23 +82,33 @@ def art(paths, villain: dict) -> dict:
     return out
 
 
-# ------------------------------------------------------------------ the day
+# ------------------------------------------------------------------ the day, the collection, XP
+LIVES = 3
+XP = {"Common": 50, "Rare": 100, "Legendary": 200}
+RANKS = [(0, "Rookie"), (500, "Tracker"), (1500, "Hunter"), (4000, "Legend")]
+
+
+def _state_path(paths) -> Path:
+    return folder(paths) / "state.json"
+
+
 def state(paths, today: str | None = None, choose=random.choice) -> dict:
     """Today's standing, with a villain chosen if one is due. A battle left unfinished at midnight has got away."""
     today = today or date.today().isoformat()
     with _LOCK:
-        path = folder(paths) / "state.json"
+        path = _state_path(paths)
         s = _read(path)
         before = json.dumps(s, sort_keys=True)
-        s.setdefault("captured", {})
-        s.setdefault("uncaptured", {})
+        for key in ("captured", "uncaptured", "rematched"):
+            s.setdefault(key, {})
         if s.get("day") != today:
+            s.pop("rematch", None)                      # it was already uncaptured, and stays so
             battle = s.pop("battle", None)
             if battle and battle.get("id"):
                 s["uncaptured"][battle["id"]] = s.get("day") or today
                 if s.get("current") == battle["id"]:
                     s["current"] = ""
-            s["day"], s["done"] = today, 0
+            s["day"], s["done"], s["tried"] = today, 0, False
         every = all_villains(paths)
         met = set(s["captured"]) | set(s["uncaptured"])
         if s.get("current") not in every or s.get("current") in met:
@@ -112,19 +122,60 @@ def state(paths, today: str | None = None, choose=random.choice) -> dict:
         return s
 
 
+def standing(paths, s: dict | None = None) -> dict:
+    """XP and Hunter rank. Worked out from what was caught, so villains caught before ranks existed count too."""
+    s = s or state(paths)
+    every = all_villains(paths)
+    xp = sum(xp_for(every.get(vid) or {}, vid in s["rematched"]) for vid in s["captured"])
+    at = max(i for i, (need, _) in enumerate(RANKS) if xp >= need)
+    nxt = RANKS[at + 1] if at + 1 < len(RANKS) else None
+    return {"xp": xp, "rank": RANKS[at][1], "floor": RANKS[at][0], "next": nxt[1] if nxt else "", "next_at": nxt[0] if nxt else 0,
+            "caught": len(s["captured"])}
+
+
+def xp_for(villain: dict, rematch: bool) -> int:
+    full = XP.get(villain.get("rarity"), XP["Common"])
+    return full // 2 if rematch else full
+
+
+def _face(paths, v: dict) -> dict:
+    return {k: v.get(k) for k in ("id", "name", "subject", "lurks", "rarity", "series")} | {
+        "subject_name": SUBJECT_NAMES[v["subject"]], "art": art(paths, v)}
+
+
 def card(paths) -> dict | None:
     """What Power Up shows, or None while no villains have been published."""
     every = all_villains(paths)
     if not every:
         return None
     s = state(paths)
-    out = {"done": s["done"], "per_day": PER_DAY, "caught": len(s["captured"])}
+    decks = {}
+    for kind in ("captured", "uncaptured"):
+        for vid in s[kind]:
+            v = every.get(vid)
+            if v:
+                d = decks.setdefault(v["subject"], {"code": v["subject"], "name": SUBJECT_NAMES[v["subject"]], "captured": 0, "uncaptured": 0})
+                d[kind] += 1
+    out = {"done": s["done"], "per_day": PER_DAY, "caught": len(s["captured"]), "tried": bool(s.get("tried")),
+           "rank": standing(paths, s), "decks": [decks[k] for k in SUBJECT_NAMES if k in decks]}
     v = every.get(s["current"])
     if not v or s["done"] >= PER_DAY:
         return out | {"state": "done" if s["done"] >= PER_DAY else "none"}
-    return out | {"state": "ready", "started": bool(s.get("battle")),
-                  "villain": {k: v.get(k) for k in ("id", "name", "subject", "lurks", "rarity", "series")}
-                  | {"subject_name": SUBJECT_NAMES[v["subject"]], "art": art(paths, v)}}
+    return out | {"state": "ready", "started": bool(s.get("battle")), "villain": _face(paths, v)}
+
+
+def deck(paths, subject: str, kind: str) -> list[dict]:
+    """One deck of the collection, in topic rows. The examiner's note goes only with a villain that was caught."""
+    if kind not in ("captured", "uncaptured"):
+        return []
+    every = all_villains(paths)
+    rows: dict[str, list] = {}
+    for vid in state(paths)[kind]:
+        v = every.get(vid)
+        if v and v["subject"] == subject:
+            face = _face(paths, v) | ({"note": v.get("note") or ""} if kind == "captured" else {})
+            rows.setdefault(str(v.get("unit") or v.get("topic") or "Other"), []).append(face)
+    return [{"topic": t, "cards": sorted(c, key=lambda x: str(x["name"]))} for t, c in sorted(rows.items())]
 
 
 def current(paths) -> dict | None:
@@ -132,29 +183,66 @@ def current(paths) -> dict | None:
     return all_villains(paths).get(s["current"]) if s["done"] < PER_DAY else None
 
 
-def keep_battle(paths, vid: str, game: str, content: dict) -> None:
+def rematchable(paths, vid: str) -> dict | None:
+    return all_villains(paths).get(vid) if vid in state(paths)["uncaptured"] else None
+
+
+def battle_for(paths, vid: str, rematch: bool = False) -> dict | None:
+    b = state(paths).get("rematch" if rematch else "battle")
+    return b if b and b.get("id") == vid else None
+
+
+def mark_tried(paths) -> None:
     state(paths)
     with _LOCK:
-        path = folder(paths) / "state.json"
-        s = _read(path)
-        if s.get("current") == vid:
-            s["battle"] = {"id": vid, "game": game, "content": content}
-            _write(path, s)
+        s = _read(_state_path(paths))
+        if not s.get("tried"):
+            s["tried"] = True
+            _write(_state_path(paths), s)
 
 
-def finish(paths, vid: str, won: bool) -> bool:
+def keep_battle(paths, vid: str, game: str, content: dict, rematch: bool = False) -> None:
+    state(paths)
+    with _LOCK:
+        s = _read(_state_path(paths))
+        if (vid in s["uncaptured"]) if rematch else (s.get("current") == vid):
+            s["rematch" if rematch else "battle"] = {"id": vid, "game": game, "content": content, "lives": LIVES}
+            _write(_state_path(paths), s)
+
+
+def lose_life(paths, vid: str, rematch: bool = False) -> None:
+    """Kept as it happens, so leaving a battle that is going badly doesn't give the lives back."""
+    state(paths)
+    with _LOCK:
+        s = _read(_state_path(paths))
+        b = s.get("rematch" if rematch else "battle")
+        if b and b.get("id") == vid:
+            b["lives"] = max(0, int(b.get("lives", LIVES)) - 1)
+            _write(_state_path(paths), s)
+
+
+def finish(paths, vid: str, won: bool, rematch: bool = False) -> bool:
     """Records how the battle ended. False when this villain is no longer the one being fought."""
     state(paths)
+    slot = "rematch" if rematch else "battle"
     with _LOCK:
-        path = folder(paths) / "state.json"
-        s = _read(path)
-        if not vid or s.get("current") != vid or (s.get("battle") or {}).get("id") != vid:
+        s = _read(_state_path(paths))
+        if not vid or (s.get(slot) or {}).get("id") != vid:
             return False
-        s["captured" if won else "uncaptured"][vid] = s["day"]
-        s["done"] += 1
-        s["current"] = ""
-        s.pop("battle", None)
-        _write(path, s)
+        s.pop(slot)
+        if rematch:
+            if vid not in s["uncaptured"]:
+                return False
+            if won:
+                del s["uncaptured"][vid]
+                s["captured"][vid] = s["rematched"][vid] = s["day"]
+        else:
+            if s.get("current") != vid:
+                return False
+            s["captured" if won else "uncaptured"][vid] = s["day"]
+            s["done"] += 1
+            s["current"] = ""
+        _write(_state_path(paths), s)
         return True
 
 
@@ -175,6 +263,10 @@ GAMES = {
 }
 
 
+DIAGRAM = """A round may also carry "diagram" when the question is much easier to follow with a figure (shapes, angles, graphs, circuits, forces). The app draws it on a grid where x goes right and y goes UP, both 0 to 10: {"lines": [[x1, y1, x2, y2, "label or empty"]], "circles": [[x, y, r, "label or empty"]], "labels": [[x, y, "text"]]}. It must match the words exactly, including which way things point, and must not give the answer away. Leave it out when words are enough."""
+BUILD = """In a boss fight about a shape, distance, direction or position, the first round should also carry "build": the picture the student draws for themselves before answering (then give no diagram for that round). Grid as above: x is east, y is north, whole numbers 0 to 10. {"parts": [{"name": "boat", "icon": "⛵", "at": [1, 2]}], "lines": [[1, 2, 7, 2], [7, 2, 7, 10], [1, 2, 7, 10]], "right_angle": [7, 2]}  2 to 6 straight lines, each one whole side. 0 to 3 parts, each a single emoji with a one-word name, each sitting on the end of a line. right_angle is the corner with the right angle, or null. The words of the question must state every direction and position, so that only one picture is right."""
+
+
 class BadContent(ValueError):
     pass
 
@@ -186,13 +278,14 @@ def messages(villain: dict) -> list[dict]:
     else:
         what = "Choose the ONE game below that best suits this mistake, and write it.\n" + "\n".join(
             f'- "{k}" ({how}) data: {shape}' for k, (_, how, shape) in GAMES.items()) + '\nReply with JSON only: {"game": "the key", "data": {...}}'
+    extras = "No pictures can be shown, so everything needed must be in the words." if game == "imposters" else DIAGRAM + ("\n" + BUILD if game in ("boss", "") else "")
     return [{"role": "user", "content": f"""Write one short learning game for a 14-year-old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
 It is built around one mistake that examiners see students make:
 Topic: {villain.get('topic') or villain.get('lurks')}
 The mistake: {villain.get('trap')}
 How examiners explain it: {villain.get('note')}
 
-The game must make the student meet this exact mistake and beat it. New wording and numbers every time. No pictures or diagrams can be shown, so everything needed must be in the words. British English. Plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. Check every answer is right before you reply. Never say what the trick is in the questions.
+The game must make the student meet this exact mistake and beat it. New wording and numbers every time. {extras} British English. Plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. Check every answer is right before you reply. Never say what the trick is in the questions.
 
 {what}"""}]
 
@@ -213,6 +306,66 @@ def _index(x, n: int) -> int:
     if type(x) is not int or not 0 <= x < n:
         raise BadContent("index")
     return x
+
+
+def _num(x) -> float:
+    if type(x) not in (int, float) or not -1 <= x <= 11:
+        raise BadContent("coordinate")
+    return x
+
+
+def _diagram(d) -> dict:
+    out = {"lines": [], "circles": [], "labels": []}
+    for ln in d.get("lines") or []:
+        out["lines"].append([*map(_num, ln[:4]), str(ln[4])[:40] if len(ln) > 4 and ln[4] else ""])
+        if len(ln) < 4:
+            raise BadContent("line")
+    for c in d.get("circles") or []:
+        if len(c) < 3:
+            raise BadContent("circle")
+        out["circles"].append([*map(_num, c[:3]), str(c[3])[:40] if len(c) > 3 and c[3] else ""])
+    for t in d.get("labels") or []:
+        out["labels"].append([_num(t[0]), _num(t[1]), _text(t[2], 60)])
+    if not 1 <= sum(map(len, out.values())) <= 60:
+        raise BadContent("diagram")
+    return out
+
+
+def _build(d) -> dict:
+    lines = []
+    for ln in d["lines"]:
+        if len(ln) != 4 or any(type(n) is not int or not 0 <= n <= 10 for n in ln) or ln[:2] == ln[2:]:
+            raise BadContent("build line")
+        lines.append(list(ln))
+    ends = {tuple(x) for ln in lines for x in (ln[:2], ln[2:])}
+    edges = {frozenset((tuple(ln[:2]), tuple(ln[2:]))) for ln in lines}
+    if not 2 <= len(lines) <= 6 or len(edges) != len(lines) or len(ends) > 7:
+        raise BadContent("build lines")
+    parts = []
+    for part in d.get("parts") or []:
+        at = part["at"]
+        if not isinstance(at, list) or tuple(at) not in ends:
+            raise BadContent("part is not on the end of a line")
+        parts.append({"name": _text(part["name"], 24), "icon": _text(part["icon"], 12), "at": list(at)})
+    if len(parts) > 4:
+        raise BadContent("parts")
+    corner = d.get("right_angle")
+    if corner is not None and (not isinstance(corner, list) or tuple(corner) not in ends):
+        raise BadContent("right angle")
+    return {"lines": lines, "parts": parts, "right_angle": corner}
+
+
+def _extras(game: str, raw, out: dict) -> None:
+    """Carries each round's diagram (and a boss round's picture to build) into the checked content."""
+    if game == "escape":
+        if raw.get("diagram"):
+            out["diagram"] = _diagram(raw["diagram"])
+        return
+    for src, dst in zip(raw.get("rounds") or [], out.get("rounds") or []):
+        if game == "boss" and src.get("build"):
+            dst["build"] = _build(src["build"])
+        elif src.get("diagram"):
+            dst["diagram"] = _diagram(src["diagram"])
 
 
 def read_game(text: str, wanted: str = "") -> tuple[str, dict]:
@@ -263,6 +416,7 @@ def read_game(text: str, wanted: str = "") -> tuple[str, dict]:
             out = {"rounds": rounds}
         if "rounds" in out and not out["rounds"]:
             raise BadContent("rounds")
+        _extras(game, d, out)
         return game, out
     except BadContent:
         raise

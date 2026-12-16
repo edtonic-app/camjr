@@ -227,3 +227,17 @@ def test_only_villains_with_a_card_and_a_taunting_picture_are_published(two):
     assert [v["id"] for v in out["index"]["villains"]] == [got[0]["id"]]
     pid = out["index"]["villains"][0]["art"]["taunting"]
     assert list(out["files"]) == [pid] and len(pid) == 24
+
+
+def test_the_syllabus_unit_is_picked_with_the_game_and_published(two, monkeypatch):
+    monkeypatch.setattr(villains, "units", lambda lib: {s: ["Geometry", "Reading"] for s in ("MATH", "ENG", "SCI")})
+    vid = found(two)["Adds the sides"]["id"]
+    for v in villains.all_villains(two):
+        villains.save_card(two, v["id"], {"name": "V " + v["id"], "lurks": "Maths", "note": "N.", "character": "C."})
+    villains.set_game(two, vid, "duel")
+    n = len(villains.all_villains(two))
+    villains.pick_games(two, FakeAI({"games": {f"T{i + 1}": "boss" for i in range(n)}, "units": {f"T{i + 1}": "Geometry" for i in range(n)}}))
+    v = two.store.get("villain", vid)
+    assert v["game"] == "duel" and v["unit"] == "Geometry"
+    villains.set_art(two, vid, "taunting", b"face")
+    assert villains.to_publish(two)["index"]["villains"][0]["unit"] == "Geometry"

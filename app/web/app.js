@@ -75,6 +75,7 @@ function renderSide() {
   const studioApp = sh.role === "studio" && sh.role_fixed;
   const nav = (k) => `<button class="nav ${S.active === k ? "on" : ""}" data-nav="${k}" ${S.active === k ? 'aria-current="page"' : ""}>` +
     `<span class="nav-icon" aria-hidden="true">${GLYPH[k]}</span>${SCREENS[k]}` +
+    `${k === "practice" && Villains.dot() ? `<span class="vl-dot" title="A villain is waiting"></span>` : ""}` +
     `${k === (studioApp ? "library" : "review") && sh.review ? `<span class="count">${sh.review}</span>` : ""}</button>`;
   const learning = ["today", "curriculum", "practice", "preparation"];
   const account = ["family", "help", "settings"];       // credit usage and session history are reached from there
@@ -88,7 +89,7 @@ function renderSide() {
   const name = sh.name || "Learner";
   const group = (label, keys) => `${label ? `<div class="nav-group-label">${label}</div>` : ""}<nav class="nav-list">${keys.map(nav).join("")}</nav>`;
   const top = studioApp ? `<nav class="nav-list">${nav("library")}${nav("settings")}</nav>`
-    : group("", learning) + sideTutor() + sideTheme();
+    : group("", learning) + sideTutor() + sideTheme() + Villains.badgeHtml();
   const bottom = studioApp ? "" : sideCredits() + group("", account.concat(extraNav)) +
     `<div class="student-card"><div class="avatar">${esc(name.slice(0, 1).toUpperCase())}</div><div><strong>${esc(name)}</strong></div></div>`;
   $("#side").innerHTML = `<div class="brand"><svg class="mark" viewBox="0 0 160 160" width="34" height="34" role="img" aria-label="CamJr"><rect width="160" height="160" rx="36" fill="#1b7a74"/><path d="M117 56A44 44 0 1 0 117 104" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="122" cy="80" r="12" fill="#ffd95a"/></svg><div><strong>${esc(sh.app_name || "CamJr")}</strong></div></div>` +
@@ -445,7 +446,7 @@ function puPlanCard(d) {
 function puHome() {
   const d = S.practice;
   return `<div class="home-head"><div><h1>Power Up</h1><p class="page-desc">Your next session. Take as many as you like.</p></div>` +
-    `<button class="link-btn" data-pu-manage>Manage on my own</button></div><div class="pu-layout"><div class="vl-col">${puMeter(d.meter)}<div id="vl-slot">${Villains.cardHtml()}</div></div>${puPlanCard(d)}</div>`;
+    `<button class="link-btn" data-pu-manage>Manage on my own</button></div><div class="pu-layout"><div class="vl-col">${puMeter(d.meter)}<div id="vl-slot">${Villains.cardHtml()}</div></div>${puPlanCard(d)}</div><section id="vl-coll">${Villains.collHtml()}</section>`;
 }
 function puManage() {
   const d = S.practice;
@@ -804,7 +805,7 @@ function onEvent(name, payload) {
   let p = null; try { p = payload ? JSON.parse(payload) : null; } catch (e) { p = payload; }
   if (name === "shell") {
     S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide(); renderTop(); showUpdateBox();
-    if (S.active === "practice") load("practice");
+    if (S.active === "practice") load("practice"); else Villains.refresh();
   } else if (name === "progress") {
     showProgress(p);
   } else if (name === "villain") {
@@ -836,6 +837,7 @@ function boot() {
     renderSide(); renderTop();
     loadWallet();
     await go("today", { fromApp: true });
+    Villains.refresh();
     document.body.dataset.ready = "1";
     api("ready");
   });

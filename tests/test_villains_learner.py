@@ -27,15 +27,6 @@ def paths(tmp_path):
     return SimpleNamespace(root=tmp_path)
 
 
-def fight(paths, won, day):
-    s = V.state(paths, day)
-    V.keep_battle(paths, s["current"], "boss", {})
-    path = V.folder(paths) / "state.json"
-    s = json.loads(path.read_text())
-    assert s["battle"]["id"] == s["current"]
-    return s["current"]
-
-
 def test_nothing_shows_until_villains_are_published(paths):
     assert V.card(paths) is None
 
@@ -141,7 +132,7 @@ def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypa
     monkeypatch.setattr(web_api, "lesson_mode", lambda: True)
     B = webshell.Bridge
     me = SimpleNamespace(ctx=SimpleNamespace(db=SimpleNamespace(paths=paths), settings={}), send=lambda name, p=None: sent.append((name, p)))
-    for name in ("api_villain_card", "api_villain_end", "_battle_payload", "_villain_work", "_villain_arrived"):
+    for name in ("api_villain_card", "api_villain_end", "_remedial_done", "_battle_payload", "_villain_work", "_villain_arrived"):
         setattr(me, name, getattr(B, name).__get__(me))
     me._villain_done = SimpleNamespace(emit=me._villain_arrived)
     v = V.current(paths)
@@ -151,3 +142,76 @@ def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypa
     assert B.api_villain_tackle(me)["ready"]["content"] == out["ready"]["content"]        # coming back costs nothing
     after = B.api_villain_end(me, v["id"], True)
     assert after["done"] == 1 and after["caught"] == 1
+
+
+def battle(paths, won, rematch=False, vid=None):
+    vid = vid or V.current(paths)["id"]
+    V.keep_battle(paths, vid, "boss", {}, rematch)
+    assert V.finish(paths, vid, won, rematch)
+    return vid
+
+
+def test_a_villain_that_got_away_can_be_caught_later_for_half_xp_outside_the_ten(paths):
+    publish(paths)
+    battle(paths, won=True)
+    assert V.standing(paths)["xp"] == 50
+    lost = battle(paths, won=False)
+    battle(paths, won=False, rematch=True, vid=lost)
+    assert lost in V.state(paths)["uncaptured"]
+    battle(paths, won=True, rematch=True, vid=lost)
+    s = V.state(paths)
+    assert lost in s["captured"] and lost not in s["uncaptured"] and s["done"] == 2
+    assert V.standing(paths)["xp"] == 75
+    assert V.rematchable(paths, lost) is None
+
+
+def test_lives_stay_lost_when_she_leaves_and_comes_back(paths):
+    publish(paths)
+    vid = V.current(paths)["id"]
+    V.keep_battle(paths, vid, "boss", {})
+    V.lose_life(paths, vid)
+    V.lose_life(paths, vid)
+    assert V.battle_for(paths, vid)["lives"] == 1
+
+
+def test_the_decks_are_by_subject_in_unit_rows_and_only_a_caught_card_carries_its_note(paths):
+    publish(paths)
+    won, lost = battle(paths, True), battle(paths, False)
+    assert V.card(paths)["decks"] == [{"code": "MATH", "name": "Mathematics", "captured": 1, "uncaptured": 1}]
+    got = V.deck(paths, "MATH", "captured")
+    assert got[0]["topic"] == "Pythagoras" and got[0]["cards"][0]["note"] == "Square first."
+    assert "note" not in V.deck(paths, "MATH", "uncaptured")[0]["cards"][0]
+    assert V.deck(paths, "ENG", "captured") == []
+
+
+def test_ranks(paths):
+    publish(paths, 15)
+    s = {"captured": {f"v{i:02}": "d" for i in range(10)}, "rematched": {}}
+    assert V.standing(paths, s) == {"xp": 500, "rank": "Tracker", "floor": 500, "next": "Hunter", "next_at": 1500, "caught": 10}
+
+
+BUILD = {"parts": [{"name": "boat", "icon": "⛵", "at": [1, 1]}], "lines": [[1, 1, 7, 1], [7, 1, 7, 9], [1, 1, 7, 9]], "right_angle": [7, 1]}
+
+
+def boss_with(**extra):
+    return json.dumps({"game": "boss", "data": {"rounds": [GOOD["boss"]["rounds"][0] | extra]}})
+
+
+def test_a_picture_to_build_and_a_diagram_are_kept():
+    assert V.read_game(boss_with(build=BUILD))[1]["rounds"][0]["build"] == BUILD
+    d = {"lines": [[0, 0, 4, 0, "4 cm"]], "labels": [[2, 3, "A"]]}
+    assert V.read_game(boss_with(diagram=d))[1]["rounds"][0]["diagram"]["lines"] == [[0, 0, 4, 0, "4 cm"]]
+    esc = V.read_game(json.dumps({"game": "escape", "data": GOOD["escape"] | {"diagram": d}}))[1]
+    assert esc["diagram"]["labels"] == [[2, 3, "A"]]
+
+
+@pytest.mark.parametrize("extra", [
+    {"build": BUILD | {"parts": [{"name": "boat", "icon": "⛵", "at": [5, 5]}]}},
+    {"build": BUILD | {"lines": [[1, 1, 1, 1], [1, 1, 2, 2]]}},
+    {"build": BUILD | {"right_angle": [9, 9]}},
+    {"diagram": {"lines": [[0, 0, 400, 0]]}},
+    {"diagram": {"labels": [["x", 1, "A"]]}},
+])
+def test_a_picture_that_cannot_be_drawn_is_refused(extra):
+    with pytest.raises(V.BadContent):
+        V.read_game(boss_with(**extra))

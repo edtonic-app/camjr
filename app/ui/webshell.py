@@ -444,32 +444,53 @@ class Bridge(QObject):
             import threading
             self._villain_art_busy = True
             threading.Thread(target=self._villain_work, args=(v, False), daemon=True).start()
+        if out:
+            out["dot"] = out["state"] == "ready" and not (out["tried"] and self._remedial_done())
         return out
 
-    def api_villain_tackle(self):
-        """Starts, or comes back to, the battle with today's villain. The answer arrives as a "villain" event."""
+    def _remedial_done(self) -> bool:
+        """True once today's Remedial Plan has had at least one session, or there is no plan today."""
+        from app.core import mistakes, powerplan
+        try:
+            return powerplan.number(self.ctx.settings) > 1 or not powerplan.build(mistakes.every(self.ctx.db))
+        except Exception as exc:  # noqa: BLE001 - the dot must never break Power Up
+            log_error("The Power Up dot could not be worked out", exc)
+            return True
+
+    def api_villain_deck(self, subject, kind):
+        from app.core import villains
+        return villains.deck(self.ctx.db.paths, str(subject), str(kind))
+
+    def api_villain_tackle(self, vid=None):
+        """Starts, or comes back to, a battle: today's villain, or a rematch with one that got away.
+        The answer arrives as a "villain" event."""
         import threading
 
         from app.core import villains
         paths = self.ctx.db.paths
-        v = villains.current(paths)
+        rematch = bool(vid)
+        v = villains.rematchable(paths, str(vid)) if rematch else villains.current(paths)
         if not v:
-            raise Notice("There is no villain waiting right now.")
-        battle = villains.state(paths).get("battle")
-        if battle and battle.get("id") == v["id"]:
-            return {"ready": self._battle_payload(v, battle["game"], battle["content"])}
-        if not getattr(self, "_villain_busy", False):
-            self._villain_busy = True
-            threading.Thread(target=self._villain_work, args=(v, True), daemon=True).start()
-        return {"ready": None}
+            raise Notice("That villain isn't waiting any more.")
+        if not rematch:
+            villains.mark_tried(paths)
+        battle = villains.battle_for(paths, v["id"], rematch)
+        if battle:
+            return {"id": v["id"], "ready": self._battle_payload(v, battle, rematch)}
+        busy = self.__dict__.setdefault("_villain_busy_ids", set())
+        if v["id"] not in busy:
+            busy.add(v["id"])
+            threading.Thread(target=self._villain_work, args=(v, True, rematch), daemon=True).start()
+        return {"id": v["id"], "ready": None}
 
-    def _battle_payload(self, v, game, content):
+    def _battle_payload(self, v, battle, rematch):
         from app.core import villains
-        name, how, _ = villains.GAMES[game]
-        return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": game, "game_name": name, "how": how,
-                "content": content, "art": villains.art(self.ctx.db.paths, v)}
+        name, how, _ = villains.GAMES[battle["game"]]
+        return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": battle["game"], "game_name": name, "how": how,
+                "content": battle["content"], "lives": battle.get("lives", villains.LIVES), "rematch": rematch,
+                "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v)}
 
-    def _villain_work(self, v, battle):
+    def _villain_work(self, v, battle, rematch=False):
         """Background thread: network and the villains' own files only."""
         from app.core import villains
         from app.premium.client import PremiumError, client_for
@@ -484,8 +505,12 @@ class Bridge(QObject):
                     raise
             if battle:
                 game, content = villains.write_battle(client, v, tutor_level(self.ctx.settings))
-                villains.keep_battle(paths, v["id"], game, content)
-                out["ready"] = self._battle_payload(v, game, content)
+                villains.keep_battle(paths, v["id"], game, content, rematch)
+                kept = villains.battle_for(paths, v["id"], rematch)
+                if kept:
+                    out["ready"] = self._battle_payload(v, kept, rematch)
+                else:
+                    out["error"] = "That villain isn't waiting any more."
         except PremiumError as exc:
             out["error"] = "Your credits are used up." if exc.code == "no_credits" else str(exc)
         except villains.BadContent:
@@ -500,16 +525,21 @@ class Bridge(QObject):
 
     def _villain_arrived(self, out):
         if out.pop("battle"):
-            self._villain_busy = False
+            self.__dict__.setdefault("_villain_busy_ids", set()).discard(out["id"])
             self.send("villain", out)
         else:
             self._villain_art_busy = False
             if "error" not in out:
                 self.send("villain_art", {})
 
-    def api_villain_end(self, vid, won):
+    def api_villain_miss(self, vid, rematch=False):
         from app.core import villains
-        villains.finish(self.ctx.db.paths, str(vid), bool(won))
+        villains.lose_life(self.ctx.db.paths, str(vid), bool(rematch))
+        return True
+
+    def api_villain_end(self, vid, won, rematch=False):
+        from app.core import villains
+        villains.finish(self.ctx.db.paths, str(vid), bool(won), bool(rematch))
         return self.api_villain_card()
 
     def api_villain_report(self, vid, reason):
@@ -523,7 +553,7 @@ class Bridge(QObject):
         v = villains.all_villains(paths).get(str(vid))
         if not v:
             return False
-        battle = villains.state(paths).get("battle") or {}
+        battle = villains.battle_for(paths, v["id"]) or villains.battle_for(paths, v["id"], True) or {}
         text = f"Villain: {v['name']} | {battle.get('game', '')} | {str(reason)[:120]} | {json.dumps(battle.get('content') or {}, ensure_ascii=False)}"
         client = client_for(self.ctx)
 
