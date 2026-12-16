@@ -687,6 +687,7 @@ class StudioApi:
         self.lib.store.refresh()
         out = villains.screen(self.lib)
         choice = modelchoice.get(self.lib)
+        out["models"], out["model"] = modelchoice.MODELS, modelchoice.of(choice, "villain").get("model") or ""
         out["find_cost"] = round(sum(modelchoice.rupees(choice, "villain", "", 75 * n + 600, 45 * n + 1500)
                                      for n in out["mistakes"].values()), 1)
         waiting = sum(v["status"] == "kept" and not v["card"] for v in out["villains"])
@@ -709,25 +710,28 @@ class StudioApi:
     @needs("process")
     def do_find_villains(self):
         return self._villain_job("Finding traps", lambda p: villains.find(self.lib, self._ai(), progress=p),
-                                 lambda got: f"{got['new']} trap(s) on the shortlist.")
+                                 lambda got: f"{got['new']} new villain(s).")
 
     @needs("process")
     def do_write_villain_cards(self):
         return self._villain_job("Writing villain cards", lambda p: villains.write_cards(self.lib, self._ai(), progress=p),
-                                 lambda got: f"{got['written']} card(s) drafted for you to check.")
+                                 lambda got: f"{got['written']} card(s) written and approved.")
 
     @needs("approve")
     def do_decide_villain(self, vid: str, status: str):
         villains.decide(self.lib, vid, status)
         return True
 
-    @needs("approve")
-    def do_merge_villains(self, ids: list):
-        return villains.merge(self.lib, [str(i) for i in ids])
+    @needs("settings")
+    def do_save_villain_model(self, model: str):
+        jobs = modelchoice.get(self.lib)
+        jobs["villain"] = modelchoice.of(jobs, "villain") | {"model": str(model)}
+        modelchoice.save(self.lib, jobs)
+        return True
 
     @needs("approve")
-    def do_save_villain_card(self, vid: str, card: dict, approve: bool = False):
-        villains.save_card(self.lib, vid, card, bool(approve))
+    def do_save_villain_card(self, vid: str, card: dict):
+        villains.save_card(self.lib, vid, card)
         return True
 
     @needs("approve")

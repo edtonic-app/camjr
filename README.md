@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.51.2** - Studio: villains and cards are auto-approved (Unapprove to drop one), three copyable art prompts per card, model picker on the Villain Cards screen. Studio installer published.
 - **0.51.1** - Studio: Find traps sends the mistakes in batches of 80 and halves a batch whose answer is cut off. Studio installer published.
 - **0.51.0** - Studio: Villain Cards. Traps are grouped from the examiner report mistakes and counted by exam series; the owner keeps, rejects or merges them and approves the drafted cards. New server task `villain` (run "Deploy credits server"). Nothing reaches learners yet. Studio installer published.
 - **0.50.0** - Updates and the tutor voice download now come from the public installers-only repository `edtonic-app/camjr-releases`, so the code repository can be made private. Releases are published to both repositories; the build machine can be switched with the repository variable `BUILD_RUNNER`. Studio installer published.

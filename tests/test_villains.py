@@ -49,9 +49,18 @@ def test_rarity_follows_the_bands(two):
         villains.save_bands(two, 5, 4)
 
 
-def test_finding_again_keeps_what_the_owner_decided(two):
-    got = found(two, traps(("Adds the sides", [1]), ("Leaves out units", [2]), ("Other", [3])))
-    villains.decide(two, got["Adds the sides"]["id"], "kept")
+def test_every_trap_found_is_a_villain(two):
+    assert {v["status"] for v in found(two).values()} == {"kept"}
+
+
+def test_traps_from_the_old_shortlist_are_villains_now(two):
+    vid = found(two)["Adds the sides"]["id"]
+    two.store.write("villain", vid, {"status": "found"}, action="as 0.51.1 left it")
+    assert next(v for v in villains.screen(two)["villains"] if v["id"] == vid)["status"] == "kept"
+
+
+def test_finding_again_leaves_villains_and_unapproved_traps_as_they_are(two):
+    got = found(two, traps(("Adds the sides", [1]), ("Leaves out units", [2])))
     villains.decide(two, got["Leaves out units"]["id"], "rejected")
 
     def ai(task, messages, **_):
@@ -66,15 +75,8 @@ def test_finding_again_keeps_what_the_owner_decided(two):
 
 def test_a_reply_with_nothing_in_it_changes_nothing(two):
     found(two)
-    out = villains.find(two, FakeAI(traps()))
-    assert out["failed"] and len(villains.screen(two)["villains"]) == 2
-
-
-def test_merge_puts_the_proof_together(two):
-    got = found(two, traps(("Adds the sides", [1]), ("Sums lengths", [3])))
-    villains.merge(two, [v["id"] for v in got.values()])
-    left = villains.screen(two)["villains"]
-    assert len(left) == 1 and left[0]["series"] == ["March 2026", "May 2026"]
+    villains.find(two, FakeAI(traps()))
+    assert len(villains.screen(two)["villains"]) == 2
 
 
 def test_a_removed_report_no_longer_counts(two):
@@ -85,19 +87,17 @@ def test_a_removed_report_no_longer_counts(two):
     assert add["series"] == ["May 2026"]
 
 
-def test_cards_are_drafted_only_for_kept_villains_and_approved_by_hand(two):
+def test_cards_are_written_approved_with_three_art_prompts(two):
     got = found(two)
     vid = got["Adds the sides"]["id"]
-    villains.decide(two, vid, "kept")
+    villains.decide(two, got["Leaves out units"]["id"], "rejected")
     card = {"name": "The Adder", "lurks": "Pythagoras", "note": "Square first.", "character": "A hooded figure."}
     out = villains.write_cards(two, FakeAI({"cards": [{"id": vid} | card, {"id": got["Leaves out units"]["id"]} | card]}))
     assert out["written"] == 1
+    assert two.store.get("villain", vid)["card_approved"]
     v = next(x for x in villains.screen(two)["villains"] if x["id"] == vid)
-    assert v["card"] == card and not v["approved"]
-    villains.save_card(two, vid, card, approve=True)
-    assert next(x for x in villains.screen(two)["villains"] if x["id"] == vid)["approved"]
-    villains.save_card(two, vid, card | {"note": "Changed."})
-    assert not next(x for x in villains.screen(two)["villains"] if x["id"] == vid)["approved"], "an edit needs approving again"
+    assert [p["label"] for p in v["prompts"]] == ["Taunting", "Hurt", "Defeated"]
+    assert all("A hooded figure." in p["text"] for p in v["prompts"])
 
 
 def test_two_villains_cannot_share_a_name(two):

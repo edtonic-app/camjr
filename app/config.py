@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.51.1"
+APP_VERSION = "0.51.2"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,9 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.51.2": [
+        "Studio: villains and their cards are approved automatically, each card has three art prompts to copy, and you choose the AI model on the Villain Cards screen.",
+    ],
     "0.51.1": [
         "Studio: Find traps works with many examiner reports. It was stopping with 'the reply was cut off'.",
     ],

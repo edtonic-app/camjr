@@ -4,8 +4,9 @@
   reports, by their numbers: every trap is made of real lines, and each line keeps its series, paper and question.
 * **Counting** is done by code: the number of different exam series among a trap's lines. Rarity follows from that
   count and the bands, so neither is ever the AI's opinion.
-* **Picking** is the owner's: keep, reject or merge. A kept trap is a villain.
-* **The card** (name, lurks in, examiner note, character idea) is drafted by the AI, then edited and approved here.
+* **Every trap is a villain, and every card is approved as it is written.** The owner unapproves what they don't want.
+* **The card** (name, lurks in, examiner note, character idea) is drafted by the AI and can be edited here. The three
+  art prompts are made from the character idea, for the owner to paste into any image AI.
 
 Nothing in this module reaches a learner.
 """
@@ -24,6 +25,23 @@ BANDS = {"rare": 4, "legendary": 7}               # series from which a villain 
 RARITY = ("Common", "Rare", "Legendary")
 CARD = {"name": 40, "lurks": 60, "note": 500, "character": 500}      # field -> most characters
 WRITE_AT_ONCE = 10
+
+ART = """Original anime-style character illustration for a collectible card, for teenagers aged 14. Threatening, confident and a little mysterious, never childish, never gory.
+
+Character and setting: {character} This villain is called {name} and lurks in {lurks}.
+
+Moment: {moment}
+
+Sharp angular linework, cel shading, strong contrast, dark moody lighting with one coloured rim light, a detailed background. Landscape picture, 5:4, subject centred, bottom fifth kept calm. No text, letters, numbers, logos, watermarks or borders. Not based on any existing character, franchise or card game. No real person."""
+MOMENTS = [("Taunting", "Full strength, taunting the viewer. Low-angle three-quarter pose, glowing eyes, a smug or menacing expression.", ""),
+           ("Hurt", "Just been hit. Staggering back, one arm raised to guard, the glow flickering, cracks of light across the body, angry and surprised.", " Keep exactly the same character, costume, setting, colours and style as the attached taunting picture."),
+           ("Defeated", "Beaten. Down on one knee, head bowed, the glow almost out, body breaking apart into drifting sparks. No blood.", " Keep exactly the same character, costume, setting, colours and style as the attached taunting picture.")]
+
+
+def art_prompts(card: dict) -> list[dict]:
+    if not card:
+        return []
+    return [{"label": label, "text": ART.format(moment=moment + same, **card)} for label, moment, same in MOMENTS]
 
 FINDER = """Below are mistakes that students made in Cambridge Checkpoint {subject} exams, taken from examiners' reports.
 Each line has a number. Group the lines that are the SAME TRAP: the same wrong move, tempting for the same reason, so
@@ -96,15 +114,20 @@ def rarity(series: int, b: dict) -> str:
     return RARITY[2] if series >= b["legendary"] else RARITY[1] if series >= b["rare"] else RARITY[0]
 
 
+def _as_now(v: dict) -> dict:
+    """Traps saved by 0.51.0 and 0.51.1 waited on a shortlist: they are villains now."""
+    return v | {"status": "kept"} if v.get("status") == "found" else v
+
+
 def all_villains(lib: Library) -> list[dict]:
-    return [v for v in lib.store.all("villain") if not v.get("deleted")]
+    return [_as_now(v) for v in lib.store.all("villain") if not v.get("deleted")]
 
 
 def require(lib: Library, vid: str) -> dict:
     v = lib.store.get("villain", vid)
     if not v or v.get("deleted"):
         raise LibraryError("That trap is gone.")
-    return v
+    return _as_now(v)
 
 
 def mistakes(lib: Library) -> dict[str, list[dict]]:
@@ -176,13 +199,13 @@ def _batch(subject: str, batch: list[dict], on_file: list[dict], ai) -> float:
 
 def find_subject(lib: Library, subject: str, lines: list[dict], ai, progress=lambda t: None) -> dict:
     existing = [v for v in all_villains(lib) if v["subject"] == subject]
-    # an undecided trap is found afresh each time; kept and rejected ones are the owner's and stay
-    decided = [v for v in existing if v["status"] != "found"]
+    decided = existing                    # villains and unapproved traps stay; only mistakes in neither are looked at
     used = {_key(x) for v in decided for x in v["lines"]}
     todo = [x for x in lines if _key(x) not in used]
     if not todo:
         return {"new": 0, "cost_inr": 0.0, "failed": []}
     on_file = [{"id": v["id"], "trap": v["trap"], "status": v["status"], "more": []} for v in decided]
+    added = []
     queue = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
     finished, spent, problems = 0, 0.0, []
     while queue:
@@ -202,16 +225,15 @@ def find_subject(lib: Library, subject: str, lines: list[dict], ai, progress=lam
     traps = [t for t in on_file if "id" not in t]
     grown = [t for t in on_file if "id" in t and t["more"]]
     if not traps and not grown:
+        if decided and not problems:
+            return {"new": 0, "cost_inr": spent, "failed": []}
         raise LibraryError(problems[0] if problems else f"{SUBJECTS[subject]}: the AI found no traps. Nothing was changed.")
-    for v in existing:
-        if v["status"] == "found":
-            lib.store.write("villain", v["id"], {"deleted": True}, action="found again")
     by_id = {v["id"]: v for v in decided}
     for t in grown:
         lib.store.write("villain", t["id"], {"lines": by_id[t["id"]]["lines"] + t["more"]}, action="more proof found")
     for t in traps:
         lib.store.write("villain", new_id("V"), {"trap": t["trap"], "topic": t["topic"], "lines": t["more"], "subject": subject,
-                                                 "status": "found", "card": {}, "card_approved": "", "deleted": False},
+                                                 "status": "kept", "card": {}, "card_approved": "", "deleted": False},
                         action="trap found")
     failed = [f"{problems[0]} Some {SUBJECTS[subject]} mistakes were not looked at."] if problems else []
     return {"new": len(traps), "cost_inr": spent, "failed": failed}
@@ -233,31 +255,10 @@ def find(lib: Library, ai, *, progress=lambda t: None) -> dict:
 
 
 def decide(lib: Library, vid: str, status: str) -> None:
-    if status not in ("found", "kept", "rejected"):
-        raise LibraryError("Choose keep or reject.")
+    if status not in ("kept", "rejected"):
+        raise LibraryError("Choose approve or unapprove.")
     require(lib, vid)
-    lib.store.write("villain", vid, {"status": status}, action={"found": "back on the shortlist"}.get(status, status))
-
-
-def merge(lib: Library, ids: list[str]) -> str:
-    chosen = [require(lib, i) for i in dict.fromkeys(ids)]
-    if len(chosen) < 2:
-        raise LibraryError("Tick two or more traps to merge.")
-    if len({v["subject"] for v in chosen}) > 1:
-        raise LibraryError("Traps from different subjects cannot be merged.")
-    # a kept one keeps its card; otherwise the one with most proof keeps its wording
-    first = max(chosen, key=lambda v: (v["status"] == "kept", len(v["lines"])))
-    lines, seen = [], set()
-    for v in [first] + [x for x in chosen if x["id"] != first["id"]]:
-        for x in v["lines"]:
-            if _key(x) not in seen:
-                seen.add(_key(x))
-                lines.append(x)
-    lib.store.write("villain", first["id"], {"lines": lines}, action="merged")
-    for v in chosen:
-        if v["id"] != first["id"]:
-            lib.store.write("villain", v["id"], {"deleted": True}, action=f"merged into {first['id']}")
-    return first["id"]
+    lib.store.write("villain", vid, {"status": status}, action="approved" if status == "kept" else "unapproved")
 
 
 def write_cards(lib: Library, ai, *, progress=lambda t: None) -> dict:
@@ -287,15 +288,15 @@ def write_cards(lib: Library, ai, *, progress=lambda t: None) -> dict:
                 continue
             ids.discard(e["id"])
             taken.append(card["name"])
-            lib.store.write("villain", e["id"], {"card": card, "card_approved": ""}, action="card drafted")
+            lib.store.write("villain", e["id"], {"card": card, "card_approved": now()}, action="card written")
             written += 1
         if ids:
             failed.append(f"{len(ids)} card(s) came back incomplete. Press Write cards again.")
     return {"written": written, "failed": failed}
 
 
-def save_card(lib: Library, vid: str, card: dict, approve: bool = False) -> None:
-    v = require(lib, vid)
+def save_card(lib: Library, vid: str, card: dict) -> None:
+    require(lib, vid)
     clean = {k: _words(card.get(k), most) for k, most in CARD.items()}
     empty = [k for k, x in clean.items() if not x]
     if empty:
@@ -303,10 +304,7 @@ def save_card(lib: Library, vid: str, card: dict, approve: bool = False) -> None
     for other in all_villains(lib):
         if other["id"] != vid and other["status"] == "kept" and (other.get("card") or {}).get("name", "").lower() == clean["name"].lower():
             raise LibraryError(f"Another villain is already called {clean['name']}.")
-    if approve and v["status"] != "kept":
-        raise LibraryError("Keep this trap as a villain first.")
-    lib.store.write("villain", vid, {"card": clean, "card_approved": now() if approve else ""},
-                    action="card approved" if approve else "card edited")
+    lib.store.write("villain", vid, {"card": clean, "card_approved": now()}, action="card edited")
 
 
 def _where(line: dict) -> str:
@@ -325,7 +323,7 @@ def screen(lib: Library) -> dict:
         out.append({"id": v["id"], "subject": v["subject"], "trap": v["trap"], "topic": v["topic"], "status": v["status"],
                     "series": series, "rarity": rarity(len(series), b) if series else "",
                     "lines": [{"where": _where(x), "text": x["text"]} for x in lines],
-                    "card": v.get("card") or {}, "approved": bool(v.get("card_approved"))})
+                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {})})
     out.sort(key=lambda v: (v["subject"], -len(v["series"]), -len(v["lines"]), v["trap"]))
     found = mistakes(lib)
     return {"villains": out, "bands": b, "series": [f"{r['series']} {r['year']}" for r in reversed(reports)],
