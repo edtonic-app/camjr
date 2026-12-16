@@ -146,3 +146,8 @@ table.cover { min-width: 860px; }
 table.cover td, table.cover th { white-space: nowrap; vertical-align: middle; }
 .chip { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 5px; padding: 3px 5px; margin-right: 3px; color: #8E99B4; border: 1px dashed #39445F; }
 .chip.held { background: var(--emerald); color: #06140E; border: 1px solid var(--emerald); }
+
+/* villain cards: rarity */
+.badge.b-common { background: #6b4a2b; color: #f0c9a0; }
+.badge.b-rare { background: #3a4254; color: #dbe4f5; }
+.badge.b-legendary { background: #5c4a0c; color: #ffd95a; }

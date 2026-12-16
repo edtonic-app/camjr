@@ -21,7 +21,7 @@ const TOKEN_SECONDS = 30 * 86400;          // the user is checked against the li
 const IST = 19800;                          // the cap and the monthly totals go by Indian time
 const TASKS = { extract: 'process', mapping: 'process', generate: 'process', maths_test: 'process',
   prompt_test: 'prompts_edit', simulate: 'persona_edit',
-  notes: 'process', notes_check: 'process', exam_style: 'process', exam_report: 'process',
+  notes: 'process', notes_check: 'process', exam_style: 'process', exam_report: 'process', villain: 'process',
   quick_ref: 'process', quick_ref_check: 'process', plain_words: 'process' };
 const MAX_OUT = 32000;
 

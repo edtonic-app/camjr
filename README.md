@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.51.0** - Studio: Villain Cards. Traps are grouped from the examiner report mistakes and counted by exam series; the owner keeps, rejects or merges them and approves the drafted cards. New server task `villain` (run "Deploy credits server"). Nothing reaches learners yet. Studio installer published.
 - **0.50.0** - Updates and the tutor voice download now come from the public installers-only repository `edtonic-app/camjr-releases`, so the code repository can be made private. Releases are published to both repositories; the build machine can be switched with the repository variable `BUILD_RUNNER`. Studio installer published.
 - **0.49.1** - Studio: an examiner report whose headings break across lines gave Mathematics only; all three subjects are now found, and a listed section that cannot be found stops the upload. Studio installer published.
 - **0.49.0** - Studio: new Examiner Reports screen for Cambridge end of series reports; their points go into lesson notes and exam style. Run "Deploy credits server". Studio installer published.

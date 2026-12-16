@@ -5,7 +5,7 @@ const S = { view: "overview", boot: null, subject: "", rid: null, item: null, pa
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
 const $ = (s, el = document) => el.querySelector(s);
@@ -884,7 +884,65 @@ async function reportsView(main) {
     ${list.map(card).join("") || `<div class="card empty">No report yet. Upload the whole PDF as Cambridge gives it.</div>`}`;
 }
 
-const VIEWS = { reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+// ------------------------------------------------------------------ villain cards
+const VTABS = [["found", "Shortlist"], ["kept", "Villains"], ["rejected", "Rejected"]];
+async function villainsView(main) {
+  const d = await api("villains");
+  if (!d || S.view !== "villains") return;
+  S.vd = d;
+  const tab = S.vtab ||= "found", subject = S.vsubject ||= "";
+  const inSubject = d.villains.filter((v) => !subject || v.subject === subject);
+  const list = inSubject.filter((v) => v.status === tab);
+  const kept = d.villains.filter((v) => v.status === "kept");
+  const total = Object.values(d.mistakes).reduce((a, b) => a + b, 0);
+  const unwritten = kept.filter((v) => !v.card.name).length;
+  const proof = (v) => branch(`vl:${v.id}`, "See the proof", v.lines.map((x) => `<div class="small" style="margin:6px 0"><b>${esc(x.where)}</b><div>✗ ${esc(x.text)}</div></div>`).join(""),
+    { count: `${v.lines.length}` });
+  const count = (v) => v.series.length ? `${badge(v.rarity.toLowerCase(), v.rarity)} <span class="small muted">Spotted in ${v.series.length} exam series: ${v.series.map(esc).join(", ")}</span>`
+    : `<span class="small muted">Its reports have been removed</span>`;
+  const field = (v, k, label, rows) => `<label class="small muted" for="vc-${esc(v.id)}-${k}">${label}</label>${rows
+    ? `<textarea id="vc-${esc(v.id)}-${k}" data-vf rows="${rows}" style="width:100%">${esc(v.card[k] || "")}</textarea>`
+    : `<input id="vc-${esc(v.id)}-${k}" data-vf style="width:100%" value="${esc(v.card[k] || "")}">`}`;
+  const cardForm = (v) => !v.card.name ? `<p class="small muted">No card yet. Press “Write cards” at the top.</p>`
+    : `${field(v, "name", "Villain's name")}${field(v, "lurks", "Lurks in")}${field(v, "note", "Examiner note (the student sees this after beating the villain)", 4)}${field(v, "character", "Character, for the artist", 4)}
+      ${can("approve") ? `<div class="bar" style="margin-top:8px"><button class="btn" data-act="villain-save" data-id="${esc(v.id)}">Save</button>
+      <button class="btn gold" data-act="villain-approve" data-id="${esc(v.id)}">${v.approved ? "Save and approve again" : "Approve card"}</button></div>` : ""}`;
+  const buttons = (v) => !can("approve") ? "" : v.status === "found"
+    ? `<button class="btn gold" data-act="villain-keep" data-id="${esc(v.id)}">Keep</button><button class="btn" data-act="villain-reject" data-id="${esc(v.id)}">Reject</button>`
+    : `<button class="btn" data-act="villain-back" data-id="${esc(v.id)}">Back to shortlist</button>`;
+  const row = (v) => `<div class="card" data-villain="${esc(v.id)}"><div class="bar">
+      ${can("approve") && tab !== "rejected" ? `<input type="checkbox" data-merge value="${esc(v.id)}" aria-label="Tick to merge">` : ""}
+      <b class="c-${esc(v.subject)}">${esc(subjectName(v.subject))}</b><span class="muted small">${esc(v.topic)}</span>
+      ${tab === "kept" ? (v.approved ? `<span class="chip held">Card approved</span>` : v.card.name ? `<span class="chip">Card to check</span>` : `<span class="chip">No card yet</span>`) : ""}
+      <span class="grow"></span>${buttons(v)}</div>
+    <h2 style="margin:8px 0 6px">${esc(tab === "kept" && v.card.name ? v.card.name : v.trap)}</h2>
+    ${tab === "kept" && v.card.name ? `<p class="small" style="margin:0 0 6px">${esc(v.trap)}</p>` : ""}
+    <div>${count(v)}</div>${proof(v)}
+    ${tab === "kept" ? branch(`vc:${v.id}`, "The card", cardForm(v), { open: !!v.card.name && !v.approved }) : ""}</div>`;
+  const empty = { found: d.villains.length ? "Nothing left on the shortlist here." : "No traps yet. Press “Find traps” and Studio will go through the mistakes from your examiner reports.",
+    kept: "No villains yet. Keep a trap from the Shortlist and it appears here.", rejected: "Nothing rejected." };
+  main.innerHTML = `<div class="bar"><h1>Villain Cards</h1><span class="muted small">${kept.length} villain${kept.length === 1 ? "" : "s"} kept · ${kept.filter((v) => v.approved).length} cards approved</span><span class="grow"></span>
+      ${can("process") && unwritten ? `<button class="btn gold" data-act="villains-write" data-n="${unwritten}">Write cards (${unwritten})</button>` : ""}
+      ${can("process") ? `<button class="btn${d.villains.length ? "" : " gold"}" data-act="villains-find">${d.villains.length ? "Find traps again" : "Find traps"}</button>` : ""}</div>
+    <p class="muted small">${total ? `${total.toLocaleString("en-IN")} mistakes read from ${d.series.length} report${d.series.length === 1 ? "" : "s"}: ${d.series.map(esc).join(", ")}.` : "No examiner report has been read yet."} Nothing here reaches students yet.</p>
+    <div class="bar">${VTABS.map(([k, w]) => `<button class="btn${k === tab ? " gold" : " ghost"}" data-act="villain-tab" data-id="${k}">${w} (${inSubject.filter((v) => v.status === k).length})</button>`).join("")}
+      <select id="v-subject" aria-label="Subject">${opt("", "All subjects", subject)}${Object.entries(S.boot.subjects).map(([k, n]) => opt(k, n, subject)).join("")}</select>
+      <span class="grow"></span>${can("approve") && tab !== "rejected" && list.length > 1 ? `<button class="btn" data-act="villains-merge">Merge ticked</button>` : ""}</div>
+    <details class="card"><summary>Rarity</summary><div class="bar" style="margin-top:8px"><span class="small">Rare from</span><input id="v-rare" type="number" min="2" style="width:70px" value="${d.bands.rare}">
+      <span class="small">series, Legendary from</span><input id="v-legendary" type="number" min="3" style="width:70px" value="${d.bands.legendary}"><span class="small">series. Below that, Common.</span>
+      ${can("approve") ? `<button class="btn" data-act="villain-bands">Save</button>` : ""}</div></details>
+    ${list.map(row).join("") || `<div class="card empty">${empty[tab]}</div>`}`;
+}
+function villainCard(id) {
+  return Object.fromEntries(["name", "lurks", "note", "character"].map((k) => [k, val(`vc-${id}-${k}`)]));
+}
+/** Leaving a half-edited card for another list would lose the typing: say so first. */
+function villainSafe(then) {
+  if (!S.dirty) return then();
+  ask("Leave without saving?", "Your edits to a card are not saved.", "Leave", () => { S.dirty = false; then(); });
+}
+
+const VIEWS = { villains: villainsView, reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions
@@ -1055,6 +1113,20 @@ const ACT = {
     const text = await api("preview_instructions", { lo_code: lo });
     if (text) modal(`<h2>What learners will get for ${esc(lo)}</h2><p class="small muted">Your wording as it is now, published or not, for a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
+  "villain-tab": (el) => villainSafe(() => { S.vtab = el.dataset.id; render(); }),
+  "villain-keep": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Kept. It is under Villains.")),
+  "villain-reject": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Rejected.")),
+  "villain-back": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "found" }), "Back on the shortlist.")),
+  "villain-save": (el) => done(api("save_villain_card", { vid: el.dataset.id, card: villainCard(el.dataset.id) }), "Saved, not approved."),
+  "villain-approve": (el) => done(api("save_villain_card", { vid: el.dataset.id, card: villainCard(el.dataset.id), approve: true }), "Approved."),
+  "villain-bands": () => villainSafe(() => done(api("save_villain_bands", { rare: val("v-rare"), legendary: val("v-legendary") }), "Saved.")),
+  "villains-merge": () => {
+    const ids = $$("input[data-merge]:checked").map((e) => e.value);
+    if (ids.length < 2) { toast("Tick two or more traps to merge."); return; }
+    villainSafe(() => ask(`Merge ${ids.length} traps into one?`, "Their proof is put together. This cannot be undone here.", "Merge", () => done(api("merge_villains", { ids }), "Merged.")));
+  },
+  "villains-find": () => villainSafe(() => ask("Find traps?", `The AI groups the mistakes from your examiner reports into traps, about ${rs(Math.max(1, Math.round(S.vd.find_cost)))} (an estimate).${S.vd.villains.length ? "\nTraps you kept or rejected stay as they are. The rest of the shortlist is made again." : ""}`, "Find", () => job("find_villains"))),
+  "villains-write": (el) => villainSafe(() => ask("Write cards?", `${el.dataset.n} card(s) will be drafted for you to check, about ${rs(Math.max(1, Math.round(S.vd.write_cost)))} (an estimate).`, "Write", () => job("write_villain_cards"))),
   "clear-chat": (el) => { S.chat.length = 0; el.closest(".card").querySelector(".chat").innerHTML = ""; },
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
@@ -1153,12 +1225,13 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.slot) { slotChange(e.target); return; }
   if (e.target.dataset.pf) { (S.pf ||= {})[e.target.dataset.pf] = e.target.value; render(); return; }
   const id = e.target.id;
-  if (id === "f-subject") { S.subject = e.target.value; render(); }
+  if (id === "v-subject") { const to = e.target.value; e.target.value = S.vsubject; villainSafe(() => { S.vsubject = to; render(); }); }
+  else if (id === "f-subject") { S.subject = e.target.value; render(); }
   else if (id === "p-subject") { S.psubject = e.target.value; S.lo = null; render(); }
   else if (["r-subject", "r-type", "r-assigned", "r-since"].includes(id)) { S.filters[id.slice(2)] = e.target.value; render(); }
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("[data-f], [data-r], #voice, #t-add, #t-top, #r-check") && !e.target.closest("#modal")) S.dirty = true;
+  if (e.target.matches("[data-f], [data-r], [data-vf], #voice, #t-add, #t-top, #r-check") && !e.target.closest("#modal")) S.dirty = true;
   if (e.target.id === "lo-find") { const q = e.target.value.toLowerCase(); $$("[data-find]").forEach((l) => l.classList.toggle("hidden", !l.dataset.find.includes(q))); }
 });
 document.addEventListener("keydown", (e) => {

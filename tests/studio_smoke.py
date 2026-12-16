@@ -102,7 +102,7 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 check(until(lambda: js("document.body.dataset.ready") == "1"), "the new Studio started (a background request answered)")
-check(js("document.querySelectorAll('#tabs button').length") == 13, "the side menu: every old item, Overview, Gaps and Examiner Reports")
+check(js("document.querySelectorAll('#tabs button').length") == 14, "the side menu: every old item, Overview, Gaps, Villain Cards and Examiner Reports")
 check(until(lambda: "From upload to learner" in (js("document.querySelector('#main').innerText") or "")), "Overview opens first")
 shot("00-overview")
 js("document.querySelector('[data-view=gaps]').click()")
@@ -111,7 +111,7 @@ shot("00c-gaps")
 js("document.querySelector('[data-view=qp]').click()")
 check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
 shot("00-new-studio")
-for view, words in (("reports", "Upload a report"), ("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Tutor instructions"), ("persona", "The tutor's voice"), ("review", "Review required"), ("textbook", "Upload a chapter"), ("workbook", "Upload a chapter"), ("money", "AI cost"), ("settings", "Maths test")):
+for view, words in (("villains", "Villain Cards"), ("reports", "Upload a report"), ("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Tutor instructions"), ("persona", "The tutor's voice"), ("review", "Review required"), ("textbook", "Upload a chapter"), ("workbook", "Upload a chapter"), ("money", "AI cost"), ("settings", "Maths test")):
     js(f"document.querySelector('[data-view={view}]').click()")
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
     shot(f"view-{view}")

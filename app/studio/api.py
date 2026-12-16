@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
-from app.studio import dashboard, examiner, instructions, quickref, sync, visuals
+from app.studio import dashboard, examiner, instructions, quickref, sync, villains, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -680,6 +680,59 @@ class StudioApi:
     def do_remove_exam_report(self, rid: str):
         examiner.remove(self.lib, rid)
         return True
+
+    # ------------------------------------------------------------- villain cards
+    @needs()
+    def do_villains(self):
+        self.lib.store.refresh()
+        out = villains.screen(self.lib)
+        choice = modelchoice.get(self.lib)
+        out["find_cost"] = round(sum(modelchoice.rupees(choice, "villain", "", 45 * n + 600, 25 * n + 1500)
+                                     for n in out["mistakes"].values()), 1)
+        waiting = sum(v["status"] == "kept" and not v["card"] for v in out["villains"])
+        out["write_cost"] = round(modelchoice.rupees(choice, "villain", "", 350 * waiting + 500, 220 * waiting), 1)
+        return out
+
+    def _villain_job(self, label: str, run, say):
+        def work(progress):
+            try:
+                got = run(progress)
+            except PremiumError as exc:
+                if exc.code == "bad_task":
+                    raise ApiError("The server has not been updated for villain cards yet. Run “Deploy credits server”, then try again.") from exc
+                raise
+            if got["failed"]:
+                raise ApiError(f"{say(got)} " + "; ".join(got["failed"][:3]))
+            return say(got)
+        return self._start(label, work)
+
+    @needs("process")
+    def do_find_villains(self):
+        return self._villain_job("Finding traps", lambda p: villains.find(self.lib, self._ai(), progress=p),
+                                 lambda got: f"{got['new']} trap(s) on the shortlist.")
+
+    @needs("process")
+    def do_write_villain_cards(self):
+        return self._villain_job("Writing villain cards", lambda p: villains.write_cards(self.lib, self._ai(), progress=p),
+                                 lambda got: f"{got['written']} card(s) drafted for you to check.")
+
+    @needs("approve")
+    def do_decide_villain(self, vid: str, status: str):
+        villains.decide(self.lib, vid, status)
+        return True
+
+    @needs("approve")
+    def do_merge_villains(self, ids: list):
+        return villains.merge(self.lib, [str(i) for i in ids])
+
+    @needs("approve")
+    def do_save_villain_card(self, vid: str, card: dict, approve: bool = False):
+        villains.save_card(self.lib, vid, card, bool(approve))
+        return True
+
+    @needs("approve")
+    def do_save_villain_bands(self, rare: str, legendary: str):
+        return villains.save_bands(self.lib, rare, legendary)
 
     # ------------------------------------------------------------- updates: what changed, what it costs, run
     def _ai(self):
