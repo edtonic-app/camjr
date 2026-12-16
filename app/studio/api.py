@@ -771,6 +771,40 @@ class StudioApi:
             return None
         return villains.set_sheet(self.lib, int(sheet), self.host.sheet_jpegs(files[0]))
 
+    @needs("approve")
+    def do_save_villain_game(self, vid: str, game: str):
+        villains.set_game(self.lib, vid, str(game))
+        return True
+
+    @needs("process")
+    def do_pick_villain_games(self):
+        return self._villain_job("Choosing a game for each villain", villains.pick_games, lambda got: f"Game chosen for {got['done']} villain(s).")
+
+    @needs()
+    def do_villains_status(self):
+        found = villains.to_publish(self.lib)
+        live, why = self._live()
+        have = (live or {}).get("villains")
+        now_ = have["body"]["villains"] if have else []
+        return {"offline": why, "ready": len(found["index"]["villains"]), "live": len(now_),
+                "changed": found["index"]["villains"] != now_}
+
+    @needs("publish")
+    def do_publish_villains(self):
+        found = villains.to_publish(self.lib)
+        if not found["index"]["villains"]:
+            raise ApiError("No villain is ready yet. A villain needs a card and its pictures.")
+        live = self._require_live()
+        if "villains" not in live:
+            raise ApiError("The server has not been updated yet. Run “Deploy credits server”, then try again.")
+        held = set(live.get("picture_files") or [])
+        send = {pid: path for pid, path in found["files"].items() if pid not in held}
+
+        def work(progress):
+            self.client.publish_villains(found["index"], send, progress)
+            return f"Published {len(found['index']['villains'])} villain(s) to students ({len(send)} new picture(s) sent)"
+        return self._start("Publishing villains", work)
+
     @needs("settings")
     def do_save_villain_model(self, model: str):
         jobs = modelchoice.get(self.lib)

@@ -71,6 +71,7 @@ class Notice(Exception):
 class Bridge(QObject):
     """One entry point: call(method, json_args) -> json {ok, data | error}. Events go the other way."""
     event = Signal(str, str)
+    _villain_done = Signal(object)         # a battle written by the AI, back to the window's thread
     _wallet_done = Signal(object)          # from the background thread back to the window's thread
 
     def __init__(self, window):
@@ -79,6 +80,7 @@ class Bridge(QObject):
         self._wallet = None                 # last answer from the credits server
         self._wallet_busy = False
         self._wallet_done.connect(self._wallet_arrived)
+        self._villain_done.connect(self._villain_arrived)
 
     @Slot(str, str, result=str)
     def call(self, method: str, args: str) -> str:
@@ -428,6 +430,109 @@ class Bridge(QObject):
 
     def api_start(self, subject, lo_id, session_type=None):
         self.window.start_session(subject, int(lo_id), session_type)
+        return True
+
+    # ------------------------------------------------- 0.52.0 villains in Power Up
+    def api_villain_card(self):
+        from app.core import villains
+        from app.ui.web_api import lesson_mode
+        if not lesson_mode():
+            return None
+        out = villains.card(self.ctx.db.paths)
+        v = villains.current(self.ctx.db.paths)
+        if out and v and not out.get("villain", {}).get("art") and not getattr(self, "_villain_art_busy", False):
+            import threading
+            self._villain_art_busy = True
+            threading.Thread(target=self._villain_work, args=(v, False), daemon=True).start()
+        return out
+
+    def api_villain_tackle(self):
+        """Starts, or comes back to, the battle with today's villain. The answer arrives as a "villain" event."""
+        import threading
+
+        from app.core import villains
+        paths = self.ctx.db.paths
+        v = villains.current(paths)
+        if not v:
+            raise Notice("There is no villain waiting right now.")
+        battle = villains.state(paths).get("battle")
+        if battle and battle.get("id") == v["id"]:
+            return {"ready": self._battle_payload(v, battle["game"], battle["content"])}
+        if not getattr(self, "_villain_busy", False):
+            self._villain_busy = True
+            threading.Thread(target=self._villain_work, args=(v, True), daemon=True).start()
+        return {"ready": None}
+
+    def _battle_payload(self, v, game, content):
+        from app.core import villains
+        name, how, _ = villains.GAMES[game]
+        return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": game, "game_name": name, "how": how,
+                "content": content, "art": villains.art(self.ctx.db.paths, v)}
+
+    def _villain_work(self, v, battle):
+        """Background thread: network and the villains' own files only."""
+        from app.core import villains
+        from app.premium.client import PremiumError, client_for
+        from app.ui.web_api import tutor_level
+        paths, out = self.ctx.db.paths, {"id": v["id"], "battle": battle}
+        try:
+            client = client_for(self.ctx)
+            try:
+                villains.fetch_art(client, paths, v)
+            except PremiumError:
+                if not battle:
+                    raise
+            if battle:
+                game, content = villains.write_battle(client, v, tutor_level(self.ctx.settings))
+                villains.keep_battle(paths, v["id"], game, content)
+                out["ready"] = self._battle_payload(v, game, content)
+        except PremiumError as exc:
+            out["error"] = "Your credits are used up." if exc.code == "no_credits" else str(exc)
+        except villains.BadContent:
+            out["error"] = "The villain's game didn't come out right. Try again."
+        except Exception as exc:  # noqa: BLE001
+            log_error("A villain battle could not be prepared", exc)
+            out["error"] = "The battle couldn't start just now. Try again."
+        try:
+            self._villain_done.emit(out)
+        except RuntimeError:        # the window has closed
+            pass
+
+    def _villain_arrived(self, out):
+        if out.pop("battle"):
+            self._villain_busy = False
+            self.send("villain", out)
+        else:
+            self._villain_art_busy = False
+            if "error" not in out:
+                self.send("villain_art", {})
+
+    def api_villain_end(self, vid, won):
+        from app.core import villains
+        villains.finish(self.ctx.db.paths, str(vid), bool(won))
+        return self.api_villain_card()
+
+    def api_villain_report(self, vid, reason):
+        """"Something's wrong": the villain, the game, the reason and what was on screen go to Studio's reports."""
+        import json
+        import threading
+
+        from app.core import villains
+        from app.premium.client import client_for
+        paths = self.ctx.db.paths
+        v = villains.all_villains(paths).get(str(vid))
+        if not v:
+            return False
+        battle = villains.state(paths).get("battle") or {}
+        text = f"Villain: {v['name']} | {battle.get('game', '')} | {str(reason)[:120]} | {json.dumps(battle.get('content') or {}, ensure_ascii=False)}"
+        client = client_for(self.ctx)
+
+        def run():
+            try:
+                client.report_wrong(v["subject"], "VILLAIN", text)
+            except Exception as exc:  # noqa: BLE001 - a report that can't be sent must not spoil the game
+                log_error("A villain report could not be sent", exc)
+        threading.Thread(target=run, daemon=True).start()
         return True
 
     def api_power_up(self, error_id):

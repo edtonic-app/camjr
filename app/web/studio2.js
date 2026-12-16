@@ -7,7 +7,7 @@ let bridge = null;
 
 const SLOW = new Set(["villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
-  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"]);
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -917,7 +917,7 @@ async function villainsView(main) {
   const row = (v) => `<div class="card" data-villain="${esc(v.id)}"><div class="bar">
       <b class="c-${esc(v.subject)}">${esc(subjectName(v.subject))}</b><span class="muted small">${esc(v.topic)}</span>
       ${tab === "kept" && !v.card.name ? `<span class="chip">No card yet</span>` : ""}
-      <span class="grow"></span>${button(v)}</div>
+      <span class="grow"></span>${tab === "kept" && v.card.name && can("approve") ? `<select data-game="${esc(v.id)}" aria-label="Game">${opt("", "Game: AI decides", v.game)}${(d.games || []).map(([k, n]) => opt(k, n, v.game)).join("")}</select>` : ""}${button(v)}</div>
     <h2 style="margin:8px 0 6px">${esc(v.card.name || v.trap)}</h2>
     ${v.card.name ? `<p class="small" style="margin:0 0 6px">${esc(v.trap)}</p>` : ""}
     <div>${count(v)}</div>${proof(v)}
@@ -928,6 +928,7 @@ async function villainsView(main) {
       ${can("process") ? `<button class="btn${d.villains.length ? "" : " gold"}" data-act="villains-find">${d.villains.length ? "Find new traps" : "Find traps"}</button>` : ""}</div>
     <p class="muted small">${total ? `${total.toLocaleString("en-IN")} mistakes read from ${d.series.length} report${d.series.length === 1 ? "" : "s"}: ${d.series.map(esc).join(", ")}.` : "No examiner report has been read yet."} Everything is approved as it is made. Unapprove any you don't want. Nothing here reaches students yet.</p>
     ${can("settings") ? `<div class="bar"><label class="small" for="v-model">AI model for traps and cards</label><select id="v-model">${opt("", "As now (server default)", d.model)}${d.models.map(([k, n]) => opt(k, n, d.model)).join("")}</select></div>` : ""}
+    <div class="card" id="v-publish"><span class="small muted">Checking what students have…</span></div>
     ${can("upload") && kept.length > unwritten ? batchBox(d) : ""}
     <div class="bar">${VTABS.map(([k, w]) => `<button class="btn${k === tab ? " gold" : " ghost"}" data-act="villain-tab" data-id="${k}">${w} (${inSubject.filter((v) => v.status === k).length})</button>`).join("")}
       <select id="v-subject" aria-label="Subject">${opt("", "All subjects", subject)}${Object.entries(S.boot.subjects).map(([k, n]) => opt(k, n, subject)).join("")}</select></div>
@@ -936,6 +937,15 @@ async function villainsView(main) {
       ${can("approve") ? `<button class="btn" data-act="villain-bands">Save</button>` : ""}</div></details>
     ${list.map(row).join("") || `<div class="card empty">${empty[tab]}</div>`}`;
   $$("details[open] [data-art]", main).forEach((el) => villainArt(el.dataset.art));
+  villainPublish(kept.filter((v) => v.card.name && !v.game).length);
+}
+async function villainPublish(noGame) {
+  const s = await api("villains_status"), box = $("#v-publish");
+  if (!s || !box) return;
+  box.innerHTML = `<div class="bar" style="margin:0"><b>Students</b><span class="small">${s.ready} villain${s.ready === 1 ? "" : "s"} ready (card and pictures)${s.offline ? "" : ` · ${s.live} live now`}</span><span class="grow"></span>
+      ${can("process") && noGame ? `<button class="btn" data-act="villain-pick-games">Pick games (${noGame})</button>` : ""}
+      ${can("publish") && !s.offline ? `<button class="btn gold" data-act="villain-publish"${s.ready && s.changed ? "" : " disabled"}>Publish to students</button>` : ""}</div>
+    ${s.offline ? `<div class="flag">${esc(s.offline)}</div>` : ""}`;
 }
 function batchBox(d) {
   const sheets = d.batch, all = sheets.length && sheets.every((s) => s.every((r) => r.done));
@@ -1168,6 +1178,8 @@ const ACT = {
   "villain-unapprove": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Unapproved.")),
   "villain-approve": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Approved.")),
   "villain-copy": (el) => villainCopy(S.vd.villains.find((v) => v.id === el.dataset.id).prompts[+el.dataset.n].text),
+  "villain-pick-games": () => villainSafe(() => ask("Pick games?", "The AI chooses the game that suits each villain. It costs very little (a few rupees at most). You can change any of them.", "Pick", () => job("pick_villain_games"))),
+  "villain-publish": () => villainSafe(() => ask("Publish to students?", "Students get every villain that has a card and pictures, in Power Up.", "Publish", () => job("publish_villains"))),
   "villain-batch": (el) => villainSafe(() => done(api("copy_villain_batch", { fresh: !!el.dataset.id }), "Prompt copied. Paste it into ChatGPT.")),
   "villain-sheet": (el) => villainSafe(() => villainSheet("paste_villain_sheet", el)),
   "villain-sheet-file": (el) => villainSafe(() => villainSheet("add_villain_sheet", el)),
@@ -1276,6 +1288,11 @@ document.addEventListener("change", async (e) => {
   if (e.target.dataset.slot) { slotChange(e.target); return; }
   if (e.target.dataset.pf) { (S.pf ||= {})[e.target.dataset.pf] = e.target.value; render(); return; }
   const id = e.target.id;
+  if (e.target.dataset && e.target.dataset.game) {
+    const v = S.vd.villains.find((x) => x.id === e.target.dataset.game);
+    if (e.target.value) { v.game = e.target.value; api("save_villain_game", { vid: v.id, game: v.game }).then((r) => r !== null && toast("Game saved.")); }
+    return;
+  }
   if (id === "v-model") { done(api("save_villain_model", { model: e.target.value }), "Saved."); }
   else if (id === "v-subject") { const to = e.target.value; e.target.value = S.vsubject; villainSafe(() => { S.vsubject = to; render(); }); }
   else if (id === "f-subject") { S.subject = e.target.value; render(); }

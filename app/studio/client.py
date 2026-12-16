@@ -224,5 +224,13 @@ class StudioClient(AdminClient):
             self._admin("PUT", "/v1/admin/lessons/picture", {"id": pid, "data": data})
         return self.publish_part("pictures", index)
 
+    def publish_villains(self, index: dict, files: dict[str, str], progress=None) -> dict:
+        for n, (pid, path) in enumerate(files.items()):
+            if progress and n % 5 == 0:
+                progress(f"Sending pictures: {n} of {len(files)}")
+            data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+            self._admin("PUT", "/v1/admin/lessons/picture", {"id": pid, "data": data})
+        return self.publish_part("villains", index)
+
     def preview(self, body: dict) -> dict:
         return self._admin("POST", "/v1/studio/preview", body)

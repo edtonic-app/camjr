@@ -4,7 +4,7 @@
 
 import { LEVELS } from './brief.js';
 
-export const PARTS = ['rules', 'persona', 'pictures'];
+export const PARTS = ['rules', 'persona', 'pictures', 'villains'];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report'];
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
@@ -25,6 +25,11 @@ export function partProblem(part, body) {
     return typeof body.chapters === 'object' && typeof body.topics === 'object' && body.chapters && body.topics
       && JSON.stringify(body).length <= 500000 ? '' : 'The list of pictures is not right.';
   }
+  if (part === 'villains') {
+    const ok = Array.isArray(body.villains) && JSON.stringify(body).length <= 900000
+      && body.villains.every((v) => v && typeof v.id === 'string' && typeof v.name === 'string' && v.art && typeof v.art === 'object');
+    return ok ? '' : 'The list of villains is not right.';
+  }
   if (part !== 'rules') return 'Unknown part.';
   for (const k of RULE_FIELDS) {
     if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: ${FIELD_NAMES[k]}.`;
@@ -35,7 +40,7 @@ export function partProblem(part, body) {
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'pictures' ? body : part === 'persona' ? { text: body.text.trim() }
+const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 
 export function topicProblem(t) {
@@ -96,7 +101,7 @@ export async function publishPart(db, part, body, t) {
       .bind(part, version, JSON.stringify(clean), t),
     db.prepare('DELETE FROM instruction_part WHERE part = ? AND version <= ?').bind(part, version - KEEP),
   ]);
-  if (part === 'pictures') await dropUnused(db);
+  if (part === 'pictures' || part === 'villains') await dropUnused(db);
   return version;
 }
 
@@ -111,12 +116,13 @@ export async function picture(db, id) {
 
 /** Image files that no kept publish of the pictures mentions are removed. */
 async function dropUnused(db) {
-  const rows = await db.prepare("SELECT body FROM instruction_part WHERE part = 'pictures'").all();
+  const rows = await db.prepare("SELECT body FROM instruction_part WHERE part IN ('pictures', 'villains')").all();
   const used = new Set();
   for (const r of rows.results) {
     const index = JSON.parse(r.body);
     for (const list of Object.values(index.chapters || {})) for (const p of list) used.add(p.id);
     for (const id of Object.values(index.infographs || {})) used.add(id);
+    for (const v of index.villains || []) for (const id of Object.values(v.art || {})) used.add(id);
   }
   const held = await db.prepare('SELECT id FROM picture_file').all();
   const gone = held.results.map((r) => r.id).filter((id) => !used.has(id));

@@ -1012,6 +1012,18 @@ test('lesson visuals: their own publish and undo, and only a linked learner can 
   assert.deepEqual((await call('/v1/pictures', { token: a.data.token })).data.index, index);
   assert.equal((await admin('instructions/undo', 'POST', { part: 'pictures' })).data.live, 0);
   assert.deepEqual((await call('/v1/pictures', { token: a.data.token })).data.index, { chapters: {}, topics: {} });
+  // 0.52.0: villains have their own part; their pictures survive a publish of lesson visuals
+  assert.deepEqual((await call('/v1/villains', { token: a.data.token })).data, { version: 0, villains: [] });
+  assert.equal((await call('/v1/villains')).status, 401);
+  const art = 'abcdefabcdef0123';
+  assert.equal((await admin('picture', 'PUT', { id: art, data: 'BBBB' })).status, 200);
+  const villains = [{ id: 'v1', name: 'The Adder', art: { taunting: art } }];
+  assert.equal((await admin('instructions', 'PUT', { part: 'villains', body: { villains: 'no' } })).status, 400);
+  assert.equal((await admin('instructions', 'PUT', { part: 'villains', body: { villains } })).status, 200);
+  assert.deepEqual((await call('/v1/villains', { token: a.data.token })).data.villains, villains);
+  assert.equal((await admin('instructions', 'PUT', { part: 'pictures', body: { chapters: {}, topics: {} } })).status, 200);
+  assert.equal((await call(`/v1/pictures/${art}`, { token: a.data.token })).data.data, 'BBBB');
+  await admin('instructions/undo', 'POST', { part: 'pictures' });
 });
 
 async function connectDrive(email = 'owner.drive@example.com') {

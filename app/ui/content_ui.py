@@ -757,6 +757,15 @@ class PictureChecker(QObject):
                 from app.logging_setup import get_logger
                 get_logger().info("Chapter pictures: %s", exc)
                 changed = False
+            try:
+                from app.core import villains
+                changed = villains.sync(client, paths) or changed
+                v = villains.current(paths)
+                if v:
+                    villains.fetch_art(client, paths, v)
+            except Exception as exc:  # noqa: BLE001 - an older server has no villains yet
+                from app.logging_setup import get_logger
+                get_logger().info("Villains: %s", exc)
             self.busy = False
             self.done.emit(changed)
         threading.Thread(target=run, name="picture-check", daemon=True).start()

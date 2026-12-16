@@ -13,6 +13,7 @@ Nothing in this module reaches a learner.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 from app.studio import examiner, extract
@@ -134,6 +135,78 @@ def set_sheet(lib: Library, sheet: int, cells: list[bytes]) -> int:
                 set_art(lib, vid, kind, cells[row * len(KINDS) + col])
             done += 1
     return done
+
+
+GAMES = {
+    "imposters": ("Imposters", "spotting which sentences or statements contain the mistake: spelling, grammar, punctuation, false facts"),
+    "duel": ("Card duel", "doing steps in the right order: order of operations, procedures, sequences of working"),
+    "escape": ("Escape the lair", "sorting things into one of two groups: float or sink, conductor or insulator, fact or opinion"),
+    "interrogation": ("Interrogation", "a misconception that needs catching and then proving with evidence: science ideas, inference from a text"),
+    "trap": ("Turn the trap", "confusable choices where knowing why the wrong one tempts is the point: word choice, look-alike terms"),
+    "boss": ("Boss fight", "building a calculation or a worked answer from pieces: formulas, perimeter, Pythagoras, units"),
+}
+PICKER = """Choose the one game that best suits each trap below, for a 14-year-old Cambridge Lower Secondary student. The games:
+{games}
+
+The traps:
+{traps}
+
+Reply with JSON only: {{"games": {{"T1": "boss", "T2": "imposters"}}}} with every id above and only these game keys: {keys}"""
+
+
+def set_game(lib: Library, vid: str, game: str) -> None:
+    if game not in GAMES:
+        raise LibraryError("Choose one of the six games.")
+    require(lib, vid)
+    lib.store.write("villain", vid, {"game": game}, action="game chosen")
+
+
+def pick_games(lib: Library, ai, progress=lambda t: None) -> dict:
+    todo = sorted((v for v in all_villains(lib) if v["status"] == "kept" and v.get("card") and v.get("game") not in GAMES), key=lambda v: v["id"])
+    if not todo:
+        raise LibraryError("Every villain with a card already has a game.")
+    done = 0
+    for n in range(0, len(todo), 60):
+        part = todo[n:n + 60]
+        progress(f"Choosing games: {n} of {len(todo)}")
+        prompt = PICKER.format(games="\n".join(f"- {k}: {name}. Best for {why}." for k, (name, why) in GAMES.items()), keys=", ".join(GAMES),
+                               traps="\n".join(f"T{i + 1}: [{v['subject']}] {v['trap']} ({v['topic']})" for i, v in enumerate(part)))
+        out = ai("villain", [{"role": "user", "content": prompt}], max_tokens=6000)
+        text = out["text"]
+        try:
+            got = json.loads(text[text.index("{"):text.rindex("}") + 1]).get("games") or {}
+        except (ValueError, AttributeError):
+            continue
+        for i, v in enumerate(part):
+            game = got.get(f"T{i + 1}")
+            if game in GAMES:
+                set_game(lib, v["id"], game)
+                done += 1
+    if not done:
+        raise LibraryError("The AI's answer could not be read. Try again, or choose another model.")
+    return {"done": done}
+
+
+def to_publish(lib: Library) -> dict:
+    """{index: what the learner's app reads, files: {id: path}}. A villain goes once it has a card and its Taunting picture."""
+    b = bands(lib)
+    live = {r["id"] for r in examiner.all_reports(lib)}
+    out, files = [], {}
+    for v in sorted(all_villains(lib), key=lambda v: v["id"]):
+        card = v.get("card") or {}
+        if v["status"] != "kept" or not card.get("name"):
+            continue
+        paths = {kind: lib.path(name) for kind, name in (v.get("art") or {}).items()}
+        paths = {kind: path for kind, path in paths.items() if path.exists()}
+        if "taunting" not in paths:
+            continue
+        art = {kind: path.stem for kind, path in paths.items()}
+        files |= {path.stem: str(path) for path in paths.values()}
+        series = {x["series"] for x in v["lines"] if x["report"] in live}
+        out.append({"id": v["id"], "subject": v["subject"], "topic": v["topic"], "trap": v["trap"], "name": card["name"], "lurks": card["lurks"],
+                    "note": card["note"], "rarity": rarity(max(1, len(series)), b), "series": len(series),
+                    "game": v.get("game") if v.get("game") in GAMES else "", "art": art})
+    return {"index": {"villains": out}, "files": files}
 
 
 def art_prompts(card: dict) -> list[dict]:
@@ -421,8 +494,8 @@ def screen(lib: Library) -> dict:
         out.append({"id": v["id"], "subject": v["subject"], "trap": v["trap"], "topic": v["topic"], "status": v["status"],
                     "series": series, "rarity": rarity(len(series), b) if series else "",
                     "lines": [{"where": _where(x), "text": x["text"]} for x in lines],
-                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {}), "art": sorted(v.get("art") or {})})
+                    "card": v.get("card") or {}, "prompts": art_prompts(v.get("card") or {}), "art": sorted(v.get("art") or {}), "game": v.get("game") or ""})
     out.sort(key=lambda v: (v["subject"], -len(v["series"]), -len(v["lines"]), v["trap"]))
     found = mistakes(lib)
     return {"villains": out, "bands": b, "series": [f"{r['series']} {r['year']}" for r in reversed(reports)],
-            "batch": batch_screen(lib), "mistakes": {s: len(x) for s, x in found.items()}}
+            "batch": batch_screen(lib), "games": [[k, name] for k, (name, _) in GAMES.items()], "mistakes": {s: len(x) for s, x in found.items()}}

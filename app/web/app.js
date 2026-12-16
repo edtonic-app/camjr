@@ -194,7 +194,7 @@ async function load(screen) {
     if (d && !stale()) { S.map.data = d; renderMap(); }
   } else if (screen === "practice") {
     const d = await api("practice");
-    if (d && !stale()) { S.practice = d; drawPractice(); }
+    if (d && !stale()) { S.practice = d; drawPractice(); Villains.refresh(); }
   } else if (screen === "history") {
     const d = await api("history");
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
@@ -445,7 +445,7 @@ function puPlanCard(d) {
 function puHome() {
   const d = S.practice;
   return `<div class="home-head"><div><h1>Power Up</h1><p class="page-desc">Your next session. Take as many as you like.</p></div>` +
-    `<button class="link-btn" data-pu-manage>Manage on my own</button></div><div class="pu-layout">${puMeter(d.meter)}${puPlanCard(d)}</div>`;
+    `<button class="link-btn" data-pu-manage>Manage on my own</button></div><div class="pu-layout"><div class="vl-col">${puMeter(d.meter)}<div id="vl-slot">${Villains.cardHtml()}</div></div>${puPlanCard(d)}</div>`;
 }
 function puManage() {
   const d = S.practice;
@@ -807,6 +807,10 @@ function onEvent(name, payload) {
     if (S.active === "practice") load("practice");
   } else if (name === "progress") {
     showProgress(p);
+  } else if (name === "villain") {
+    Villains.arrived(p);
+  } else if (name === "villain_art") {
+    Villains.refresh();
   } else if (name === "wallet") {
     showWallet(p);
   } else if (name === "data") {

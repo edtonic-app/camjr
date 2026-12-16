@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.52.0** - Villains in Power Up: up to 10 a day, one game per villain (six games, written live by the AI), Studio game choice and Publish to students. Needs the credits server deployed.
 - **0.51.4** - Studio: villain pictures in batches of 25. One prompt for five 5x3 character sheets; each pasted sheet is cut into 15 pictures and put on its villains. Studio installer published.
 - **0.51.3** - Studio: each villain has Taunting, Hurt and Defeated picture slots with Paste picture, Choose file and Remove. Studio installer published.
 - **0.51.2** - Studio: villains and cards are auto-approved (Unapprove to drop one), three copyable art prompts per card, model picker on the Villain Cards screen. Studio installer published.

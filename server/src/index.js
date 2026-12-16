@@ -834,6 +834,14 @@ async function learnerPictures(request, env, id) {
   return reply({ version: live ? live.published_at : 0, index: live ? live.body : { chapters: {}, topics: {} } });
 }
 
+// 0.52.0: the villains Studio published for Power Up. Their pictures come through /v1/pictures/<id>.
+async function learnerVillains(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const live = await instructions.latest(needLessons(env), 'villains');
+  return reply({ version: live ? live.published_at : 0, villains: live ? live.body.villains : [] });
+}
+
 async function lessonAdmin(request, env, path) {
   const db = env.LESSONS;
   const m = request.method;
@@ -1629,6 +1637,7 @@ export default {
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
+      if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
       if (path === '/v1/pictures' && request.method === 'GET') return await learnerPictures(request, env, '');
       if (path.startsWith('/v1/pictures/') && request.method === 'GET') return await learnerPictures(request, env, path.slice(13));
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);

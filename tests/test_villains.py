@@ -201,3 +201,29 @@ def test_a_batch_prompt_and_its_sheets_land_on_the_right_villains(two):
         villains.batch(two, fresh=True)                                               # nobody is left without pictures
     with pytest.raises(LibraryError):
         villains.set_sheet(two, 4, cells)
+
+
+def test_games_are_picked_once_and_can_be_changed(two):
+    got = found(two)
+    for n, v in enumerate(got.values()):
+        villains.save_card(two, v["id"], {"name": f"V{n}", "lurks": "Maths", "note": "N.", "character": "C."})
+    out = villains.pick_games(two, FakeAI({"games": {f"T{i + 1}": "boss" for i in range(len(got))}}))
+    assert out["done"] == len(got)
+    vid = next(iter(got.values()))["id"]
+    villains.set_game(two, vid, "duel")
+    assert two.store.get("villain", vid)["game"] == "duel"
+    with pytest.raises(LibraryError):
+        villains.pick_games(two, FakeAI({}))
+
+
+def test_only_villains_with_a_card_and_a_taunting_picture_are_published(two):
+    got = list(found(two, traps(("Adds the sides", [1]), ("Leaves out units", [2]))).values())
+    for n, v in enumerate(got):
+        villains.save_card(two, v["id"], {"name": f"V{n}", "lurks": "Maths", "note": "N.", "character": "C."})
+    assert villains.to_publish(two)["index"]["villains"] == []
+    villains.set_art(two, got[0]["id"], "taunting", b"face")
+    villains.set_art(two, got[1]["id"], "hurt", b"ouch")
+    out = villains.to_publish(two)
+    assert [v["id"] for v in out["index"]["villains"]] == [got[0]["id"]]
+    pid = out["index"]["villains"][0]["art"]["taunting"]
+    assert list(out["files"]) == [pid] and len(pid) == 24

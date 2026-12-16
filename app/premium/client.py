@@ -285,6 +285,10 @@ class PremiumClient:
         """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""
         return self._authed("GET", f"/v1/menu?have={int(have)}")
 
+    def villains(self) -> dict:
+        """{version, villains: [...]} - the villains Studio published for Power Up (0.52.0)."""
+        return self._authed("GET", "/v1/villains")
+
     def pictures(self) -> dict:
         """{version, index: {chapters: {key: [{id, alt}]}, topics: {code: key}}} - the published chapter pictures."""
         return self._authed("GET", "/v1/pictures")
