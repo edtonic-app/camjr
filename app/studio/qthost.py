@@ -86,6 +86,49 @@ def infograph_jpeg(image: QImage) -> bytes:
     return data
 
 
+def _cuts(image: QImage, count: int, down: bool) -> list[tuple[int, int]]:
+    """Where the cells start and end along one side: at the white dividing line nearest each equal split, if there is one."""
+    length = image.height() if down else image.width()
+    across = image.width() if down else image.height()
+
+    def white(i: int) -> float:
+        n = 0
+        for j in range(0, across, 4):
+            c = image.pixel(j, i) if down else image.pixel(i, j)
+            n += min((c >> 16) & 255, (c >> 8) & 255, c & 255) > 215
+        return n / len(range(0, across, 4))
+
+    cell = length / count
+    edges = [(0, 0)]
+    for k in range(1, count):
+        mid, reach = round(k * cell), int(cell * 0.12)
+        lines = [i for i in range(mid - reach, mid + reach) if white(i) > 0.8]
+        if lines:
+            near = min(lines, key=lambda i: abs(i - mid))
+            a = b = near
+            while a - 1 in lines:
+                a -= 1
+            while b + 1 in lines:
+                b += 1
+            edges.append((a, b + 1))
+        else:
+            edges.append((mid, mid))
+    edges.append((length, length))
+    inset = max(2, round(cell * 0.015))                  # loses the outer border and any soft edge of a line
+    return [(edges[k][1] + inset, edges[k + 1][0] - inset) for k in range(count)]
+
+
+def sheet_jpegs(image: QImage, rows: int = 5, cols: int = 3) -> list[bytes]:
+    """A character sheet cut into its cells, left to right and top to bottom."""
+    if image.isNull():
+        raise LibraryError("That picture could not be opened.")
+    if image.height() <= image.width() or image.width() < 600:
+        raise LibraryError("That doesn't look like a character sheet: it should be a tall picture with 5 rows of 3. Copy the whole sheet at full size.")
+    image = image.convertToFormat(QImage.Format_RGB32)
+    xs, ys = _cuts(image, cols, False), _cuts(image, rows, True)
+    return [picture_jpeg(image.copy(x0, y0, x1 - x0, y1 - y0)) for y0, y1 in ys for x0, x1 in xs]
+
+
 class _Relay(QObject):
     """Carries messages from background threads to the window's thread.
 
@@ -177,6 +220,13 @@ class QtHost:
     def clipboard_infograph(self) -> bytes:
         image = QApplication.clipboard().image()
         return b"" if image.isNull() else infograph_jpeg(image)
+
+    def clipboard_sheet(self) -> list[bytes]:
+        image = QApplication.clipboard().image()
+        return [] if image.isNull() else sheet_jpegs(image)
+
+    def sheet_jpegs(self, path: str) -> list[bytes]:
+        return sheet_jpegs(QImage(path))
 
     def clipboard_jpeg(self) -> bytes:
         image = QApplication.clipboard().image()

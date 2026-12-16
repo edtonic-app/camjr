@@ -69,6 +69,73 @@ def remove_art(lib: Library, vid: str, kind: str) -> None:
         lib._delete_file(old)
 
 
+BATCH_OF, SHEET_ROWS = 25, 5
+SHEET = """I need character art for {n} villains, as {sheets} image(s) with 5 villains on each.
+
+Every image is ONE tall picture (1024x1536): a character sheet with a strict grid of 5 rows and 3 columns, 15 equal cells, separated by thin straight white lines. No text, names, numbers or labels anywhere in the image.
+
+Each row is ONE character, identical in face, costume, colours and setting across its three cells:
+- Column 1, Taunting: full strength, smug, glowing eyes.
+- Column 2, Hurt: staggering, guarding with one arm, cracks of light across the body.
+- Column 3, Defeated: down on one knee, head bowed, breaking into drifting sparks. No blood.
+
+Style, the same on every image: original anime-style villains for 14-year-olds. Threatening, never childish, never gory. Sharp linework, cel shading, moody lighting, detailed backgrounds, one strong light colour per character. Keep each character fully inside its cell. Not based on any existing character or franchise. No real person.
+
+How to work: make image 1 now, and only image 1. Each time I type "next", make the following image in exactly the same layout and style. Keep the rows in the order listed. If an image has fewer than 5 characters listed, leave the unused rows plain black, still with 5 rows.
+
+{characters}"""
+
+
+def batch(lib: Library, fresh: bool = False) -> list[dict]:
+    """The villains in the batch being worked on. A new one is only started when asked for."""
+    kept = {v["id"]: v for v in all_villains(lib) if v["status"] == "kept" and v.get("card")}
+    r = lib.store.get("config", "villain_batch") or {}
+    ids = [i for i in r.get("ids") or []]
+    if fresh or not ids:
+        ids = sorted(i for i, v in kept.items() if not v.get("art"))[:BATCH_OF]
+        if not ids:
+            raise LibraryError("Every villain with a card already has pictures. Write more cards first.")
+        lib.store.write("config", "villain_batch", {"ids": ids}, action="picture batch started")
+    every = {v["id"]: v for v in all_villains(lib)}
+    return [every.get(i) or {"id": i} for i in ids]       # positions never shift: they are the rows on the sheets
+
+
+def batch_prompt(villains_: list[dict]) -> str:
+    out = []
+    for n, v in enumerate(villains_):
+        if n % SHEET_ROWS == 0:
+            out.append(f"\nIMAGE {n // SHEET_ROWS + 1}")
+        out.append(f"Row {n % SHEET_ROWS + 1}: {(v.get('card') or {}).get('character') or 'leave this row plain black'}")
+    return SHEET.format(n=len(villains_), sheets=-(-len(villains_) // SHEET_ROWS), characters="\n".join(out).strip())
+
+
+def batch_screen(lib: Library) -> list[list[dict]]:
+    ids = (lib.store.get("config", "villain_batch") or {}).get("ids") or []
+    if not ids:
+        return []
+    every = {v["id"]: v for v in all_villains(lib)}
+    rows = [{"name": ((every.get(i) or {}).get("card") or {}).get("name") or "Removed villain",
+             "done": len((every.get(i) or {}).get("art") or {}) == 3} for i in ids]
+    return [rows[n:n + SHEET_ROWS] for n in range(0, len(rows), SHEET_ROWS)]
+
+
+def set_sheet(lib: Library, sheet: int, cells: list[bytes]) -> int:
+    """Puts the 15 pictures cut from one sheet on its five villains. Returns how many villains got theirs."""
+    ids = ((lib.store.get("config", "villain_batch") or {}).get("ids") or [])[sheet * SHEET_ROWS:(sheet + 1) * SHEET_ROWS]
+    if sheet < 0 or not ids:
+        raise LibraryError("Copy a batch first.")
+    if len(cells) != SHEET_ROWS * len(KINDS):
+        raise LibraryError("That sheet could not be cut into 15 pictures.")
+    have = {v["id"] for v in all_villains(lib)}
+    done = 0
+    for row, vid in enumerate(ids):
+        if vid in have:
+            for col, kind in enumerate(KINDS):
+                set_art(lib, vid, kind, cells[row * len(KINDS) + col])
+            done += 1
+    return done
+
+
 def art_prompts(card: dict) -> list[dict]:
     if not card:
         return []
@@ -358,4 +425,4 @@ def screen(lib: Library) -> dict:
     out.sort(key=lambda v: (v["subject"], -len(v["series"]), -len(v["lines"]), v["trap"]))
     found = mistakes(lib)
     return {"villains": out, "bands": b, "series": [f"{r['series']} {r['year']}" for r in reversed(reports)],
-            "mistakes": {s: len(x) for s, x in found.items()}}
+            "batch": batch_screen(lib), "mistakes": {s: len(x) for s, x in found.items()}}

@@ -752,6 +752,25 @@ class StudioApi:
         villains.remove_art(self.lib, vid, kind)
         return True
 
+    @needs("upload")
+    def do_copy_villain_batch(self, fresh: bool = False):
+        self.host.copy_text(villains.batch_prompt(villains.batch(self.lib, bool(fresh))))
+        return True
+
+    @needs("upload")
+    def do_paste_villain_sheet(self, sheet: int):
+        cells = self.host.clipboard_sheet()
+        if not cells:
+            raise ApiError("There is no picture on the clipboard. In ChatGPT, copy the sheet first.")
+        return villains.set_sheet(self.lib, int(sheet), cells)
+
+    @needs("upload")
+    def do_add_villain_sheet(self, sheet: int):
+        files = self.host.choose_files("Choose the character sheet", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)", False)
+        if not files:
+            return None
+        return villains.set_sheet(self.lib, int(sheet), self.host.sheet_jpegs(files[0]))
+
     @needs("settings")
     def do_save_villain_model(self, model: str):
         jobs = modelchoice.get(self.lib)

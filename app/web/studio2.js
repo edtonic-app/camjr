@@ -928,6 +928,7 @@ async function villainsView(main) {
       ${can("process") ? `<button class="btn${d.villains.length ? "" : " gold"}" data-act="villains-find">${d.villains.length ? "Find new traps" : "Find traps"}</button>` : ""}</div>
     <p class="muted small">${total ? `${total.toLocaleString("en-IN")} mistakes read from ${d.series.length} report${d.series.length === 1 ? "" : "s"}: ${d.series.map(esc).join(", ")}.` : "No examiner report has been read yet."} Everything is approved as it is made. Unapprove any you don't want. Nothing here reaches students yet.</p>
     ${can("settings") ? `<div class="bar"><label class="small" for="v-model">AI model for traps and cards</label><select id="v-model">${opt("", "As now (server default)", d.model)}${d.models.map(([k, n]) => opt(k, n, d.model)).join("")}</select></div>` : ""}
+    ${can("upload") && kept.length > unwritten ? batchBox(d) : ""}
     <div class="bar">${VTABS.map(([k, w]) => `<button class="btn${k === tab ? " gold" : " ghost"}" data-act="villain-tab" data-id="${k}">${w} (${inSubject.filter((v) => v.status === k).length})</button>`).join("")}
       <select id="v-subject" aria-label="Subject">${opt("", "All subjects", subject)}${Object.entries(S.boot.subjects).map(([k, n]) => opt(k, n, subject)).join("")}</select></div>
     <details class="card"><summary>Rarity</summary><div class="bar" style="margin-top:8px"><span class="small">Rare from</span><input id="v-rare" type="number" min="2" style="width:70px" value="${d.bands.rare}">
@@ -935,6 +936,15 @@ async function villainsView(main) {
       ${can("approve") ? `<button class="btn" data-act="villain-bands">Save</button>` : ""}</div></details>
     ${list.map(row).join("") || `<div class="card empty">${empty[tab]}</div>`}`;
   $$("details[open] [data-art]", main).forEach((el) => villainArt(el.dataset.art));
+}
+function batchBox(d) {
+  const sheets = d.batch, all = sheets.length && sheets.every((s) => s.every((r) => r.done));
+  return `<div class="card" id="v-batch"><div class="bar" style="margin:0"><h2 style="margin:0">Pictures, 25 villains at a time</h2><span class="grow"></span>
+      ${sheets.length ? `<button class="btn${all ? "" : " gold"}" data-act="villain-batch" data-id="">Copy this batch's prompt</button><button class="btn${all ? " gold" : ""}" data-act="villain-batch" data-id="fresh">Start next 25</button>`
+      : `<button class="btn gold" data-act="villain-batch" data-id="">Copy batch of 25</button>`}</div>
+    <p class="small muted">Paste the prompt into ChatGPT. It makes sheet 1. Copy that picture and press Paste sheet 1. Type “next” in ChatGPT for the next sheet.</p>
+    ${sheets.map((s, n) => `<div class="bar" style="margin-top:8px"><button class="btn small${s.every((r) => r.done) ? "" : " gold"}" data-act="villain-sheet" data-id="${n}">Paste sheet ${n + 1}</button><button class="btn small" data-act="villain-sheet-file" data-id="${n}">Choose file</button>
+      <span class="small${s.every((r) => r.done) ? "" : " muted"}">${s.every((r) => r.done) ? "✓ " : ""}${s.map((r) => esc(r.name)).join(", ")}</span></div>`).join("")}</div>`;
 }
 /** Pictures are fetched only for a card that is open: there can be hundreds of villains. */
 async function villainArt(id) {
@@ -959,6 +969,12 @@ async function villainArtDo(action, el, message) {
   if (r === null) return;                 // failed (already said why) or no file chosen
   toast(message);
   villainArt(el.dataset.id);
+}
+async function villainSheet(action, el) {
+  const n = await api(action, { sheet: +el.dataset.id });
+  if (n === null) return;
+  toast(`Cut and saved: pictures for ${n} villain${n === 1 ? "" : "s"}.`);
+  await render();
 }
 function villainCard(id) {
   return Object.fromEntries(["name", "lurks", "note", "character"].map((k) => [k, val(`vc-${id}-${k}`)]));
@@ -1152,6 +1168,9 @@ const ACT = {
   "villain-unapprove": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Unapproved.")),
   "villain-approve": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Approved.")),
   "villain-copy": (el) => villainCopy(S.vd.villains.find((v) => v.id === el.dataset.id).prompts[+el.dataset.n].text),
+  "villain-batch": (el) => villainSafe(() => done(api("copy_villain_batch", { fresh: !!el.dataset.id }), "Prompt copied. Paste it into ChatGPT.")),
+  "villain-sheet": (el) => villainSafe(() => villainSheet("paste_villain_sheet", el)),
+  "villain-sheet-file": (el) => villainSafe(() => villainSheet("add_villain_sheet", el)),
   "villain-paste": (el) => villainArtDo("paste_villain_art", el, "Picture saved."),
   "villain-file": (el) => villainArtDo("add_villain_art", el, "Picture saved."),
   "villain-art-remove": (el) => villainArtDo("remove_villain_art", el, "Picture removed."),

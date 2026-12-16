@@ -182,3 +182,22 @@ def test_a_picture_can_be_added_replaced_and_removed_for_each_moment(two):
     assert next(v for v in villains.screen(two)["villains"] if v["id"] == vid)["art"] == ["taunting"]
     with pytest.raises(LibraryError):
         villains.set_art(two, vid, "dancing", b"x")
+
+
+def test_a_batch_prompt_and_its_sheets_land_on_the_right_villains(two):
+    got = found(two)
+    for n, v in enumerate(got.values()):
+        villains.save_card(two, v["id"], {"name": f"Villain {n}", "lurks": "Maths", "note": "Note.", "character": f"Character {v['id']}."})
+    rows = villains.batch(two)
+    text = villains.batch_prompt(rows)
+    assert "IMAGE 1" in text and all(f"Row {n + 1}: Character {v['id']}." in text for n, v in enumerate(rows))
+    cells = [f"cell {i}".encode() for i in range(15)]
+    assert villains.set_sheet(two, 0, cells) == len(rows)
+    for row, v in enumerate(rows):
+        art = two.store.get("villain", v["id"])["art"]
+        assert [(two.root / art[k]).read_bytes() for k in villains.KINDS] == cells[row * 3:row * 3 + 3]
+    assert [v["id"] for v in villains.batch(two)] == [v["id"] for v in rows]          # copying again is the same batch
+    with pytest.raises(LibraryError):
+        villains.batch(two, fresh=True)                                               # nobody is left without pictures
+    with pytest.raises(LibraryError):
+        villains.set_sheet(two, 4, cells)
