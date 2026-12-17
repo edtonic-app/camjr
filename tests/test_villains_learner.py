@@ -39,7 +39,8 @@ def test_the_next_villain_comes_after_each_battle_won_or_lost_up_to_ten(paths, m
         assert card["state"] == "ready" and card["done"] == n
         vid = card["villain"]["id"]
         seen.append(vid)
-        V.keep_battle(paths, vid, "boss", {})
+        V.keep_battle(paths, vid, "levels", {})
+        _last_level(paths, vid)
         assert V.finish(paths, vid, won=n % 2 == 0)
     assert len(set(seen)) == 10
     assert V.card(paths)["state"] == "done"
@@ -51,7 +52,8 @@ def test_a_villain_cannot_be_finished_without_a_battle_or_twice(paths):
     publish(paths)
     vid = V.card(paths)["villain"]["id"]
     assert not V.finish(paths, vid, True)
-    V.keep_battle(paths, vid, "boss", {})
+    V.keep_battle(paths, vid, "levels", {})
+    _last_level(paths, vid)
     assert V.finish(paths, vid, True)
     assert not V.finish(paths, vid, True)
 
@@ -64,7 +66,7 @@ def test_midnight_an_untouched_villain_stays_and_a_started_one_gets_away(paths):
     with mod._LOCK:
         p = V.folder(paths) / "state.json"
         s = json.loads(p.read_text())
-        s["battle"] = {"id": first, "game": "boss", "content": {}}
+        s["battle"] = {"id": first, "game": "levels", "content": {}}
         p.write_text(json.dumps(s))
     after = V.state(paths, "2026-12-18")
     assert first in after["uncaptured"] and after["current"] != first
@@ -78,28 +80,39 @@ def test_pictures_are_fetched_for_the_villain_that_is_up(paths):
     assert V.art(paths, v)["taunting"].startswith("data:image/jpeg;base64,")
 
 
-GOOD = {
-    "imposters": {"items": [{"text": f"s{i}", "fake": i % 2 == 0} for i in range(8)]},
-    "duel": {"rounds": [{"attack": "3 + 4 × 2", "right": ["4 × 2 = 8", "3 + 8 = 11"], "wrong": ["3 + 4 = 7", "7 × 2 = 14"]}] * 3},
-    "escape": {"rule": "Float or sink?", "bins": ["FLOAT", "SINK"], "items": [{"label": f"o{i}", "detail": "", "bin": i % 2} for i in range(6)]},
-    "interrogation": {"rounds": [{"says": ["a", "b", "c"], "lie": 1, "evidence": ["x", "y", "z"], "proof": 0}] * 2},
-    "trap": {"rounds": [{"steps": [{"ask": "q", "options": ["a", "b", "c"], "answer": 2}] * 3}] * 2},
-    "boss": {"rounds": [{"ask": "2 + 3", "tiles": ["2", "+", "3", "×"], "answers": [["2", "+", "3"], ["3", "+", "2"]]}] * 3},
-}
+def good():
+    def l1(k):
+        return {"ask": f"Question {k}", "right": [f"right {k}a", f"right {k}b"], "wrong": [{"text": f"wrong {k}{i}", "why": "because"} for i in range(4)]}
+
+    def l2(k):
+        return {"claims": [{"text": f"claim {k}{i}", "true": i > 2, "why": "because"} for i in range(6)]}
+    return {"lesson": "Count how many fit.", "level1": [l1(k) for k in range(3)], "level2": [l2(k) for k in range(3)],
+            "level3": [{"wrote": f"I filled {k} cups", "before": "I filled", "after": "cups", "accept": [str(50 + k)], "why": "count"} for k in range(3)]}
 
 
-@pytest.mark.parametrize("game", list(GOOD))
-def test_a_playable_answer_is_read(game):
-    got, content = V.read_game("Here:\n```json\n" + json.dumps({"game": game, "data": GOOD[game]}) + "\n```")
-    assert got == game and content
+def test_a_playable_answer_is_read():
+    game, content = V.read_game("Here:\n```json\n" + json.dumps(good()) + "\n```")
+    assert game == "levels" and content == good()
+
+
+def _break(how):
+    d = good()
+    how(d)
+    return json.dumps(d)
 
 
 @pytest.mark.parametrize("text", [
-    "no json", "{}", json.dumps({"game": "chess", "data": {}}),
-    json.dumps({"game": "imposters", "data": {"items": [{"text": "a", "fake": True}] * 8}}),
-    json.dumps({"game": "interrogation", "data": {"rounds": [{"says": ["a", "b", "c"], "lie": 5, "evidence": ["x", "y", "z"], "proof": 0}]}}),
-    json.dumps({"game": "boss", "data": {"rounds": [{"ask": "q", "tiles": ["1", "2"], "answers": [["9"]]}]}}),
-    json.dumps({"game": "duel", "data": {"rounds": []}}),
+    "no json here", "{}",
+    _break(lambda d: d["level1"].pop()),
+    _break(lambda d: d["level1"][0]["right"].append("a third")),
+    _break(lambda d: d["level1"][1].update(right=d["level1"][0]["right"])),        # a retry would repeat itself
+    _break(lambda d: d["level2"][0]["claims"].__setitem__(0, {"text": "x", "true": "no", "why": "y"})),
+    _break(lambda d: [c.update(true=True) for c in d["level2"][0]["claims"]]),
+    _break(lambda d: [c.update(true=False) for c in d["level2"][2]["claims"]]),
+    _break(lambda d: d["level2"][0]["claims"].pop()),
+    _break(lambda d: d["level3"][0].update(accept=[])),
+    _break(lambda d: d["level3"][0].pop("why")),
+    _break(lambda d: d.pop("lesson")),
 ])
 def test_an_answer_that_cannot_be_played_is_refused(text):
     with pytest.raises(V.BadContent):
@@ -107,17 +120,16 @@ def test_an_answer_that_cannot_be_played_is_refused(text):
 
 
 def test_a_bad_answer_is_asked_for_once_more():
-    replies = ["sorry", json.dumps({"game": "boss", "data": GOOD["boss"]})]
-    client = SimpleNamespace(send=lambda *a, **k: SimpleNamespace(text=replies.pop(0)))
-    v = {"subject": "MATH", "topic": "t", "trap": "x", "note": "n", "game": "boss"}
-    assert V.write_battle(client, v, "lite")[0] == "boss"
-    assert not replies
+    replies = iter(["sorry", json.dumps(good())])
+    client = SimpleNamespace(send=lambda *a, **k: SimpleNamespace(text=next(replies)))
+    v = {"subject": "MATH", "trap": "t", "note": "n", "topic": "x", "lurks": "x"}
+    assert V.write_battle(client, v, "lite")[0] == "levels"
 
 
-@pytest.mark.parametrize("game", ["", *GOOD])
-def test_every_game_has_a_prompt(game):
-    text = V.messages({"subject": "SCI", "topic": "t", "trap": "x", "note": "n", "game": game})[0]["content"]
-    assert "JSON only" in text
+def test_the_prompt_is_built_around_the_villains_mistake():
+    for subject in ("MATH", "SCI", "ENG"):
+        text = V.messages({"subject": subject, "trap": "Describes it instead of naming it", "note": "Name it.", "topic": "Separating", "lurks": "Methods"})[0]["content"]
+        assert "Describes it instead of naming it" in text and "Name it." in text and "LEVEL 3" in text
 
 
 def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypatch):
@@ -126,7 +138,7 @@ def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypa
     from app.ui import web_api, webshell
     fake = publish(paths)
     sent, reports = [], []
-    fake.send = lambda level, subject, messages, max_tokens=None: SimpleNamespace(text=json.dumps({"game": "boss", "data": GOOD["boss"]}))
+    fake.send = lambda level, subject, messages, max_tokens=None: SimpleNamespace(text=json.dumps(good()))
     fake.report_wrong = lambda *a: reports.append(a)
     monkeypatch.setattr(premium, "client_for", lambda ctx: fake)
     monkeypatch.setattr(web_api, "lesson_mode", lambda: True)
@@ -138,8 +150,9 @@ def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypa
     v = V.current(paths)
     me._villain_work(v, True)
     name, out = sent[-1]
-    assert name == "villain" and out["ready"]["game"] == "boss" and out["ready"]["art"]["taunting"]
+    assert name == "villain" and out["ready"]["art"]["taunting"]
     assert B.api_villain_tackle(me)["ready"]["content"] == out["ready"]["content"]        # coming back costs nothing
+    _last_level(paths, v["id"])
     after = B.api_villain_end(me, v["id"], True)
     assert after["done"] == 1 and after["caught"] == 1
 
@@ -147,6 +160,7 @@ def test_the_app_bridge_prepares_a_battle_and_records_the_result(paths, monkeypa
 def battle(paths, won, rematch=False, vid=None):
     vid = vid or V.current(paths)["id"]
     V.keep_battle(paths, vid, "boss", {}, rematch)
+    _last_level(paths, vid, rematch)
     assert V.finish(paths, vid, won, rematch)
     return vid
 
@@ -168,7 +182,7 @@ def test_a_villain_that_got_away_can_be_caught_later_for_half_xp_outside_the_ten
 def test_lives_stay_lost_when_she_leaves_and_comes_back(paths):
     publish(paths)
     vid = V.current(paths)["id"]
-    V.keep_battle(paths, vid, "boss", {})
+    V.keep_battle(paths, vid, "levels", {})
     V.lose_life(paths, vid)
     V.lose_life(paths, vid)
     assert V.battle_for(paths, vid)["lives"] == 1
@@ -197,21 +211,27 @@ def boss_with(**extra):
     return json.dumps({"game": "boss", "data": {"rounds": [GOOD["boss"]["rounds"][0] | extra]}})
 
 
-def test_a_picture_to_build_and_a_diagram_are_kept():
-    assert V.read_game(boss_with(build=BUILD))[1]["rounds"][0]["build"] == BUILD
-    d = {"lines": [[0, 0, 4, 0, "4 cm"]], "labels": [[2, 3, "A"]]}
-    assert V.read_game(boss_with(diagram=d))[1]["rounds"][0]["diagram"]["lines"] == [[0, 0, 4, 0, "4 cm"]]
-    esc = V.read_game(json.dumps({"game": "escape", "data": GOOD["escape"] | {"diagram": d}}))[1]
-    assert esc["diagram"]["labels"] == [[2, 3, "A"]]
+def test_three_levels_keep_their_words_and_get_their_lives_back(paths):
+    publish(paths)
+    vid = V.card(paths)["villain"]["id"]
+    _, content = V.read_game(json.dumps(good()))
+    V.keep_battle(paths, vid, V.GAME, content)
+    assert not V.finish(paths, vid, True)                # not caught after one level
+    V.lose_life(paths, vid)
+    assert V.battle_for(paths, vid)["lives"] == 2
+    assert V.level_won(paths, vid, 1)
+    assert not V.level_won(paths, vid, 1)                # the same win twice moves nothing
+    b = V.battle_for(paths, vid)
+    assert b["level"] == 2 and b["lives"] == 3 and b["content"] == content
+    assert V.level_won(paths, vid, 2) and not V.level_won(paths, vid, 3)
+    assert V.finish(paths, vid, True)
 
 
-@pytest.mark.parametrize("extra", [
-    {"build": BUILD | {"parts": [{"name": "boat", "icon": "⛵", "at": [5, 5]}]}},
-    {"build": BUILD | {"lines": [[1, 1, 1, 1], [1, 1, 2, 2]]}},
-    {"build": BUILD | {"right_angle": [9, 9]}},
-    {"diagram": {"lines": [[0, 0, 400, 0]]}},
-    {"diagram": {"labels": [["x", 1, "A"]]}},
-])
-def test_a_picture_that_cannot_be_drawn_is_refused(extra):
-    with pytest.raises(V.BadContent):
-        V.read_game(boss_with(**extra))
+def test_a_report_carries_the_words_she_was_looking_at(paths):
+    b = {"content": good(), "level": 2, "lives": 2}
+    assert V.on_screen(b) == good()["level2"][:2]
+
+
+def _last_level(paths, vid, rematch=False):
+    for n in range(1, V.LEVELS):
+        V.level_won(paths, vid, n, rematch)

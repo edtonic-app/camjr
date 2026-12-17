@@ -478,7 +478,7 @@ class Bridge(QObject):
         if not rematch:
             villains.mark_tried(paths)
         battle = villains.battle_for(paths, v["id"], rematch)
-        if battle:
+        if battle and battle.get("game") == villains.GAME:
             return {"id": v["id"], "ready": self._battle_payload(v, battle, rematch)}
         busy = self.__dict__.setdefault("_villain_busy_ids", set())
         if v["id"] not in busy:
@@ -489,10 +489,9 @@ class Bridge(QObject):
     def _battle_payload(self, v, battle, rematch):
         from app.core import villain3d, villains
         villain3d.prepare(self.ctx.db.paths, v, log_error)      # his cut-out and depth, in the background
-        name, how, _ = villains.GAMES[battle["game"]]
-        return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": battle["game"], "game_name": name, "how": how,
+        return {"id": v["id"], "name": v["name"], "note": v.get("note") or "",
                 "content": battle["content"], "lives": battle.get("lives", villains.LIVES), "rematch": rematch,
-                "at": battle.get("at"), "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v), "art3d": villain3d.art(self.ctx.db.paths, v)}
+                "level": battle.get("level", 1), "levels": villains.LEVELS, "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v), "art3d": villain3d.art(self.ctx.db.paths, v)}
 
     def _villain_work(self, v, battle, rematch=False):
         """Background thread: network and the villains' own files only."""
@@ -538,10 +537,14 @@ class Bridge(QObject):
             if "error" not in out:
                 self.send("villain_art", {})
 
-    def api_villain_miss(self, vid, rematch=False, at=None):
+    def api_villain_miss(self, vid, rematch=False):
         from app.core import villains
-        villains.lose_life(self.ctx.db.paths, str(vid), bool(rematch), at if type(at) is int else None)
+        villains.lose_life(self.ctx.db.paths, str(vid), bool(rematch))
         return True
+
+    def api_villain_level(self, vid, level, rematch=False):
+        from app.core import villains
+        return villains.level_won(self.ctx.db.paths, str(vid), level if type(level) is int else 0, bool(rematch))
 
     def api_villain_end(self, vid, won, rematch=False):
         from app.core import villains
@@ -560,7 +563,7 @@ class Bridge(QObject):
         if not v:
             return False
         battle = villains.battle_for(paths, v["id"]) or villains.battle_for(paths, v["id"], True) or {}
-        text = f"Villain: {v['name']} | {battle.get('game', '')} | {str(reason)[:120]} | {json.dumps(battle.get('content') or {}, ensure_ascii=False)}"
+        text = f"Villain: {v['name']} | {battle.get('game', '')} | {str(reason)[:120]} | {json.dumps(villains.on_screen(battle), ensure_ascii=False)}"
         client = client_for(self.ctx)
 
         def run():

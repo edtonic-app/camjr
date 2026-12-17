@@ -2,7 +2,9 @@
 
 Studio publishes the villains; this keeps the list in `<data folder>/villains/`, fetches a villain's pictures when it
 comes up, and keeps the day: up to 10 new villains a day, one at a time, the next one after each battle, won or lost.
-A battle is one game. Its questions are written live by the AI and checked for shape here before the learner sees them.
+A battle is three levels against the same villain and the same mistake: cut the wires, drop the bridge, open the
+drawbridge. He is caught when all three are won. The words for all three levels are written live by the AI in one go, one
+set for each life, and checked for shape here before the learner sees them.
 No database, no screens."""
 from __future__ import annotations
 
@@ -84,6 +86,7 @@ def art(paths, villain: dict) -> dict:
 
 # ------------------------------------------------------------------ the day, the collection, XP
 LIVES = 3
+LEVELS = 3
 XP = {"Common": 50, "Rare": 100, "Legendary": 200}
 RANKS = [(0, "Rookie"), (500, "Tracker"), (1500, "Hunter"), (4000, "Legend")]
 
@@ -206,11 +209,25 @@ def keep_battle(paths, vid: str, game: str, content: dict, rematch: bool = False
     with _LOCK:
         s = _read(_state_path(paths))
         if (vid in s["uncaptured"]) if rematch else (s.get("current") == vid):
-            s["rematch" if rematch else "battle"] = {"id": vid, "game": game, "content": content, "lives": LIVES}
+            s["rematch" if rematch else "battle"] = {"id": vid, "game": game, "content": content, "lives": LIVES, "level": 1}
             _write(_state_path(paths), s)
 
 
-def lose_life(paths, vid: str, rematch: bool = False, at: int | None = None) -> None:
+def level_won(paths, vid: str, level: int, rematch: bool = False) -> bool:
+    """Moves the battle on to its next level, with full lives again."""
+    state(paths)
+    slot = "rematch" if rematch else "battle"
+    with _LOCK:
+        s = _read(_state_path(paths))
+        b = s.get(slot)
+        if not b or b.get("id") != vid or not b.get("game") or b.get("level", 1) != level or level >= LEVELS:
+            return False
+        b["level"], b["lives"] = level + 1, LIVES
+        _write(_state_path(paths), s)
+        return True
+
+
+def lose_life(paths, vid: str, rematch: bool = False) -> None:
     """Kept as it happens, so leaving a battle that is going badly doesn't give the lives back."""
     state(paths)
     with _LOCK:
@@ -218,9 +235,14 @@ def lose_life(paths, vid: str, rematch: bool = False, at: int | None = None) -> 
         b = s.get("rematch" if rematch else "battle")
         if b and b.get("id") == vid:
             b["lives"] = max(0, int(b.get("lives", LIVES)) - 1)
-            if at is not None:       # the question it was lost on, so coming back doesn't ask it again
-                b["at"] = at
             _write(_state_path(paths), s)
+
+
+def on_screen(battle: dict):
+    """The words of the level she is on, for a "Something's wrong" report: this life's set and the one before."""
+    sets = (battle.get("content") or {}).get(f"level{battle.get('level', 1)}") or []
+    at = min(2, LIVES - int(battle.get("lives", LIVES)))
+    return sets[max(0, at - 1):at + 1]
 
 
 def finish(paths, vid: str, won: bool, rematch: bool = False) -> bool:
@@ -229,7 +251,8 @@ def finish(paths, vid: str, won: bool, rematch: bool = False) -> bool:
     slot = "rematch" if rematch else "battle"
     with _LOCK:
         s = _read(_state_path(paths))
-        if not vid or (s.get(slot) or {}).get("id") != vid:
+        b = s.get(slot) or {}
+        if not vid or b.get("id") != vid or (won and b.get("level", 1) < LEVELS):
             return False
         s.pop(slot)
         if rematch:
@@ -249,26 +272,7 @@ def finish(paths, vid: str, won: bool, rematch: bool = False) -> bool:
 
 
 # ------------------------------------------------------------------ the games
-GAMES = {
-    "imposters": ("Imposters", "Sentences fall towards you. Tap the ones that are wrong. Let the right ones pass.",
-                  '{"items": [{"text": "a short sentence or statement, under 90 characters", "fake": true}]}  Exactly 10 items: 5 with the mistake (fake true) and 5 correct (fake false), mixed. The correct ones must use the same words and look just as suspicious, so only knowing the rule tells them apart.'),
-    "duel": ("Card duel", "Play the two moves that beat the attack, in the right order. Trap cards are in your hand too.",
-             '{"rounds": [{"attack": "the problem", "right": ["first correct step", "second correct step"], "wrong": ["tempting wrong step", "another wrong step"]}]}  Exactly 3 rounds. Each step under 45 characters. All four cards in a round must be different.'),
-    "escape": ("Escape the lair", "Tap each thing until it is in the right group, then open the door.",
-               '{"rule": "one sentence: what to decide, with any fact needed", "bins": ["GROUP A", "GROUP B"], "items": [{"label": "under 30 characters", "detail": "the data needed to decide, under 40 characters, may be empty", "bin": 0}]}  Exactly 6 items, bin is 0 or 1, both groups used. Group names under 14 characters.'),
-    "interrogation": ("Interrogation", "One of the three statements is a lie. Catch it, then pick the evidence that proves it.",
-                      '{"rounds": [{"says": ["statement", "statement", "statement"], "lie": 1, "evidence": ["option", "option", "option"], "proof": 0}]}  Exactly 3 rounds. lie is the 0-based index of the one false statement. proof is the 0-based index of the evidence that disproves it.'),
-    "trap": ("Turn the trap", "This time you set the trap. Pick what would fool them, plant the bait, make the key.",
-             '{"rounds": [{"steps": [{"ask": "the instruction or question", "options": ["a", "b", "c"], "answer": 0}]}]}  Exactly 2 rounds of exactly 3 steps: step 1 choose the question that would fool someone, step 2 choose the wrong answer they would most likely give (the bait), step 3 choose the right answer (the key). answer is the 0-based index.'),
-    "boss": ("Boss fight", "Build the answer out of the pieces, in order, and cast it. Three hits and the villain falls.",
-             '{"rounds": [{"ask": "a short problem with fresh numbers or words, fully stated", "tiles": ["piece", "piece", "decoy"], "answers": [["piece", "piece"]]}]}  Exactly 3 rounds. 5 to 10 tiles each, each tile under 18 characters, including decoys that the trap would tempt. answers lists every correct order of tiles (up to 6), each made only of tiles given, using a tile no more often than it appears.'),
-    "river": ("Across the river", "He's pulled the bridge up. Throw the one thing that will get it down. Five good throws and you're across.",
-              '{"rounds": [{"kind": "float", "ask": "what has to happen, under 140 characters", "things": [{"name": "under 22 characters", "icon": "one emoji", "detail": "the data needed to decide, under 40 characters, may be empty"}], "answer": 0, "why": "one or two sentences: why that one works and the tempting one does not"}]}  Exactly 7 rounds, each with exactly 3 things. kind is one of: float (only one will float over the water to a key), conduct (only one will complete a broken electric circuit), magnet (only one can be used to pull an iron key out with a magnet), react (only one liquid or powder will react to free a jammed lock). answer is the 0-based index of the one that works. The thing is thrown and nobody stands on it. Each round must be scientifically true, with exactly one thing that works. Do not let the name give it away: build rounds around the mistake, so the tempting thing is wrong, and vary which kinds of object are right from round to round.'),
-}
-
-
-DIAGRAM = """A round may also carry "diagram" when the question is much easier to follow with a figure (shapes, angles, graphs, circuits, forces). The app draws it on a grid where x goes right and y goes UP, both 0 to 10: {"lines": [[x1, y1, x2, y2, "label or empty"]], "circles": [[x, y, r, "label or empty"]], "labels": [[x, y, "text"]]}. It must match the words exactly, including which way things point, and must not give the answer away. Leave it out when words are enough."""
-BUILD = """In a boss fight about a shape, distance, direction or position, the first round should also carry "build": the picture the student draws for themselves before answering (then give no diagram for that round). Grid as above: x is east, y is north, whole numbers 0 to 10. {"parts": [{"name": "boat", "icon": "⛵", "at": [1, 2]}], "lines": [[1, 2, 7, 2], [7, 2, 7, 10], [1, 2, 7, 10]], "right_angle": [7, 2]}  2 to 6 straight lines, each one whole side. 0 to 3 parts, each a single emoji with a one-word name, each sitting on the end of a line. right_angle is the corner with the right angle, or null. The words of the question must state every direction and position, so that only one picture is right."""
+GAME = "levels"      # the one game there is, in three levels. A battle saved by an older version is written again.
 
 
 class BadContent(ValueError):
@@ -276,173 +280,80 @@ class BadContent(ValueError):
 
 
 def messages(villain: dict) -> list[dict]:
-    game = villain.get("game") if villain.get("game") in GAMES else ""
-    science = villain["subject"] == "SCI"
-
-    def one(k: str) -> str:
-        return f'The game is "{k}" ({GAMES[k][1]})\nReply with JSON only, in exactly this shape:\n{{"game": "{k}", "data": {GAMES[k][2].split("  ")[0]}}}\nRules for data: {GAMES[k][2].split("  ", 1)[1]}'
-    if game and science and game != "river":
-        what = ('There are two possible games. If, and only if, this mistake is about what a material or object will do (whether it floats or sinks, conducts electricity, is magnetic, or reacts), write game B. Otherwise write game A.\n\nGAME A. '
-                + one(game) + "\n\nGAME B. " + one("river"))
-    elif game:
-        what = f'The game is "{game}" ({GAMES[game][1]})\nReply with JSON only, in exactly this shape:\n{{"game": "{game}", "data": {GAMES[game][2].split("  ")[0]}}}\nRules for data: {GAMES[game][2].split("  ", 1)[1]}'
-    else:
-        what = "Choose the ONE game below that best suits this mistake, and write it.\n" + "\n".join(
-            f'- "{k}" ({how}) data: {shape}' for k, (_, how, shape) in GAMES.items() if science or k != "river") + '\nReply with JSON only: {"game": "the key", "data": {...}}'
-    extras = "No pictures can be shown, so everything needed must be in the words." if game == "imposters" else DIAGRAM + ("\n" + BUILD if game in ("boss", "") else "")
-    return [{"role": "user", "content": f"""Write one short learning game for a 14-year-old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
-It is built around one mistake that examiners see students make:
+    return [{"role": "user", "content": f"""Write the words for a three-level game for a 12 to 14 year old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
+The whole game is about ONE mistake that examiners see students make. Every single item must test this mistake and nothing else:
 Topic: {villain.get('topic') or villain.get('lurks')}
+It comes up in: {villain.get('lurks')}
 The mistake: {villain.get('trap')}
 How examiners explain it: {villain.get('note')}
 
-The game must make the student meet this exact mistake and beat it. New wording and numbers every time. {extras} British English. Plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. Check every answer is right before you reply. Never say what the trick is in the questions. A student who doesn't know the topic must not be able to win: wrong options are as long, as detailed and as confident as the right one, and nothing about length, wording or position gives the answer away.
+LEVEL 1, cut the wires. Six students answered the same kind of question. Two are right and four are wrong; the student cuts the wires of the two right ones. Each item is one or two short whole sentences in a student's voice, with the actual answer in it (the working, the word they used, the sentence they wrote), so that the mistake can be SEEN. Under 100 characters each. At least two of the four wrong ones make exactly the examiner's mistake. At least one wrong one over-corrects or is wrong another way, so "pick the one that avoids the obvious trap" does not win. The right ones must not share a giveaway: not longer, not more technical, not always the bigger number.
 
-{what}"""}]
+LEVEL 2, drop the bridge. Six short statements or worked claims, under 75 characters each. Between two and four are false, mostly because of the mistake. The student must pick out every false one and no true one. Include true ones that look suspicious. Vary how many are false between the sets.
+
+LEVEL 3, open the drawbridge. A student wrote something that falls for the mistake, and our student types the correction with no options to pick from. So the correction MUST be one number, one word or one term of at most three words. "before" and "after" are the words around the box they type into, for example before "I filled", after "cups", or before "The word should be". "accept" lists every reasonable way of typing the right answer (spellings, with and without a unit or article). What the student wrote must not state the right answer as the answer (it may contain the word when the task is to find it in a sentence).
+
+Every "why" is one or two short sentences said to the student, explaining the point without giving away any other item.
+
+Make THREE complete sets for each level, because each retry uses the next set. No item, context or set of numbers may appear twice. British English, plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. No pictures or diagrams can be shown, so everything needed is in the words. Work out every answer yourself and check it before you reply: one wrongly marked item ruins the game.
+
+Reply with JSON only, in exactly this shape:
+{{"lesson": "the one-line rule that beats this mistake, under 120 characters",
+"level1": [{{"ask": "what the six students were answering, under 90 characters", "right": ["...", "..."], "wrong": [{{"text": "...", "why": "..."}}, four of these]}}, three of these],
+"level2": [{{"claims": [{{"text": "...", "true": false, "why": "..."}}, six of these]}}, three of these],
+"level3": [{{"wrote": "what the student wrote, under 200 characters", "before": "...", "after": "...", "accept": ["..."], "why": "..."}}, three of these]}}"""}]
 
 
-def _text(x, most: int = 400) -> str:
+def _text(x, most: int) -> str:
     if not isinstance(x, (str, int, float)) or isinstance(x, bool) or not str(x).strip() or len(str(x)) > most:
         raise BadContent("text")
-    return str(x).strip()
+    return " ".join(str(x).split())
 
 
-def _texts(x, n: int | None = None) -> list[str]:
-    if not isinstance(x, list) or (n is not None and len(x) != n):
-        raise BadContent("list")
-    return [_text(t) for t in x]
-
-
-def _index(x, n: int) -> int:
-    if type(x) is not int or not 0 <= x < n:
-        raise BadContent("index")
+def _list(x, n: int) -> list:
+    if not isinstance(x, list) or len(x) != n:
+        raise BadContent(f"expected {n} items")
     return x
 
 
-def _num(x) -> float:
-    if type(x) not in (int, float) or not -1 <= x <= 11:
-        raise BadContent("coordinate")
-    return x
+def _tidy(t: str) -> str:
+    return " ".join(re.sub(r"[^\w.%/+-]+", " ", t.lower()).split()).strip(".")
 
 
-def _diagram(d) -> dict:
-    out = {"lines": [], "circles": [], "labels": []}
-    for ln in d.get("lines") or []:
-        out["lines"].append([*map(_num, ln[:4]), str(ln[4])[:40] if len(ln) > 4 and ln[4] else ""])
-        if len(ln) < 4:
-            raise BadContent("line")
-    for c in d.get("circles") or []:
-        if len(c) < 3:
-            raise BadContent("circle")
-        out["circles"].append([*map(_num, c[:3]), str(c[3])[:40] if len(c) > 3 and c[3] else ""])
-    for t in d.get("labels") or []:
-        out["labels"].append([_num(t[0]), _num(t[1]), _text(t[2], 60)])
-    if not 1 <= sum(map(len, out.values())) <= 60:
-        raise BadContent("diagram")
-    return out
+def _once(texts: list[str]) -> None:
+    if len({_tidy(t) for t in texts}) != len(texts):
+        raise BadContent("the same item twice")
 
 
-def _build(d) -> dict:
-    lines = []
-    for ln in d["lines"]:
-        if len(ln) != 4 or any(type(n) is not int or not 0 <= n <= 10 for n in ln) or ln[:2] == ln[2:]:
-            raise BadContent("build line")
-        lines.append(list(ln))
-    ends = {tuple(x) for ln in lines for x in (ln[:2], ln[2:])}
-    edges = {frozenset((tuple(ln[:2]), tuple(ln[2:]))) for ln in lines}
-    if not 2 <= len(lines) <= 6 or len(edges) != len(lines) or len(ends) > 7:
-        raise BadContent("build lines")
-    parts = []
-    for part in d.get("parts") or []:
-        at = part["at"]
-        if not isinstance(at, list) or tuple(at) not in ends:
-            raise BadContent("part is not on the end of a line")
-        parts.append({"name": _text(part["name"], 24), "icon": _text(part["icon"], 12), "at": list(at)})
-    if len(parts) > 4:
-        raise BadContent("parts")
-    corner = d.get("right_angle")
-    if corner is not None and (not isinstance(corner, list) or tuple(corner) not in ends):
-        raise BadContent("right angle")
-    return {"lines": lines, "parts": parts, "right_angle": corner}
-
-
-def _extras(game: str, raw, out: dict) -> None:
-    """Carries each round's diagram (and a boss round's picture to build) into the checked content."""
-    if game == "river":
-        return
-    if game == "escape":
-        if raw.get("diagram"):
-            out["diagram"] = _diagram(raw["diagram"])
-        return
-    for src, dst in zip(raw.get("rounds") or [], out.get("rounds") or []):
-        if game == "boss" and src.get("build"):
-            dst["build"] = _build(src["build"])
-        elif src.get("diagram"):
-            dst["diagram"] = _diagram(src["diagram"])
-
-
-def read_game(text: str, wanted: str = "") -> tuple[str, dict]:
+def read_game(text: str) -> tuple[str, dict]:
     """(game, content) from the AI's reply. Raises BadContent when it could not be played."""
     try:
         raw = json.loads(text[text.index("{"):text.rindex("}") + 1])
-        game, d = wanted or raw["game"], raw.get("data", raw)
-        if wanted and raw.get("game") == "river":      # a science villain may come back as the river game
-            game = "river"
-        if game not in GAMES:
-            raise BadContent("game")
-        if game == "imposters":
-            items = [{"text": _text(i["text"]), "fake": i["fake"]} for i in d["items"]][:12]
-            if len(items) < 6 or any(type(i["fake"]) is not bool for i in items) or len({i["fake"] for i in items}) != 2:
-                raise BadContent("items")
-            out = {"items": items}
-        elif game == "duel":
-            out = {"rounds": [{"attack": _text(r["attack"]), "right": _texts(r["right"], 2), "wrong": _texts(r["wrong"], 2)} for r in d["rounds"][:3]]}
-            if any(len(set(r["right"] + r["wrong"])) != 4 for r in out["rounds"]):
-                raise BadContent("cards")
-        elif game == "escape":
-            items = [{"label": _text(i["label"]), "detail": str(i.get("detail") or "")[:120], "bin": _index(i["bin"], 2)} for i in d["items"][:8]]
-            if len(items) < 4:
-                raise BadContent("items")
-            out = {"rule": _text(d["rule"]), "bins": _texts(d["bins"], 2), "items": items}
-        elif game == "river":
-            rounds = []
-            for r in d["rounds"][:7]:
-                things = [{"name": _text(t["name"], 60), "icon": _text(t.get("icon") or "📦", 12), "detail": str(t.get("detail") or "")[:120]} for t in r["things"]]
-                if len(things) != 3 or len({t["name"].lower() for t in things}) != 3 or r["kind"] not in ("float", "conduct", "magnet", "react"):
-                    raise BadContent("things")
-                rounds.append({"kind": r["kind"], "ask": _text(r["ask"]), "things": things, "answer": _index(r["answer"], 3), "why": _text(r["why"], 600)})
-            if len(rounds) != 7:      # five right before three wrong can take seven questions
-                raise BadContent("rounds")
-            out = {"rounds": rounds}
-        elif game == "interrogation":
-            out = {"rounds": [{"says": _texts(r["says"], 3), "lie": _index(r["lie"], 3), "evidence": _texts(r["evidence"], 3), "proof": _index(r["proof"], 3)} for r in d["rounds"][:3]]}
-        elif game == "trap":
-            rounds = []
-            for r in d["rounds"][:2]:
-                steps = []
-                for st in r["steps"]:
-                    opts = _texts(st["options"])
-                    if not 2 <= len(opts) <= 4 or len(set(opts)) != len(opts):
-                        raise BadContent("options")
-                    steps.append({"ask": _text(st["ask"]), "options": opts, "answer": _index(st["answer"], len(opts))})
-                if len(steps) != 3:
-                    raise BadContent("steps")
-                rounds.append({"steps": steps})
-            out = {"rounds": rounds}
-        else:
-            rounds = []
-            for r in d["rounds"][:3]:
-                tiles = _texts(r["tiles"])
-                answers = [_texts(a) for a in r["answers"]]
-                answers = [a for a in answers if all(a.count(t) <= tiles.count(t) for t in a)]
-                if not answers or not 2 <= len(tiles) <= 16:
-                    raise BadContent("tiles")
-                rounds.append({"ask": _text(r["ask"], 600), "tiles": tiles, "answers": answers})
-            out = {"rounds": rounds}
-        if "rounds" in out and not out["rounds"]:
-            raise BadContent("rounds")
-        _extras(game, d, out)
-        return game, out
+        out = {"lesson": _text(raw["lesson"], 220), "level1": [], "level2": [], "level3": []}
+        for d in _list(raw["level1"], 3):
+            out["level1"].append({"ask": _text(d["ask"], 160),
+                                  "right": [_text(t, 150) for t in _list(d["right"], 2)],
+                                  "wrong": [{"text": _text(w["text"], 150), "why": _text(w["why"], 320)} for w in _list(d["wrong"], 4)]})
+        _once([t for d in out["level1"] for t in d["right"] + [w["text"] for w in d["wrong"]]])
+        for d in _list(raw["level2"], 3):
+            claims = []
+            for c in _list(d["claims"], 6):
+                if type(c["true"]) is not bool:
+                    raise BadContent("true or false")
+                claims.append({"text": _text(c["text"], 120), "true": c["true"], "why": _text(c["why"], 320)})
+            if not 2 <= sum(not c["true"] for c in claims) <= 4:
+                raise BadContent("between two and four claims must be false")
+            out["level2"].append({"claims": claims})
+        _once([c["text"] for d in out["level2"] for c in d["claims"]])
+        for d in _list(raw["level3"], 3):
+            accept = [_text(a, 48) for a in d["accept"]]
+            if not 1 <= len(accept) <= 12:
+                raise BadContent("accept")
+            wrote = _text(d["wrote"], 300)
+            out["level3"].append({"wrote": wrote, "before": str(d.get("before") or "")[:90], "after": str(d.get("after") or "")[:60],
+                                  "accept": accept, "why": _text(d["why"], 320)})
+        _once([d["wrote"] for d in out["level3"]])
+        return GAME, out
     except BadContent:
         raise
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
@@ -450,14 +361,11 @@ def read_game(text: str, wanted: str = "") -> tuple[str, dict]:
 
 
 def write_battle(client, villain: dict, level: str) -> tuple[str, dict]:
-    """Background thread: asks the AI for the game. One more try if the first answer cannot be played."""
+    """Background thread: asks the AI for all three levels. One more try if the first answer cannot be played."""
     for attempt in (1, 2):
-        reply = client.send(level, villain["subject"], messages(villain), max_tokens=4000)
+        reply = client.send(level, villain["subject"], messages(villain), max_tokens=8000)
         try:
-            game, content = read_game(reply.text, villain.get("game") if villain.get("game") in GAMES else "")
-            if game == "river" and villain["subject"] != "SCI":
-                raise BadContent("the river game is for science")
-            return game, content
+            return read_game(reply.text)
         except BadContent:
             if attempt == 2:
                 raise
