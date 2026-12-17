@@ -696,6 +696,33 @@ class Bridge(QObject):
         self._qp_start(key, "remark", work, str(n))
         return True
 
+    # ------------------------------------------------- 0.61.0 Mark Hunter in Power Up
+    def api_markhunter_card(self):
+        from app.core import curriculum, markhunter, preparation, villains
+        from app.premium import progress
+        from app.ui.web_api import lesson_mode, short_title
+        if not lesson_mode():
+            return None
+        db = self.ctx.db
+        cells = preparation.cells(db, rules=progress.rules(self.ctx.settings))
+        objectives = curriculum.objectives(db)
+        by_code = {o["lo_code"]: cells.get(o["lo_id"]) or {} for o in objectives}
+        out = markhunter.card(db.paths, markhunter.unlocked(by_code), {o["lo_code"]: short_title(o) for o in objectives})
+        out["rank"] = villains.standing(db.paths)["rank"]
+        return out
+
+    def api_markhunter_start(self):
+        from app.core import markhunter
+        return markhunter.start(self.ctx.db.paths)
+
+    def api_markhunter_mark(self, picks):
+        from app.core import markhunter
+        return markhunter.mark(self.ctx.db.paths, picks)
+
+    def api_markhunter_next(self):
+        from app.core import markhunter
+        return markhunter.next_answer(self.ctx.db.paths)
+
     # ------------------------------------------------- 0.52.0 villains in Power Up
     def api_villain_card(self):
         from app.core import villains

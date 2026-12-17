@@ -285,6 +285,10 @@ class PremiumClient:
         """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""
         return self._authed("GET", f"/v1/menu?have={int(have)}")
 
+    def markhunter(self) -> dict:
+        """{version, topics: {lo_code: bank}} - the answers Studio published for Mark Hunter (0.61.0)."""
+        return self._authed("GET", "/v1/markhunter")
+
     def villains(self) -> dict:
         """{version, villains: [...]} - the villains Studio published for Power Up (0.52.0)."""
         return self._authed("GET", "/v1/villains")

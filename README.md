@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.61.0** - Mark Hunter in Power Up: the learner marks other students' answers against a real mark scheme. Studio makes the answers (Mark Hunter page) and publishes them. Needs "Deploy credits server" once.
 - **0.60.0** - Curriculum map opens one level at a time, down to a mind map of each topic, with View infographic for topics that have a quick reference sheet. Studio makes the mind maps from the lesson notes (Lesson visuals) and publishes them with the lesson visuals. No server deploy.
 - **0.59.0** - Generate QP: finished papers are kept and can be reopened, their scores show under For parents, and Science papers have graph-plotting and diagram-labelling questions made and marked by code. Learner app only.
 - **0.58.0** - Generate QP, the rest of it: English papers (an original reading text, questions on it and a writing task), Maths drawing questions made and marked by code, lost marks can go into Power Up, and the credits for a paper are kept aside before it starts. Run “Deploy credits server” once.

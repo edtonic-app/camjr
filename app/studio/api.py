@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mindmaps, mathstest, modelchoice, notes, picprompt
-from app.studio import blueprints, dashboard, examiner, instructions, quickref, sync, villains, visuals
+from app.studio import blueprints, markhunter, dashboard, examiner, instructions, quickref, sync, villains, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -761,6 +761,53 @@ class StudioApi:
         jobs["blueprint"] = modelchoice.of(jobs, "blueprint") | {"model": str(model)}
         modelchoice.save(self.lib, jobs)
         return True
+
+    # ------------------------------------------------------------- Mark Hunter
+    @needs()
+    def do_markhunter(self):
+        self.lib.store.refresh()
+        out = markhunter.screen(self.lib)
+        live, why = self._live()
+        parts = markhunter.to_publish(self.lib)
+        out["offline"] = why or ("" if "markhunter_math" in (live or {}) else "The server has not been updated yet. Run “Deploy credits server”, then try again.")
+        now_ = {k: ((live or {}).get(k) or {}).get("body") or {"topics": {}} for k in parts}
+        out["live"] = sum(len(b["topics"]) for b in now_.values())
+        out["changed"] = parts != now_
+        return out
+
+    @needs("process")
+    def do_make_markhunter(self):
+        codes = markhunter.screen(self.lib)["next"]
+        if not codes:
+            raise ApiError("No topic is waiting. A topic needs question papers with mark schemes that are matched to it.")
+
+        def work(progress):
+            got = markhunter.make(self.lib, codes, self._ai(), progress)
+            out = f"Answers made for {got['made']} topic(s)."
+            if got["empty"]:
+                out += f" {got['empty']} topic(s) had too few questions that passed the check."
+            return out + (" Press Send to students when you are happy with them." if got["made"] else "")
+        return self._start("Making answers to mark", work)
+
+    @needs("approve")
+    def do_remove_markhunter(self, code: str):
+        markhunter.remove(self.lib, str(code))
+        return True
+
+    @needs("publish")
+    def do_publish_markhunter(self):
+        if not markhunter.banks(self.lib):
+            raise ApiError("Make some answers first.")
+
+        def work(progress):
+            live = self._require_live()
+            if "markhunter_math" not in live:
+                raise ApiError("The server has not been updated yet. Run “Deploy credits server”, then try again.")
+            for part, body in markhunter.to_publish(self.lib).items():
+                progress("Sending")
+                self.client.publish_part(part, body)
+            return "Students have the Mark Hunter answers."
+        return self._start("Sending Mark Hunter", work)
 
     # ------------------------------------------------------------- villain cards
     @needs()

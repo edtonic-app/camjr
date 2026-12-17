@@ -4,7 +4,9 @@
 
 import { LEVELS } from './brief.js';
 
-export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints'];
+// 0.61.0: Mark Hunter's answers, one part per subject so no single row gets too big
+export const MARKHUNTER_PARTS = ['markhunter_math', 'markhunter_eng', 'markhunter_sci'];
+export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints', ...MARKHUNTER_PARTS];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report'];
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
@@ -30,6 +32,12 @@ export function partProblem(part, body) {
       && body.blueprints.every((b) => b && typeof b.key === 'string' && typeof b.grid === 'object' && b.grid);
     return ok ? '' : 'The blueprints are not right.';
   }
+  if (MARKHUNTER_PARTS.includes(part)) {
+    const ok = body.topics && typeof body.topics === 'object' && !Array.isArray(body.topics)
+      && JSON.stringify(body).length <= 1500000
+      && Object.values(body.topics).every((b) => b && Array.isArray(b.questions));
+    return ok ? '' : 'The Mark Hunter answers are not right, or there are too many for one subject.';
+  }
   if (part === 'villains') {
     const ok = Array.isArray(body.villains) && JSON.stringify(body).length <= 900000
       && body.villains.every((v) => v && typeof v.id === 'string' && typeof v.name === 'string' && v.art && typeof v.art === 'object');
@@ -45,7 +53,7 @@ export function partProblem(part, body) {
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' || part === 'blueprints' ? body : part === 'persona' ? { text: body.text.trim() }
+const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 
 export function topicProblem(t) {

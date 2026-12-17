@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.60.0"
+APP_VERSION = "0.61.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.61.0": [
+        "New in Power Up: Mark Hunter, beside Villain of the day. You are the examiner and mark other students' answers against the real mark scheme. Five answers, three pens, four different levels.",
+        "It opens on a topic once you reach Work it out (Analyse) on it. Wins add XP to your Hunter rank.",
+        "Studio: a new Mark Hunter page makes the answers and sends them to students.",
+    ],
     "0.60.0": [
         "The map in Study opens one step at a time: a subject, a strand, then a topic, which opens into its own mind map. Tap the middle to go back.",
         "A topic that has a quick reference sheet now shows View infographic on the map.",

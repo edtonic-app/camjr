@@ -5,7 +5,7 @@ const S = { view: "overview", boot: null, subject: "", rid: null, item: null, pa
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["markhunter", "blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
@@ -906,6 +906,23 @@ async function reportsView(main) {
     ${list.map(card).join("") || `<div class="card empty">No report yet. Upload the whole PDF as Cambridge gives it.</div>`}`;
 }
 
+// ------------------------------------------------------------------ Mark Hunter
+async function markhunterView(main) {
+  const d = await api("markhunter");
+  if (!d || S.view !== "markhunter") return;
+  const answer = (a) => `<div style="margin:8px 0 0"><b>${esc(a.who)}</b>${a.lines.map((l) => `<div class="small" style="padding:3px 0"><span class="chip">${esc(l.mark || "Nothing")}</span> ${esc(l.text)} <span class="muted">${esc(l.reason ? l.reason + ". " : "")}${esc(l.why)}</span></div>`).join("")}</div>`;
+  const topic = (t) => `<details class="card"><summary><b>${esc(t.code)}</b> ${esc(t.text)} <span class="small muted">· ${esc(t.subject)} · ${t.answers} answers</span></summary>
+    ${t.questions.map((q) => `<div style="margin-top:14px;border-top:1px solid #8883;padding-top:10px"><p>${esc(q.text)}</p>${q.points.map((p) => `<div class="small"><b>${esc(p.label)}</b> ${esc(p.text)}</div>`).join("")}${q.answers.map(answer).join("")}</div>`).join("")}
+    ${can("approve") ? `<div class="bar" style="margin-top:12px"><span class="grow"></span><button class="btn" data-act="mh-remove" data-id="${esc(t.code)}">Remove this topic</button></div>` : ""}</details>`;
+  main.innerHTML = `<div class="bar"><h1>Mark Hunter</h1><span class="grow"></span>
+      ${can("process") && d.waiting ? `<button class="btn${d.topics.length ? "" : " gold"}" data-act="mh-make" data-n="${d.next.length}" data-cost="${d.cost}">Make answers for ${d.next.length} topic${d.next.length === 1 ? "" : "s"}</button>` : ""}
+      ${can("publish") && !d.offline && d.changed && (d.topics.length || d.live) ? `<button class="btn gold" data-act="mh-publish">Send to students</button>` : ""}</div>
+    <p class="muted small">Students' answers for her to mark, written around real questions and their real mark schemes. A second AI marks each one without seeing the key, and only answers where both agree are kept. She gets a topic once she reaches Work it out (Analyse) on it.</p>
+    ${d.offline ? `<div class="flag">${esc(d.offline)}</div>` : ""}
+    <p class="small muted">${d.topics.length} topic${d.topics.length === 1 ? "" : "s"} ready · ${d.live} with students · ${d.waiting} waiting · ${d.none} with no suitable question yet (no matched 2 to 5 mark question without a figure)</p>
+    ${d.topics.map(topic).join("") || `<div class="card empty">Nothing made yet.</div>`}`;
+}
+
 // ------------------------------------------------------------------ blueprints for Generate QP
 async function blueprintsView(main) {
   const d = await api("blueprints");
@@ -1062,7 +1079,7 @@ function villainSafe(then) {
   ask("Leave without saving?", "Your edits to a card are not saved.", "Leave", () => { S.dirty = false; then(); });
 }
 
-const VIEWS = { blueprints: blueprintsView, villains: villainsView, reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+const VIEWS = { markhunter: markhunterView, blueprints: blueprintsView, villains: villainsView, reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions
@@ -1233,6 +1250,9 @@ const ACT = {
     const text = await api("preview_instructions", { lo_code: lo });
     if (text) modal(`<h2>What learners will get for ${esc(lo)}</h2><p class="small muted">Your wording as it is now, published or not, for a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
+  "mh-make": (el) => ask("Make answers to mark?", `Studio takes the next ${el.dataset.n} topic(s), writes students' answers for up to three real questions each, and checks them. About ₹${el.dataset.cost}. Nothing goes to students until you press Send to students.`, "Make", () => job("make_markhunter")),
+  "mh-publish": () => ask("Send to students?", "Students get the Mark Hunter answers as they are here.", "Send", () => job("publish_markhunter")),
+  "mh-remove": (el) => ask("Remove this topic?", "Its answers leave Studio, and leave students when you next press Send to students.", "Remove", () => done(api("remove_markhunter", { code: el.dataset.id }), "Removed.")),
   "bp-build": (el) => ask("Build this blueprint?", "Studio reads every paper of this kind that has its mark scheme. Papers never split into questions are split first, so the first time takes longest and uses the most credits. If the result tests well it goes to students by itself.", "Build", () => job("build_blueprint", { key: el.dataset.id })),
   "bp-publish": () => ask("Send to students?", "Generate QP on students' computers will write its papers to these shapes.", "Send", () => job("publish_blueprints")),
   "bp-reset": (el) => done(api("reset_blueprint", { key: el.dataset.id }), "Back to what the papers say."),

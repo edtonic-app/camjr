@@ -1046,6 +1046,14 @@ test('lesson visuals: their own publish and undo, and only a linked learner can 
   assert.equal((await admin('instructions', 'PUT', { part: 'blueprints', body: { blueprints: [{ key: 'MATH-2' }] } })).status, 400);
   assert.equal((await admin('instructions', 'PUT', { part: 'blueprints', body: { blueprints } })).status, 200);
   assert.deepEqual((await call('/v1/blueprints', { token: a.data.token })).data.blueprints, blueprints);
+  // 0.61.0: Mark Hunter's answers come in three parts and reach the learner as one list
+  assert.deepEqual((await call('/v1/markhunter', { token: a.data.token })).data, { version: '0.0.0', topics: {} });
+  assert.equal((await call('/v1/markhunter')).status, 401);
+  assert.equal((await admin('instructions', 'PUT', { part: 'markhunter_math', body: { topics: 'no' } })).status, 400);
+  assert.equal((await admin('instructions', 'PUT', { part: 'markhunter_math', body: { topics: { 'M.1': { subject: 'MATH', questions: [] } } } })).status, 200);
+  assert.equal((await admin('instructions', 'PUT', { part: 'markhunter_sci', body: { topics: { 'S.1': { subject: 'SCI', questions: [] } } } })).status, 200);
+  assert.deepEqual(Object.keys((await call('/v1/markhunter', { token: a.data.token })).data.topics).sort(), ['M.1', 'S.1']);
+
   // 0.52.0: villains have their own part; their pictures survive a publish of lesson visuals
   assert.deepEqual((await call('/v1/villains', { token: a.data.token })).data, { version: 0, villains: [] });
   assert.equal((await call('/v1/villains')).status, 401);

@@ -129,7 +129,8 @@ def standing(paths, s: dict | None = None) -> dict:
     """XP and Hunter rank. Worked out from what was caught, so villains caught before ranks existed count too."""
     s = s or state(paths)
     every = all_villains(paths)
-    xp = sum(xp_for(every.get(vid) or {}, vid in s["rematched"]) for vid in s["captured"])
+    from app.core import markhunter                     # Mark Hunter wins count towards the same rank
+    xp = sum(xp_for(every.get(vid) or {}, vid in s["rematched"]) for vid in s["captured"]) + markhunter.xp(paths)
     at = max(i for i, (need, _) in enumerate(RANKS) if xp >= need)
     nxt = RANKS[at + 1] if at + 1 < len(RANKS) else None
     return {"xp": xp, "rank": RANKS[at][1], "floor": RANKS[at][0], "next": nxt[1] if nxt else "", "next_at": nxt[0] if nxt else 0,

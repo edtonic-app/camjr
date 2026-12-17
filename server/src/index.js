@@ -883,6 +883,21 @@ async function learnerVillains(request, env) {
   return reply({ version: live ? live.published_at : 0, villains: live ? live.body.villains : [] });
 }
 
+// 0.61.0: the students' answers Studio published for Mark Hunter, all subjects together.
+async function learnerMarkHunter(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const db = needLessons(env);
+  const topics = {};
+  const version = [];
+  for (const part of instructions.MARKHUNTER_PARTS) {
+    const live = await instructions.latest(db, part);
+    version.push(live ? live.published_at : 0);
+    if (live) Object.assign(topics, live.body.topics);
+  }
+  return reply({ version: version.join('.'), topics });
+}
+
 // 0.57.0: the shapes of the practice papers Studio worked out, for Generate QP. No question from a real paper is in them.
 async function learnerBlueprints(request, env) {
   const acc = await accountFromRequest(request, env);
@@ -1687,6 +1702,7 @@ export default {
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
+      if (path === '/v1/markhunter' && request.method === 'GET') return await learnerMarkHunter(request, env);
       if (path === '/v1/holds' && request.method === 'POST') return await paperHold(request, env, false);
       if (path === '/v1/holds/release' && request.method === 'POST') return await paperHold(request, env, true);
       if (path === '/v1/blueprints' && request.method === 'GET') return await learnerBlueprints(request, env);

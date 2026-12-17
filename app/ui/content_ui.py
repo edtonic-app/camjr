@@ -766,6 +766,12 @@ class PictureChecker(QObject):
             except Exception as exc:  # noqa: BLE001 - an older server has no villains yet
                 from app.logging_setup import get_logger
                 get_logger().info("Villains: %s", exc)
+            try:
+                from app.core import markhunter
+                changed = markhunter.sync(client, paths) or changed
+            except Exception as exc:  # noqa: BLE001 - an older server has no Mark Hunter yet
+                from app.logging_setup import get_logger
+                get_logger().info("Mark Hunter: %s", exc)
             self.busy = False
             self.done.emit(changed)
         threading.Thread(target=run, name="picture-check", daemon=True).start()
