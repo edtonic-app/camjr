@@ -781,3 +781,23 @@ button.card.pu-kind:hover { border-color: var(--accent); }
 .qp-past { display: flex; flex-direction: column; gap: 6px; }
 .qp-past button { display: grid; grid-template-columns: 70px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-input); color: var(--text-primary); text-align: left; }
 .qp-past button:hover { border-color: var(--accent); }
+
+/* 0.60.0: the map one level at a time, and an objective's infographic */
+.ex-crumbs { position: absolute; left: 4px; top: 2px; right: 4px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; pointer-events: none; }
+.ex-crumbs button { pointer-events: auto; padding: 0 10px; }
+.ex-crumbs span { opacity: .5; }
+.ex-info { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin: 0 0 12px; padding: 10px; border-radius: 14px; border: 1.5px solid #63a4ff; background: rgba(99,164,255,.08); color: inherit; font: inherit; cursor: pointer; }
+.ex-info:hover { background: rgba(99,164,255,.16); }
+.ex-info > span:first-child { display: flex; flex: none; }
+.ex-info b { display: block; font-size: 15px; } .ex-info small { display: block; font-size: 12px; opacity: .75; }
+.ex-leaf { display: grid; gap: 6px; justify-items: start; margin-bottom: 12px; padding: 12px; border-radius: 14px; border: 1.5px solid #63a4ff; }
+.ex-leaf.bad { border-color: #ff6b6b; }
+.ex-leaf small { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; }
+.ex-sheet { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgba(3, 6, 12, .93); color: #e8eefc; }
+.ex-sheet-bar { display: flex; align-items: center; gap: 10px; padding: 12px 20px; }
+.ex-sheet-bar strong { flex: 1; min-width: 0; font-size: 16px; }
+.ex-sheet-bar button { min-height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid #2d4a78; background: #0e1626; color: #e8eefc; font: inherit; cursor: pointer; }
+.ex-sheet-bar button.on { background: #9bdcff; border: 0; color: #06101f; font-weight: 600; }
+.ex-sheet-page { flex: 1; min-height: 0; display: flex; overflow: auto; padding: 0 20px 20px; }
+.ex-sheet-page img { display: block; margin: auto; max-width: 100%; max-height: 100%; min-height: 0; border-radius: 12px; background: #fff; }
+.ex-sheet.big .ex-sheet-page img { max-width: none; max-height: none; width: min(1100px, 160%); }

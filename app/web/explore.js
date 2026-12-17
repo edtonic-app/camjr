@@ -2,7 +2,7 @@
    Each sits beside what the screen already had; nothing here replaces a list or a button. */
 "use strict";
 const Explore = (() => {
-  const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], pick: null, hover: null, open: 1, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
+  const state = { yaw: 0.6, pitch: 0.35, zoom: 1, focus: [0, 0, 0], at: {}, leaf: null, open: 1, who: "student", route: "", cam: 0, family: [], month: null, tray: null };
   const TONE = { mastered: "#4fe0c0", provisional: "#9bdcff", learning: "#ffbd5c", missing: "#ff7fae", "": "#8496bd" };
   const WORDS = [["mastered", "Still strong"], ["provisional", "On my own"], ["learning", "In progress"], ["missing", "Needs review"], ["", "Not started"]];
 
@@ -59,66 +59,15 @@ const Explore = (() => {
     panel.innerHTML = ""; panel.appendChild(box); bindMeaning(box, o);
   }
 
-  /* ---------------------------------------------------------------- the curriculum map you can turn */
-  let nodes = [], edges = [], canvas = null, drawn = [];
-  const GHOST = 0.05, CLICKABLE = 0.3;                     // anything fainter than CLICKABLE is background: no name, no click
+  /* ---------------------------------------------------------------- the curriculum map you can turn
+     0.60.0: one level at a time. Subjects, then one subject's strands, then one strand's objectives, then one
+     objective's mind map. The others step aside; tapping the middle goes back. */
+  let nodes = [], edges = [], canvas = null, drawn = [], rows = [], links = [], maps = {};
+  const LEAF = "#9bdcff", VILLAIN = "#ff6b6b";
   function sphere(i, n, r) {                      // n points spread evenly over a ball
     if (n === 1) return [0, r * 0.7, 0];
     const y = 1 - 2 * (i + 0.5) / n, ring = Math.sqrt(1 - y * y), a = i * 2.39996;
     return [r * ring * Math.cos(a), r * y, r * ring * Math.sin(a)];
-  }
-  const plus = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-  function layout(data, subject) {
-    nodes = []; edges = [];
-    const rows = data.rows.filter((r) => !subject || r.subject_code === subject);
-    const codes = [...new Set(rows.map((r) => r.subject_code))], byLo = {};
-    codes.forEach((code, i) => {
-      const a = i * 2 * Math.PI / codes.length;
-      const centre = codes.length === 1 ? [0, 0, 0] : [260 * Math.cos(a), 0, 260 * Math.sin(a)];
-      const mine = rows.filter((r) => r.subject_code === code), strands = [...new Set(mine.map((r) => r.strand))];
-      const hub = nodes.push({ kind: "subject", at: centre, name: mine[0].subject_name, code }) - 1;
-      strands.forEach((name, j) => {
-        const here = mine.filter((r) => r.strand === name), at = plus(centre, sphere(j, strands.length, codes.length === 1 ? 230 : 125));
-        const s = nodes.push({ kind: "strand", at, name, code }) - 1;
-        edges.push([hub, s, "tree"]);
-        here.forEach((r, k) => {
-          const n = nodes.push({ kind: "lo", at: plus(at, sphere(k, here.length, 14 + 8 * Math.sqrt(here.length))), name: r.title, code: r.subject_code, row: r }) - 1;
-          byLo[r.lo_id] = n; edges.push([s, n, "tree"]);
-        });
-      });
-    });
-    (data.links || []).forEach(([from, to]) => { if (byLo[from] !== undefined && byLo[to] !== undefined) edges.push([byLo[from], byLo[to], "link"]); });
-  }
-  // a dot with what it belongs to and what it builds on
-  function focused(i = state.pick) {
-    if (i === null || !nodes[i]) return null;
-    const set = new Set([i]);
-    const down = (j) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && a === j) { set.add(b); down(b); } });
-    const up = (j) => edges.forEach(([a, b, kind]) => { if (kind === "tree" && b === j) { set.add(a); up(a); } });
-    up(i);
-    if (nodes[i].kind === "lo") edges.forEach(([a, b, kind]) => { if (kind === "link" && (a === i || b === i)) { set.add(a); set.add(b); } });
-    else down(i);
-    return set;
-  }
-  // the group being looked at: a picked subject or strand, or the strand of a picked objective
-  function hubOf(i) {
-    if (i === null || !nodes[i]) return null;
-    if (nodes[i].kind !== "lo") return i;
-    const e = edges.find(([, b, kind]) => kind === "tree" && b === i);
-    return e ? e[0] : null;
-  }
-  // that group is laid out flat in front, in two columns, so no name sits on another; the rest stays far behind
-  function fan(hub, W, full) {
-    const H = full - 40;                                 // the zoom buttons keep the bottom strip
-    const kids = edges.filter(([a, , kind]) => kind === "tree" && a === hub).map((e) => e[1]);
-    const rows = Math.ceil(kids.length / 2), gap = Math.min(36, (H - 56) / Math.max(1, rows)), out = new Map();
-    out.set(hub, { x: W / 2, y: H / 2, side: 0 });
-    kids.forEach((j, k) => {
-      const side = k < rows ? -1 : 1, row = k < rows ? k : k - rows, count = side < 0 ? rows : kids.length - rows;
-      const y = H / 2 + (row - (count - 1) / 2) * gap, bend = 1 - Math.pow((y - H / 2) / (H / 2), 2);
-      out.set(j, { x: W / 2 + side * W * (0.11 + 0.07 * bend), y, side });
-    });
-    return out;
   }
   const FILLER = new Set("a an the of to and or in on for with how what why that is are be as by from their its some different use using".split(" "));
   function brief(name) {
@@ -127,6 +76,50 @@ const Explore = (() => {
     const out = (kept.length ? kept : words).slice(0, 3).join(" ").replace(/[,;:.]$/, "");
     return out.length > 28 ? out.slice(0, 26) + "…" : out;
   }
+  const add = (n) => nodes.push(n) - 1;
+  function depth() { return state.at.lo ? 3 : state.at.strand ? 2 : state.at.code ? 1 : 0; }
+  /* builds the dots of the level on screen. x and y are in the plane of the screen until the map is turned. */
+  function layout() {
+    nodes = []; edges = [];
+    const at = state.at, mine = rows.filter((r) => !at.code || r.subject_code === at.code);
+    if (!at.code) {
+      const codes = [...new Set(rows.map((r) => r.subject_code))];
+      codes.forEach((code, i) => {
+        const a = i * 2 * Math.PI / codes.length - Math.PI / 2, far = codes.length === 1 ? 0 : 175;
+        add({ kind: "subject", at: [far * Math.cos(a), far * Math.sin(a), 0], name: rows.find((r) => r.subject_code === code).subject_name, code });
+      });
+    } else if (!at.strand) {
+      const strands = [...new Set(mine.map((r) => r.strand))];
+      add({ kind: "subject", at: [0, 0, 0], name: mine[0].subject_name, code: at.code, hub: true });
+      strands.forEach((name, j) => {
+        const a = j * 2 * Math.PI / strands.length - Math.PI / 2;
+        edges.push([0, add({ kind: "strand", at: [235 * Math.cos(a), 175 * Math.sin(a), 40 * Math.sin(2 * a)], name, code: at.code }), "tree"]);
+      });
+    } else if (!at.lo) {
+      const here = mine.filter((r) => r.strand === at.strand), byLo = {};
+      add({ kind: "strand", at: [0, 0, 0], name: at.strand, code: at.code, hub: true });
+      const left = Math.ceil(here.length / 2), gap = Math.min(42, 440 / Math.max(1, left));
+      here.forEach((r, k) => {                     // two columns, so no name sits on another
+        const side = k < left ? -1 : 1, row = k < left ? k : k - left, count = side < 0 ? left : here.length - left;
+        const y = (row - (count - 1) / 2) * gap, bend = 1 - Math.pow(y / 300, 2);
+        byLo[r.lo_id] = add({ kind: "lo", at: [side * (95 + 55 * bend), y, 0], name: r.title, code: r.subject_code, row: r, side });
+        edges.push([0, byLo[r.lo_id], "tree"]);
+      });
+      links.forEach(([from, to]) => { if (byLo[from] !== undefined && byLo[to] !== undefined) edges.push([byLo[from], byLo[to], "link"]); });
+    } else {
+      const row = rows.find((r) => r.lo_id === at.lo), branches = maps[at.lo] || [];
+      add({ kind: "lo", at: [0, 0, 0], name: row.title, code: at.code, row, hub: true });
+      const cut = Math.ceil(branches.length / 2);
+      branches.forEach((br, k) => {
+        const side = k < cut ? 1 : -1, pos = k < cut ? k : k - cut, count = k < cut ? cut : branches.length - cut;
+        const y = (pos - (count - 1) / 2) * 155, b = add({ kind: "branch", at: [side * 105, y, 25 * side], name: br.name, side, bad: br.key === "villains" });
+        edges.push([0, b, "tree"]);
+        br.leaves.forEach((text, j) => {
+          edges.push([b, add({ kind: "leaf", at: [side * 215, y + (j - (br.leaves.length - 1) / 2) * 40, 45 * side], name: text, side, bad: br.key === "villains", branch: br.name }), "tree"]);
+        });
+      });
+    }
+  }
   function paint() {
     if (!canvas || !canvas.isConnected) return;
     const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
@@ -134,144 +127,172 @@ const Explore = (() => {
     const g = canvas.getContext("2d"), css = getComputedStyle(canvas);
     g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, W, H);
     const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw), cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
-    const fit = Math.min(W / 800, H / 520) * state.zoom;
+    const L = depth(), fit = Math.min(W / (L > 1 ? 720 : 640), H / 500) * state.zoom * (0.6 + 0.4 * state.open);
     drawn = nodes.map((n) => {
-      const x = n.at[0] - state.focus[0], y = n.at[1] - state.focus[1], z = n.at[2] - state.focus[2];
+      const [x, y, z] = n.at;
       const x1 = x * cy + z * sy, z1 = z * cy - x * sy, y1 = y * cp - z1 * sp, z2 = z1 * cp + y * sp;
-      const k = 900 / Math.max(300, 900 + z2) * fit;
-      return { x: W / 2 + x1 * k, y: H / 2 + y1 * k, z: z2, k };
+      const k = 900 / Math.max(300, 900 + z2);
+      return { x: W / 2 + x1 * k * fit, y: H / 2 + y1 * k * fit, z: z2, k: k * fit, a: 1, box: null };
     });
     const q = (S.map.query || "").trim().toLowerCase();
-    const hit = (n) => !q || (n.kind === "lo" && `${n.row.code} ${n.row.title} ${n.row.text} ${n.row.strand}`.toLowerCase().includes(q));
-    // The foreground stands alone; everything else is a faint ghost. The foreground is: what a search found, or the
-    // group that was tapped (laid out flat), or the branch under the pointer, or else whatever is turned to the front.
-    const hub = q ? null : hubOf(state.pick), spread = hub === null ? null : fan(hub, W, H);
-    const near = !q && !spread ? focused(state.hover) : null;
-    const linked = spread && nodes[state.pick].kind === "lo" ? focused(state.pick) : null;
-    if (spread) spread.forEach((to, i) => {
-      const p = drawn[i], t = state.open;
-      p.x += (to.x - p.x) * t; p.y += (to.y - p.y) * t; p.side = to.side; p.k = 1; p.z = 0;
-    });
-    const front = (z) => (z <= 0 ? 1 : Math.max(0.06, 1 - z / 90));
-    const shade = (i) => {
-      if (q) return hit(nodes[i]) ? 1 : GHOST;
-      if (spread) {
-        if (linked && linked.has(i) && nodes[i].kind === "lo") return 1;
-        if (!spread.has(i)) return GHOST;
-        return linked && i !== hub ? 0.4 : 1;
-      }
-      if (near) return near.has(i) ? 1 : GHOST;
-      return nodes[i].kind === "subject" ? Math.max(0.45, front(drawn[i].z)) : front(drawn[i].z);
-    };
-    drawn.forEach((p, i) => { p.a = shade(i); p.box = null; });
+    const hit = (n) => !q || n.kind !== "lo" || n.hub || `${n.row.code} ${n.row.title} ${n.row.text} ${n.row.strand}`.toLowerCase().includes(q);
+    drawn.forEach((p, i) => { p.a = hit(nodes[i]) ? 1 : 0.15; });
     edges.forEach(([a, b, kind]) => {
-      const p = drawn[a], r = drawn[b], link = kind === "link", weak = Math.min(p.a, r.a);
-      const mine = link && (state.pick === a || state.pick === b);
-      g.strokeStyle = link ? "#ffbd3a" : css.color;
-      g.globalAlpha = mine ? 0.9 : weak <= 0.1 ? 0.02 : link ? 0.7 * weak : (spread || near ? 0.35 : 0.16) * weak;
-      g.lineWidth = link ? 1.4 : 1;
-      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(r.x, r.y); g.stroke();
-      if (link && g.globalAlpha > 0.1) { const t = Math.atan2(r.y - p.y, r.x - p.x); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t - 0.4), p.y + 9 * Math.sin(t - 0.4)); g.moveTo(p.x, p.y); g.lineTo(p.x + 9 * Math.cos(t + 0.4), p.y + 9 * Math.sin(t + 0.4)); g.stroke(); }
+      const p = drawn[a], r = drawn[b], link = kind === "link";
+      g.strokeStyle = link ? "#ffbd3a" : nodes[b].bad ? VILLAIN : "#63a4ff";
+      g.globalAlpha = (link ? 0.65 : 0.38) * Math.min(p.a, r.a);
+      g.lineWidth = link ? 1.4 : 1.2;
+      g.beginPath(); g.moveTo(p.x, p.y);
+      if (link) g.quadraticCurveTo(W / 2, (p.y + r.y) / 2, r.x, r.y); else g.lineTo(r.x, r.y);
+      g.stroke();
     });
-    const order = nodes.map((n, i) => i).sort((a, b) => drawn[a].a - drawn[b].a || drawn[b].z - drawn[a].z);
+    const order = nodes.map((n, i) => i).sort((a, b) => drawn[b].z - drawn[a].z);
+    const SIZE = { subject: [34, 26], strand: [28, 19], lo: [24, 8], branch: [0, 10], leaf: [0, 6] };
     order.forEach((i) => {
       const n = nodes[i], p = drawn[i];
-      p.r = Math.max(2.5, Math.min(n.kind === "subject" ? 17 : n.kind === "strand" ? 11 : 8, (n.kind === "subject" ? 15 : n.kind === "strand" ? 9 : 6) * p.k));
-      g.globalAlpha = p.a;
-      g.fillStyle = n.kind === "lo" ? TONE[n.row.tone] || TONE[""] : n.kind === "subject" ? "#63a4ff" : "#9d8cff";
-      g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
-      if (state.pick === i || (q && hit(n))) { g.strokeStyle = css.color; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, p.r + 4, 0, 7); g.stroke(); }
+      p.r = Math.max(3.5, SIZE[n.kind][n.hub ? 0 : 1] * Math.min(1.25, Math.max(0.7, p.k)));
+      const tone = n.kind === "lo" ? TONE[n.row.tone] || TONE[""] : n.bad ? VILLAIN : n.kind === "subject" ? "#63a4ff" : n.kind === "leaf" ? LEAF : "#9d8cff";
+      g.globalAlpha = p.a; g.fillStyle = tone; g.strokeStyle = tone;
+      g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7);
+      if (n.kind === "branch") { g.lineWidth = 3; g.stroke(); } else { g.shadowColor = tone; g.shadowBlur = p.a === 1 ? 14 : 0; g.fill(); g.shadowBlur = 0; }
+      if (n.hub || state.leaf === i) { g.strokeStyle = css.color; g.globalAlpha = 0.55; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, p.r + 5, 0, 7); g.stroke(); }
     });
-    // names last, only for the foreground, a few words each, and never on top of one another
-    const wants = (i) => {
-      const n = nodes[i], p = drawn[i];
-      if (i === state.pick) return 0;
-      if (p.a < CLICKABLE) return null;                   // the faded background carries no names
-      if (spread) return spread.has(i) || p.a === 1 ? 1 : null;
-      if (q) return hit(n) && n.kind === "lo" ? 2 : null;
-      if (near) return near.has(i) ? (n.kind === "lo" ? 2 : 1) : null;
-      if (n.kind === "subject") return 1;
-      if (p.a < 0.75) return null;
-      if (n.kind === "strand") return state.zoom > 1.1 || S.map.subject ? 2 : null;
-      return state.zoom > 2.4 ? 3 : null;
-    };
-    const taken = [];
-    order.slice().reverse().map((i) => [wants(i), i]).filter(([w]) => w !== null).sort((a, b) => a[0] - b[0]).forEach(([, i]) => {
-      const n = nodes[i], p = drawn[i], side = spread && spread.has(i) ? p.side : 0;
-      let text = n.kind === "lo" ? brief(n.name) : n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
-      g.font = `${n.kind === "subject" ? "600 14px" : i === state.pick || i === hub ? "600 13px" : "12px"} Inter, "Segoe UI", sans-serif`;
-      const room = side < 0 ? p.x - p.r - 12 : side > 0 ? W - p.x - p.r - 12 : W - 8;
-      while (text.length > 4 && g.measureText(text).width > room) text = text.slice(0, -2) + "…";
-      const w = g.measureText(text).width;
-      const x = side < 0 ? p.x - p.r - 7 - w : side > 0 ? p.x + p.r + 7 : p.x - w / 2, y = side ? p.y + 4 : p.y - p.r - 6;
+    // names: the middle first, then the rest, never on top of one another
+    const taken = [], first = (i) => (nodes[i].hub ? 0 : state.leaf === i ? 1 : nodes[i].kind === "branch" ? 2 : 3);
+    order.slice().sort((a, b) => first(a) - first(b)).forEach((i) => {
+      const n = nodes[i], p = drawn[i], side = n.hub ? 0 : n.side || 0;
+      if (p.a < 0.3) return;
+      let text = n.kind === "lo" ? brief(n.name) : n.name;
+      g.font = `${n.hub || n.kind === "subject" ? "600 14px" : n.kind === "leaf" ? "12px" : "600 13px"} Inter, "Segoe UI", sans-serif`;
+      const under = n.hub || !side, room = under ? Math.min(W - 16, 260) : side < 0 ? p.x - p.r - 12 : W - p.x - p.r - 12;
+      while (text.length > 4 && g.measureText(text).width > Math.max(48, room)) text = text.slice(0, -2) + "…";
+      const w = g.measureText(text).width, outward = n.kind !== "branch";
+      let x, y;
+      if (under) { x = Math.min(W - w - 6, Math.max(6, p.x - w / 2)); y = p.y + p.r + 17; }
+      else if (outward) { x = side < 0 ? p.x - p.r - 7 - w : p.x + p.r + 7; y = p.y + 4; }
+      else { x = p.x - w / 2; y = p.y - p.r - 7; }
       const box = [x - 3, y - 12, x + w + 3, y + 3];
-      if (box[2] < 0 || box[0] > W || box[3] < 0 || box[1] > H) return;
-      if (i !== state.pick && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
+      if (!n.hub && state.leaf !== i && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
       taken.push(box); p.box = box;                      // the name can be clicked too
-      g.globalAlpha = p.a < 0.5 ? 0.6 : 1; g.fillStyle = css.color; g.textAlign = "left";
+      g.globalAlpha = 1; g.fillStyle = css.color; g.textAlign = "left";
       g.fillText(text, x, y);
     });
     g.globalAlpha = 1;
   }
-  function glide(to, zoom) {                      // moves only to take you where you tapped, then stops
-    const from = state.focus.slice(), z0 = state.zoom, t0 = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const opening = state.open < 1;
+  let run = 0;
+  function show(at) {                              // goes to a level; the new dots open out from the middle, then stop
+    state.at = at; state.leaf = null; state.zoom = 1; state.yaw = 0; state.pitch = 0;
+    layout();
+    const me = ++run, t0 = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    state.open = still ? 1 : 0;
     const step = (now) => {
-      const t = still ? 1 : Math.min(1, (now - t0) / 350), e = 1 - Math.pow(1 - t, 3);
-      if (opening) state.open = e;
-      state.focus = from.map((v, i) => v + (to[i] - v) * e); state.zoom = z0 + (zoom - z0) * e;
-      paint(); if (t < 1) requestAnimationFrame(step);
+      if (me !== run) return;
+      const t = still ? 1 : Math.min(1, (now - t0) / 350);
+      state.open = 1 - Math.pow(1 - t, 3); paint();
+      if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+    crumbs(); side();
   }
-  function pick(i) {
-    if (i === state.pick) return wholeMap();                     // tapping what is open closes it
-    const n = nodes[i], panel = document.getElementById("mapDetail");
-    if (hubOf(i) !== hubOf(state.pick)) state.open = 0;        // a new group opens out from where it was
-    state.pick = i; state.hover = null;
-    if (n.kind === "lo") { glide(n.at, Math.max(state.zoom, 1.3)); detail(panel, n.row.lo_id); }
+  function crumbs() {
+    const box = document.getElementById("mapPath"); if (!box) return;
+    const at = state.at, parts = [["Subjects", 0]];
+    if (at.code) parts.push([(rows.find((r) => r.subject_code === at.code) || {}).subject_name, 1]);
+    if (at.strand) parts.push([at.strand, 2]);
+    if (at.lo) parts.push([brief((rows.find((r) => r.lo_id === at.lo) || {}).title), 3]);
+    box.innerHTML = parts.map(([n, d], k) => (k === parts.length - 1 ? `<b>${esc(n)}</b>` : `<button data-up="${d}">${esc(n)}</button><span>›</span>`)).join("");
+  }
+  const up = (d) => { const at = state.at; show(d < 1 ? {} : d < 2 ? { code: at.code } : { code: at.code, strand: at.strand }); };
+  const legend = () => `<div class="ex-legend">${WORDS.map(([t, n]) => `<span><i style="background:${TONE[t]}"></i>${n}</span>`).join("")}</div>`;
+  function side() {
+    const panel = document.getElementById("mapDetail"), at = state.at, L = depth();
+    panel.dataset.lo = "";
+    if (L === 3) { objective(panel, at.lo); return; }
+    const mine = rows.filter((r) => r.subject_code === at.code);
+    if (L === 0) panel.innerHTML = `<h3>Your knowledge map</h3><p class="subtle">Tap a subject. The others step aside.</p>${legend()}`;
+    else if (L === 1) panel.innerHTML = `<div class="eyebrow">Subject</div><h3>${esc(mine[0].subject_name)}</h3><p class="subtle">Tap a strand. Tap the middle to go back.</p>${legend()}`;
     else {
-      glide(n.at, n.kind === "subject" ? 1.2 : 1.4);
-      const mine = nodes.map((m, j) => [m, j]).filter(([m]) => m.kind === "lo" && m.code === n.code && (n.kind === "subject" || m.row.strand === n.name));
-      panel.dataset.lo = "";
-      panel.innerHTML = `<div class="eyebrow">${n.kind}</div><h3>${esc(n.name)}</h3><p class="subtle">${mine.length} objectives. Tap one.</p><div class="ex-list">` +
-        mine.map(([m, j]) => `<button data-node="${j}"><i style="background:${TONE[m.row.tone] || TONE[""]}"></i>${esc(m.name)}</button>`).join("") + `</div>`;
+      const here = nodes.map((n, i) => [n, i]).filter(([n]) => n.kind === "lo");
+      panel.innerHTML = `<div class="eyebrow">${esc(mine[0].subject_name)}</div><h3>${esc(at.strand)}</h3><p class="subtle">${here.length} objective${here.length === 1 ? "" : "s"}. Tap one. Tap the middle to go back.</p><div class="ex-list">` +
+        here.map(([n, j]) => `<button data-node="${j}"><i style="background:${TONE[n.row.tone] || TONE[""]}"></i>${esc(n.name)}</button>`).join("") + `</div>`;
     }
   }
-  function wholeMap() { state.pick = null; state.hover = null; state.open = 1; glide([0, 0, 0], 1); const p = document.getElementById("mapDetail"); p.dataset.lo = ""; p.innerHTML = mapHelp(); }
-  const mapHelp = () => `<h3>Pick a dot</h3><p class="subtle">Drag to turn the map. Scroll, or use + and −, to move closer. Tap a dot: its group comes to the front and the rest fades back.</p>` +
-    `<div class="ex-legend">${WORDS.map(([t, n]) => `<span><i style="background:${TONE[t]}"></i>${n}</span>`).join("")}</div>` +
-    `<p class="subtle">${edges.some((e) => e[2] === "link") ? "A yellow line is a checked link: one objective builds on the other (the arrow points to the earlier one)." : "No checked “builds on” links are loaded yet, so none are drawn."}</p>`;
-  const mapSlot = () => `<article class="card ex-map"><div class="ex-stage"><canvas id="map3d" tabindex="0" aria-label="Curriculum map in three dimensions. Arrow keys turn it, plus and minus move closer. The same objectives are listed in the table below."></canvas>` +
+  /* the right-hand panel of an objective: its infographic, what it means, what it builds on, and the mind map's leaf */
+  async function objective(panel, loId) {
+    panel.innerHTML = `<p class="subtle">Opening…</p>`;
+    panel.dataset.lo = loId;
+    const o = await api("objective", { lo_id: loId });
+    if (!o || !o.lo_id || panel.dataset.lo !== String(loId) || state.at.lo !== loId) return;
+    maps[loId] = o.mindmap || [];
+    layout(); paint();
+    const after = links.filter(([, to]) => to === loId).map(([from]) => (rows.find((r) => r.lo_id === from) || {}).title).filter(Boolean);
+    panel.innerHTML = `<div class="eyebrow">${esc(o.code)} · ${esc(o.strand)}</div><h3>${esc(o.title)}</h3>` +
+      (o.has_infograph ? `<button class="ex-info" data-infograph="${o.lo_id}"><span aria-hidden="true">${INFO_ICON}</span><span><b>View infographic</b><small>The whole topic on one page</small></span></button>` : "") +
+      `<div id="mapLeaf" aria-live="polite"></div>${meaning(o, { cartoon: false })}` +
+      `${(o.prerequisites || []).length ? `<h4>Needs first</h4><p>${o.prerequisites.map((p) => esc(p.title)).join(" · ")}</p>` : ""}` +
+      `${after.length ? `<h4>Opens up</h4><p>${after.map(esc).join(" · ")}</p>` : ""}` +
+      `<div class="row wrap"><button class="btn" data-preview="${o.lo_id}">Practise</button></div>` +
+      (maps[loId].length ? "" : `<p class="subtle">The mind map for this topic is not ready yet.</p>`);
+  }
+  const INFO_ICON = `<svg width="42" height="56" viewBox="0 0 42 56"><rect width="42" height="56" rx="6" fill="#fffdf6"/><rect x="5" y="5" width="32" height="8" rx="3" fill="#3b8cff"/><path d="M9 36V19l24 17z" fill="#dbe9ff" stroke="#1b4f9c" stroke-width="2" stroke-linejoin="round"/><rect x="6" y="42" width="30" height="4" rx="2" fill="#ffbd5c"/><rect x="6" y="49" width="22" height="3" rx="1.5" fill="#ff6b6b"/></svg>`;
+  async function infographic(loId) {
+    let got; try { got = await api("infograph", { lo_id: loId }); } catch (e) { return; }
+    if (!got || !got.image) return;
+    closeInfographic();
+    const row = rows.find((r) => r.lo_id === loId) || { title: "" };
+    const m = document.createElement("div");
+    m.className = "ex-sheet"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true"); m.setAttribute("aria-label", "Infographic");
+    m.innerHTML = `<div class="ex-sheet-bar"><strong>${esc(row.title)}</strong><button data-sheet="zoom">Zoom in</button><button class="on" data-sheet="close">Back to mind map</button></div>` +
+      `<div class="ex-sheet-page"><img src="${got.image}" alt="Infographic: ${esc(row.title)}"></div>`;
+    m.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-sheet]"); if (!b) return;
+      if (b.dataset.sheet === "close") return closeInfographic();
+      b.textContent = m.classList.toggle("big") ? "Fit to screen" : "Zoom in";
+    });
+    m.addEventListener("keydown", (e) => { if (e.key === "Escape") closeInfographic(); });
+    document.body.appendChild(m);
+    m.querySelector("[data-sheet=close]").focus();
+  }
+  function closeInfographic() { document.querySelectorAll(".ex-sheet").forEach((m) => m.remove()); }
+  function pick(i) {
+    const n = nodes[i];
+    if (!n) return;
+    if (n.hub) return up(depth() - 1);                           // tapping the middle goes back
+    if (n.kind === "subject") return show({ code: n.code });
+    if (n.kind === "strand") return show({ code: state.at.code, strand: n.name });
+    if (n.kind === "lo") return show({ code: state.at.code, strand: state.at.strand, lo: n.row.lo_id });
+    if (n.kind !== "leaf") return;
+    state.leaf = i; paint();
+    const box = document.getElementById("mapLeaf");
+    if (box) box.innerHTML = `<div class="ex-leaf${n.bad ? " bad" : ""}"><small>${esc(n.branch)}</small><b>${esc(n.name)}</b><button class="btn sm" data-preview="${state.at.lo}">Practise this topic</button></div>`;
+  }
+  const mapSlot = () => `<article class="card ex-map"><div class="ex-stage"><div class="ex-path ex-crumbs" id="mapPath"></div><canvas id="map3d" tabindex="0" aria-label="Curriculum map in three dimensions. Arrow keys turn it, plus and minus move closer. The same objectives are in the List view."></canvas>` +
     `<div class="ex-zoom"><button data-z="1.25" aria-label="Closer">+</button><button data-z="0.8" aria-label="Further">−</button><button data-z="0">Whole map</button></div></div><div class="ex-detail" id="mapDetail"></div></article>`;
-  let lastSubject = null;
   const resized = window.ResizeObserver ? new ResizeObserver(() => requestAnimationFrame(paint)) : null;
   function map(data) {
     canvas = document.getElementById("map3d"); if (!canvas || !data.rows.length) return;
     if (resized) { resized.disconnect(); resized.observe(canvas); }
-    layout(data, S.map.subject);
-    if (lastSubject !== S.map.subject) { state.focus = [0, 0, 0]; state.zoom = 1; lastSubject = S.map.subject; }
-    state.pick = null; state.hover = null; state.open = 1;
-    document.getElementById("mapDetail").innerHTML = mapHelp();
+    rows = data.rows.filter((r) => !S.map.subject || r.subject_code === S.map.subject);
+    links = data.links || []; maps = {};
+    closeInfographic();
+    if (!rows.length) { nodes = []; edges = []; drawn = []; return; }
+    show(S.map.subject ? { code: S.map.subject } : {});
     let from = null, moved = false;
     canvas.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY]; moved = false; canvas.setPointerCapture(e.pointerId); });
-    // what is at a point: a dot, or its name. The faded background is not there to be clicked.
-    const under = (e) => {
+    const under = (e) => {                          // what is at a point: a dot, or its name
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       let best = -1, near = 14;
-      drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r * 0.5; if (p.a >= CLICKABLE && d < near) { near = d; best = i; } });
+      drawn.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y) - p.r; if (p.a >= 0.3 && d < near) { near = d; best = i; } });
       if (best >= 0) return best;
-      drawn.forEach((p, i) => { const b = p.box; if (p.a >= CLICKABLE && b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) best = i; });
+      drawn.forEach((p, i) => { const b = p.box; if (p.a >= 0.3 && b && x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) best = i; });
       return best;
     };
-    const hover = (i) => { if (i !== state.hover) { state.hover = i; canvas.style.cursor = i === null ? "" : "pointer"; paint(); } };
-    canvas.addEventListener("pointerleave", () => hover(null));
     canvas.addEventListener("pointermove", (e) => {
-      if (!from) { const i = under(e); if (state.pick === null) hover(i < 0 ? null : i); else canvas.style.cursor = i < 0 ? "" : "pointer"; return; }
+      if (!from) { canvas.style.cursor = under(e) < 0 ? "" : "pointer"; return; }
       const dx = e.clientX - from[0], dy = e.clientY - from[1];
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true; from = [e.clientX, e.clientY];
-      state.yaw -= dx * 0.008; state.pitch = Math.max(-1.3, Math.min(1.3, state.pitch + dy * 0.008)); paint();
+      state.yaw = Math.max(-1.2, Math.min(1.2, state.yaw - dx * 0.008)); state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch + dy * 0.008)); paint();
     });
     canvas.addEventListener("pointerup", (e) => {
       if (from && !moved) { const i = under(e); if (i >= 0) pick(i); }
@@ -281,18 +302,20 @@ const Explore = (() => {
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
     canvas.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") state.yaw += e.key === "ArrowLeft" ? 0.15 : -0.15;
-      else if (e.key === "ArrowUp" || e.key === "ArrowDown") state.pitch = Math.max(-1.3, Math.min(1.3, state.pitch + (e.key === "ArrowUp" ? -0.15 : 0.15)));
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch + (e.key === "ArrowUp" ? -0.15 : 0.15)));
       else if (e.key === "+" || e.key === "=") state.zoom = Math.min(5, state.zoom * 1.2);
       else if (e.key === "-") state.zoom = Math.max(0.5, state.zoom / 1.2);
+      else if ((e.key === "Escape" || e.key === "Backspace") && depth()) return up(depth() - 1);
       else return;
       e.preventDefault(); paint();
     });
     canvas.closest(".ex-map").addEventListener("click", (e) => {
-      const z = e.target.closest("[data-z]"), n = e.target.closest("[data-node]");
-      if (z) { const k = Number(z.dataset.z); if (k) zoomBy(k); else wholeMap(); }
+      const z = e.target.closest("[data-z]"), n = e.target.closest("[data-node]"), c = e.target.closest("[data-up]"), s = e.target.closest("[data-infograph]");
+      if (z) { const k = Number(z.dataset.z); if (k) zoomBy(k); else show({}); }
       if (n) pick(Number(n.dataset.node));
+      if (c) up(Number(c.dataset.up));
+      if (s) infographic(Number(s.dataset.infograph));
     });
-    paint();
   }
 
   /* ---------------------------------------------------------------- dragging sideways */
@@ -410,5 +433,5 @@ const Explore = (() => {
 
   window.addEventListener("resize", paint);
   return { meaning, bindMeaning, mapSlot, map, paint, routeSlot, route, routeFilter, timeRoad, familySlot, family, monthSlot, months,
-    seen: () => ({ nodes, drawn, state }) };
+    seen: () => ({ nodes, drawn, state }), pick };
 })();

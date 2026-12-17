@@ -134,6 +134,15 @@ class Bridge(QObject):
         from app.ui import web_api
         return web_api.objective(self.ctx, int(lo_id))
 
+    def api_infograph(self, lo_id):
+        """The objective's quick reference sheet, fetched only when it is opened: it is a large picture."""
+        from app.core import chapter_pictures, curriculum
+        o = curriculum.objective(self.ctx.db, lo_id=int(lo_id))
+        image = chapter_pictures.infograph(self.ctx.db.paths, o["lo_code"]) if o else ""
+        if not image:
+            raise Notice("The infographic for this topic is not on this computer yet.")
+        return {"image": image}
+
     # ------------------------------------------------- 0.28.0 screens
     def api_overview(self):
         from app.ui import web_pages

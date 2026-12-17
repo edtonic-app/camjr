@@ -13,14 +13,14 @@ from urllib.parse import urlencode
 
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
-from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
+from app.studio import accounting, extract, infograph, library, mapping, mindmaps, mathstest, modelchoice, notes, picprompt
 from app.studio import blueprints, dashboard, examiner, instructions, quickref, sync, villains, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
        "persona_approve", "publish", "manage_users", "accounting", "settings")
 ERRORS = (library.LibraryError, extract.ProcessError, mapping.MappingError,
-          StoreError, PremiumError, notes.NotesError, quickref.QuickRefError, modelchoice.ChoiceError, instructions.InstructionsError)
+          StoreError, PremiumError, notes.NotesError, quickref.QuickRefError, mindmaps.MindMapError, modelchoice.ChoiceError, instructions.InstructionsError)
 
 
 # what OpenRouter says when the key or the account has no money left
@@ -1110,7 +1110,8 @@ class StudioApi:
             path = self.lib.path(p["file"])
             shown.append({"id": p["id"], "alt": p.get("alt", ""), "image": self.host.data_url(path) if path.exists() else ""})
         return {"counts": counts, "pictures": shown, "about": self.lib.about(lo) if lo else "", "written": sorted(self.lib.abouts()),
-                "with_infograph": sorted(self.lib.infographs()), "infograph": self._infograph_shown(lo), "held": self._held_shown(lo)}
+                "with_infograph": sorted(self.lib.infographs()), "infograph": self._infograph_shown(lo),
+                "mindmap": mindmaps.shown(self.lib, lo) if lo else [], "held": self._held_shown(lo)}
 
     def _held_shown(self, lo: str):
         r = self.lib.held(lo) if lo else None
@@ -1217,6 +1218,50 @@ class StudioApi:
                 raise ApiError(f"Stopped. {stopped} So far: {summary}")
             return summary
         return self._start("Making quick reference sheets", work)
+
+    # -- mind maps for the learner's curriculum map, made from the lesson notes (0.60.0)
+    @needs("process", "upload")
+    def do_mindmap_plan(self):
+        return mindmaps.plan(self.lib)
+
+    @needs("process", "upload")
+    def do_make_mindmaps(self, los: list | None = None):
+        """With no list: every topic that has notes and no up-to-date mind map. With a list: those topics, again."""
+        los = list(los or mindmaps.plan(self.lib)["ready"])
+        if not los:
+            raise ApiError("Every topic with lesson notes already has its mind map.")
+
+        def work(progress):
+            ai, made, failed, stopped = self._ai(), 0, [], ""
+            for n, lo in enumerate(los, start=1):
+                progress(f"{n} of {len(los)}: {lo}")
+                try:
+                    mindmaps.make(self.lib, lo, ai)
+                    made += 1
+                except PremiumError as exc:
+                    if _KEY_LIMIT.search(str(exc)):
+                        stopped = "Your OpenRouter key has reached its limit. Raise it at openrouter.ai, under Keys."
+                    elif exc.code in ("cap_reached", "offline", "studio_signed_out", "not_a_member", "bad_task"):
+                        stopped = str(exc)
+                    failed.append(f"{lo}: {stopped or exc}"[:300])
+                    if stopped:
+                        break
+                except ERRORS as exc:
+                    failed.append(f"{lo}: {exc}"[:300])
+                except Exception as exc:  # noqa: BLE001 - one bad topic must not stop the rest
+                    failed.append(f"{lo}: unexpected problem: {exc}"[:300])
+            summary = f"{made} mind map(s) made, {len(failed)} failed."
+            self.lib.store.write("config", "last_mindmaps", {"at": now(), "summary": summary, "failed": failed[:40]},
+                                 action="AI run", note=summary)
+            if stopped:
+                raise ApiError(f"Stopped. {stopped} So far: {summary}")
+            return summary
+        return self._start("Making mind maps", work)
+
+    @needs("upload")
+    def do_remove_mindmap(self, lo: str):
+        mindmaps.remove(self.lib, lo)
+        return True
 
     @needs("upload")
     def do_accept_held(self, lo: str):
@@ -1430,6 +1475,7 @@ class StudioApi:
         have = (live or {}).get("pictures")
         return {"offline": why, "missing": found["missing"], "pictures": sum(map(len, found["index"]["chapters"].values())),
                 "infographs": len(found["index"]["infographs"]), "about": len(found["index"]["about"]),
+                "mindmaps": len(found["index"]["mindmaps"]),
                 "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
                 "changed": bool(live) and visuals.changed(found["index"], have and have["body"])}
 

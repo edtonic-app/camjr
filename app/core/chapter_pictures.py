@@ -16,6 +16,26 @@ INDEX = "index.json"
 _ID = re.compile(r"^[a-f0-9]{12,40}$")
 MAX_BYTES = 500_000
 
+# the branches of an objective's mind map, in the order they are drawn
+BRANCHES = (("ideas", "Ideas"), ("methods", "Methods"), ("asked", "How it is asked"), ("marks", "Full marks"), ("villains", "Villains"))
+
+
+def clean_mindmap(value) -> dict:
+    """{branch key: [short leaves]} with only known branches and sane lengths; {} when nothing usable is left."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key, _ in BRANCHES:
+        leaves = value.get(key)
+        kept = []
+        for leaf in leaves if isinstance(leaves, list) else []:
+            text = " ".join(str(leaf).split())[:70] if isinstance(leaf, str) else ""
+            if text and text not in kept:
+                kept.append(text)
+        if kept:
+            out[key] = kept[:3]
+    return out
+
 
 def folder(paths) -> Path:
     return Path(paths.root) / "chapter_pictures"
@@ -41,11 +61,12 @@ def sync(client, paths) -> bool:
     topics = index.get("topics") or {}
     about = {str(k): str(v)[:600] for k, v in (index.get("about") or {}).items() if str(v).strip()}
     infographs = {str(k): str(v) for k, v in (index.get("infographs") or {}).items() if _ID.match(str(v))}
+    mindmaps = {str(k): m for k, v in (index.get("mindmaps") or {}).items() if (m := clean_mindmap(v))}
     wanted = {p["id"] for pics in chapters.values() for p in pics if _ID.match(str(p.get("id") or ""))} | set(infographs.values())
     d = folder(paths)
     if have.get("version") == version and all((d / f"{i}.jpg").exists() for i in wanted):
         return False
-    if not wanted and not about and not have:
+    if not wanted and not about and not mindmaps and not have:
         return False
     d.mkdir(parents=True, exist_ok=True)
     for pid in sorted(wanted):
@@ -62,7 +83,7 @@ def sync(client, paths) -> bool:
         tmp.write_bytes(data)
         tmp.replace(target)
     tmp = d / (INDEX + ".partial")
-    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics, "about": about, "infographs": infographs}), encoding="utf-8")
+    tmp.write_text(json.dumps({"version": version, "chapters": chapters, "topics": topics, "about": about, "infographs": infographs, "mindmaps": mindmaps}), encoding="utf-8")
     tmp.replace(d / INDEX)
     for f in d.glob("*.jpg"):
         if f.stem not in wanted:
@@ -90,6 +111,17 @@ def pick(paths, code: str, choose=random.choice) -> dict | None:
     except OSError:
         return None
     return {"alt": str(p.get("alt") or "")[:300], "image": "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")}
+
+
+def mindmap(paths, code: str) -> list[dict]:
+    """This objective's mind map as [{"name", "leaves"}]; [] when none has been published."""
+    found = clean_mindmap((_read(paths).get("mindmaps") or {}).get(code))
+    return [{"key": key, "name": name, "leaves": found[key]} for key, name in BRANCHES if key in found]
+
+
+def has_infograph(paths, code: str) -> bool:
+    pid = (_read(paths).get("infographs") or {}).get(code)
+    return bool(pid and _ID.match(str(pid)) and (folder(paths) / f"{pid}.jpg").exists())
 
 
 def infograph(paths, code: str) -> str:

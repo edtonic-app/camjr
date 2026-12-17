@@ -364,6 +364,8 @@ def objective(ctx, lo_id: int) -> dict:
     return {**b, "subject_code": subject, "state": _state(o), "session_type": stype,
             "plain": (o.get("plain_language") or "").strip(), "steps": thinking_steps(db, subject, lo_id),
             "cartoon": _artwork(db.paths, o["lo_code"]),
+            "mindmap": chapter_pictures.mindmap(db.paths, o["lo_code"]),
+            "has_infograph": chapter_pictures.has_infograph(db.paths, o["lo_code"]),
             "types": [{"key": k, "word": TYPE_WORD[k], "icon": TYPE_ICON[k]} for k in
                       ("retrieval", "practice", "tutoring", "reassessment", "diagnosis")],
             "last_score": o.get("latest_score_pct"), "sessions": n_sessions,

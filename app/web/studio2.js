@@ -578,7 +578,7 @@ async function visualsPublishCard() {
   const d = await api("visuals_status");
   const box = $("#visuals-publish");
   if (!d || !box) return;
-  box.innerHTML = `<div class="bar" style="margin:0"><b>Lesson visuals for learners</b><span class="small">${d.pictures} picture(s), ${d.infographs} infographic(s), ${d.about} description(s) here</span><span class="grow"></span>
+  box.innerHTML = `<div class="bar" style="margin:0"><b>Lesson visuals for learners</b><span class="small">${d.pictures} picture(s), ${d.infographs} infographic(s), ${d.about} description(s), ${d.mindmaps} mind map(s) here</span><span class="grow"></span>
       ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-visuals"${d.changed ? "" : " disabled"}>Publish lesson visuals</button>` : ""}
       ${can("publish") && d.live ? `<button class="btn ghost" data-act="undo-part" data-id="pictures">Undo last publish</button>` : ""}</div>
     ${liveLine(d.live, d.offline, d.changed)}
@@ -620,6 +620,22 @@ function sheetBar() {
   $("#sheet-sum").textContent = n ? `${n} sheet(s) · about ${rs(n * S.sheets.cost[model])} (estimate)` : "Nothing ticked.";
 }
 
+/** Mind maps for the learner's curriculum map. Made from the lesson notes, only when the button is pressed. */
+async function mindmapMaker() {
+  if (!can("process") || !can("upload")) return;
+  const d = await api("mindmap_plan");
+  const box = $("#mindmap-maker");
+  if (!d || !box) return;
+  S.mindmaps = d;
+  const n = d.ready.length, failed = d.last.failed || [];
+  box.innerHTML = `<div class="card"><div class="bar" style="margin:0"><b>Mind maps for the curriculum map</b><span class="small">${d.done} of ${d.total} topic(s) have one</span><span class="grow"></span>
+      ${n ? `<span class="small">about ${rs(Math.max(1, Math.round(d.cost)))} (estimate)</span><button class="btn gold" data-act="make-mindmaps">Make ${n} mind map${n === 1 ? "" : "s"}</button>` : ""}</div>
+    <div class="small muted" style="margin-top:6px">${n ? "Made with AI from each topic's lesson notes. Learners get them when you press Publish lesson visuals." : "Every topic with lesson notes has its mind map."}
+      ${d.without_notes ? ` ${d.without_notes} topic(s) need lesson notes first.` : ""}</div>
+    ${d.last.summary ? `<div class="small muted">Last run: ${esc(d.last.summary)}</div>` : ""}
+    ${failed.map((f) => `<div class="small muted">${esc(f)}</div>`).join("")}</div>`;
+}
+
 const FILTERS = [["pic", "Pictures"], ["info", "Infographic"], ["words", "What it is about"]];
 async function picturesView(main) {
   const subjects = Object.keys(S.boot.subjects).filter((k) => S.boot.objectives.some((o) => o.subject === k));
@@ -642,11 +658,13 @@ async function picturesView(main) {
   main.innerHTML = `<div class="bar"><h1>Lesson visuals</h1><span class="muted small">For each learning objective: as many pictures as you like (the learner sees one at random), one one-page infographic for the quick-reference help, and a few plain words. Learners get them when you press Publish lesson visuals.</span></div>
     <div class="card" id="visuals-publish"><span class="muted small">Looking at what is on the server…</span></div>
     <div id="sheet-maker"></div>
+    <div id="mindmap-maker"></div>
     <div class="bar" id="pic-tabs">${subjects.map((k) => `<button class="btn${k === S.picsubject ? " gold" : ""}" data-act="pic-subject" data-id="${esc(k)}">${esc(subjectName(k))}</button>`).join("")}</div>
     <div class="bar">${filters} <span class="small muted">● done, ○ missing: infographic, words. Number: pictures. Showing ${los.length} of ${all.length}.</span></div>
     <div class="side"><div class="card sticky">${list || `<div class="muted">${all.length ? "Nothing matches these filters." : "No syllabus yet."}</div>`}</div><div id="pic-panel"></div></div>`;
   visualsPublishCard();
   sheetMaker();
+  mindmapMaker();
   const lo = all.find((o) => o.lo_code === S.piclo);
   if (!lo) { $("#pic-panel").innerHTML = `<div class="card empty">Choose a learning objective. You will get briefs to paste into an image AI.</div>`; return; }
   const [b, inf] = await Promise.all([api("picture_prompt", { lo: lo.lo_code, angle: S.angle }), api("infograph_prompt", { lo: lo.lo_code })]);
@@ -672,6 +690,10 @@ async function picturesView(main) {
       ${d.held ? `<div class="flag" style="margin-top:8px"><b>A sheet from the AI is held for a look</b>${d.held.problems.map((p) => `<div>${esc(p)}</div>`).join("")}</div>
         <div class="bar"><img src="${d.held.image}" alt="Held sheet" style="max-width:260px;border-radius:8px">${up ? `<button class="btn small good" data-act="keep-held">Use this sheet</button><button class="btn small bad" data-act="drop-held">Discard</button>` : ""}</div>` : ""}
       ${d.infograph ? `<div class="bar" style="margin-top:8px"><img src="${d.infograph.image}" alt="Infographic" style="max-width:260px;border-radius:8px">${up ? `<button class="btn small bad" data-act="info-remove">Remove</button>` : ""}</div>` : ""}</div>
+    <div class="card"><h2>Mind map ${d.mindmap.length ? "(done)" : "(missing)"}</h2>
+      <div class="small muted">Shown on the learner's curriculum map when they open this topic. Made from the topic's lesson notes.</div>
+      ${d.mindmap.map((b) => `<div class="small" style="margin-top:6px"><b>${esc(b.name)}:</b> ${b.leaves.map(esc).join(" · ")}</div>`).join("")}
+      ${up && can("process") ? `<div class="bar" style="margin-top:8px"><button class="btn" data-act="make-mindmap">${d.mindmap.length ? "Make it again" : "Make with AI"}</button>${d.mindmap.length ? `<button class="btn small bad" data-act="remove-mindmap">Remove</button>` : ""}</div>` : ""}</div>
     <div class="card"><h2>What it is about, in plain words ${d.about ? "(done)" : "(missing)"}</h2>
       <div class="small muted">Shown beside the picture on the learner's topic card: 2 or 3 short sentences a 13-year-old understands. They are about the whole objective, shared by all its pictures, so they come from their own brief.</div>
       <textarea id="about" rows="3" style="width:100%;margin-top:6px" ${up ? "" : "readonly"} maxlength="600" placeholder="Say in plain words what this objective is about.">${esc(d.about)}</textarea>
@@ -1234,6 +1256,11 @@ const ACT = {
   "pic-subject": (el) => { S.picsubject = el.dataset.id; S.piclo = ""; S.angle = 0; render(); },
   "pic-lo": (el) => { S.piclo = el.dataset.id; S.angle = 0; render(); },
   "info-copy": async () => { if (await api("copy_infograph_prompt", { lo: S.piclo })) toast("Copied. Paste it into your image AI, then come back and press Paste infographic."); },
+  "make-mindmaps": () => ask("Make mind maps?", `${S.mindmaps.ready.length} mind map(s), about ${rs(Math.max(1, Math.round(S.mindmaps.cost)))}. Learners get nothing until you publish.`, "Make",
+    () => job("make_mindmaps")),
+  "make-mindmap": () => job("make_mindmaps", { los: [S.piclo] }),
+  "remove-mindmap": () => ask("Remove this mind map?", "Learners keep the old one until you publish lesson visuals again.", "Remove",
+    () => done(api("remove_mindmap", { lo: S.piclo }))),
   "make-sheets": () => {
     const los = [...S.upd.sheets], model = val("sheet-model");
     ask("Make quick reference sheets?", `${los.length} sheet(s), about ${rs(los.length * S.sheets.cost[model])}. Doubtful ones are held for you. Learners get nothing until you publish.`, "Make",

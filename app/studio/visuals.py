@@ -5,6 +5,7 @@ the code itself. Picture ids are made from the picture's bytes, so a file the se
 """
 from __future__ import annotations
 
+from app.studio import mindmaps
 from app.studio.library import Library
 
 
@@ -33,12 +34,13 @@ def pictures_for(lib: Library, codes: set[str]) -> dict:
             files[r["image"]] = str(path)
         else:
             missing += 1
-    return {"index": {"chapters": groups, "topics": {c: c for c in groups}, "about": about, "infographs": infographs},
+    return {"index": {"chapters": groups, "topics": {c: c for c in groups}, "about": about, "infographs": infographs,
+                      "mindmaps": {c: m for c, m in mindmaps.all_maps(lib).items() if c in codes}},
             "files": files, "missing": missing}
 
 
 def is_empty(index: dict) -> bool:
-    return not (index.get("chapters") or index.get("about") or index.get("infographs"))
+    return not (index.get("chapters") or index.get("about") or index.get("infographs") or index.get("mindmaps"))
 
 
 def changed(index: dict, live: dict | None) -> bool:

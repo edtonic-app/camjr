@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.60.0** - Curriculum map opens one level at a time, down to a mind map of each topic, with View infographic for topics that have a quick reference sheet. Studio makes the mind maps from the lesson notes (Lesson visuals) and publishes them with the lesson visuals. No server deploy.
 - **0.59.0** - Generate QP: finished papers are kept and can be reopened, their scores show under For parents, and Science papers have graph-plotting and diagram-labelling questions made and marked by code. Learner app only.
 - **0.58.0** - Generate QP, the rest of it: English papers (an original reading text, questions on it and a writing task), Maths drawing questions made and marked by code, lost marks can go into Power Up, and the credits for a paper are kept aside before it starts. Run “Deploy credits server” once.
 - **0.57.0** - Generate QP. Studio gets a Blueprints page: one press reads the question papers and mark schemes of a paper and works out its shape (marks for each strand at each thinking level), tests it against held-back papers and sends it to students. The learner app gets a Generate QP screen: a new 50-mark paper written live to that shape, each question checked before it is shown, timed (the clock pauses while she types), marked by the AI with a one-time re-mark. Run “Deploy credits server” once.

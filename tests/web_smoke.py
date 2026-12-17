@@ -237,32 +237,64 @@ check(until(lambda: js("!!document.querySelector('.modal-card [data-start]')")),
 shot("06-practise-window")
 js("document.querySelector('.modal-card [data-act=close]').click()")
 
-# Curriculum map: names can be clicked, the faded background cannot, and tapping what is open closes it
+# Curriculum map (0.60.0): subject, strand, objective, mind map; the infographic opens from the objective
+import base64, json as _json  # noqa: E401,E402
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+_img = QImage(400, 600, QImage.Format_RGB32)
+_img.fill(QColor("#dbe9ff"))
+_ba = QByteArray(); _buf = QBuffer(_ba); _buf.open(QIODevice.WriteOnly); _img.save(_buf, "JPG"); _buf.close()
+_dir = paths.root / "chapter_pictures"; _dir.mkdir(exist_ok=True)
+(_dir / "abcdef012345.jpg").write_bytes(bytes(_ba))
+_codes = [r[0] for r in db.curriculum.execute("SELECT lo_code FROM learning_objectives")] if hasattr(db, "curriculum") else [o["lo_code"] for o in curriculum.objectives(db)]
+_mm = {"ideas": ["Same base", "Powers add"], "methods": ["Add the powers", "Subtract to divide"], "asked": ["Simplify this", "Find the missing power"],
+       "marks": ["Show the rule", "Write the final power"], "villains": ["Multiplies the powers", "Adds the bases"]}
+(_dir / "index.json").write_text(_json.dumps({"version": 1, "chapters": {}, "topics": {}, "about": {},
+    "infographs": {c: "abcdef012345" for c in _codes}, "mindmaps": {c: _mm for c in _codes}}), encoding="utf-8")
 js("go('curriculum')")
 until(lambda: js("!!document.querySelector('[data-map-view=map]')"))
 js("document.querySelector('[data-map-view=map]').click()")
 until(lambda: js("!!document.getElementById('map3d')"))
-js("document.querySelector('[data-map-subject=MATH]').click()")
-until(lambda: js("Explore.seen().nodes.some((n) => n.kind === 'strand') && Explore.seen().drawn.length > 5"))
-js("""window.tap = (i, dx) => { const c = document.getElementById('map3d'), r = c.getBoundingClientRect(), d = Explore.seen().drawn[i];
-  const o = { clientX: r.left + (dx === undefined ? d.x : dx), clientY: r.top + d.y, pointerId: 1, bubbles: true };
+js("""window.tap = (i, onName) => { const c = document.getElementById('map3d'), r = c.getBoundingClientRect(), d = Explore.seen().drawn[i];
+  const o = { clientX: r.left + (onName ? d.box[0] + 2 : d.x), clientY: r.top + (onName ? (d.box[1] + d.box[3]) / 2 : d.y), pointerId: 1, bubbles: true };
   c.setPointerCapture = () => {}; c.dispatchEvent(new PointerEvent('pointerdown', o)); c.dispatchEvent(new PointerEvent('pointerup', o)); };
-  window.frontStrand = () => { const m = Explore.seen(); let b = -1; m.nodes.forEach((n, i) => { if (n.kind === 'strand' && m.drawn[i].a >= 0.3 && (b < 0 || m.drawn[i].a > m.drawn[b].a)) b = i; }); return b; };""")
-strand = js("frontStrand()")
-check(strand >= 0, "a strand is in front of the map")
-js(f"tap({strand})")
-check(until(lambda: js(f"Explore.seen().state.pick === {strand} && Explore.seen().state.open === 1")), "tapping a strand opens it")
-kid = js(f"Explore.seen().nodes.findIndex((n, i) => n.kind === 'lo' && Explore.seen().drawn[i].box && Explore.seen().drawn[i].a >= 0.3)")
-check(kid >= 0, "the objectives of the open strand carry names")
-js(f"tap({kid}, Explore.seen().drawn[{kid}].box[0] + 2)")
-check(until(lambda: js(f"Explore.seen().state.pick === {kid}")), "clicking an objective's name chooses it")
-back = js("Explore.seen().nodes.findIndex((n, i) => n.kind === 'lo' && Explore.seen().drawn[i].a < 0.3)")
-if back >= 0:
-    js(f"tap({back})")
-    check(js(f"Explore.seen().state.pick === {kid}"), "the faded background cannot be clicked")
-    check(js(f"!Explore.seen().drawn[{back}].box"), "the faded background carries no name")
-js(f"tap({kid})")
-check(until(lambda: js("Explore.seen().state.pick === null")), "tapping what is chosen closes it")
+  window.first = (kind) => Explore.seen().nodes.findIndex((n) => n.kind === kind && !n.hub);""")
+settled = lambda what: until(lambda: js(f"Explore.seen().state.open === 1 && Explore.seen().drawn.length > 0 && ({what})"))
+check(settled("Explore.seen().nodes.every((n) => n.kind === 'subject')"), "the map opens on the subjects alone")
+shot("07a-map-subjects")
+js("tap(first('subject'))")
+check(settled("Explore.seen().nodes.some((n) => n.kind === 'strand') && Explore.seen().nodes.filter((n) => n.kind === 'subject').length === 1"), "a subject opens into its strands and the others step aside")
+shot("07b-map-strands")
+js("tap(first('strand'))")
+check(settled("Explore.seen().nodes.some((n) => n.kind === 'lo') && Explore.seen().nodes.filter((n) => n.kind === 'strand').length === 1"), "a strand opens into its objectives")
+shot("07c-map-objectives")
+js("tap(first('lo'))")
+check(settled("!!Explore.seen().state.at.lo && Explore.seen().nodes.some((n) => n.kind === 'leaf')"), "an objective opens into its mind map")
+check(until(lambda: js("!!document.querySelector('#mapDetail [data-infograph]')")), "the objective offers View infographic")
+check(js("Explore.seen().nodes.filter((n) => n.kind === 'leaf' && n.bad).length") == 2, "the villains are red leaves")
+shot("07d-map-mindmap")
+js("Explore.pick(Explore.seen().nodes.findIndex((n) => n.kind === 'leaf' && n.bad))")
+check(js("!!document.querySelector('#mapLeaf .ex-leaf.bad [data-preview]')"), "a leaf shows in the panel with a way to practise")
+js("document.querySelector('#mapDetail [data-infograph]').click()")
+check(until(lambda: js("!!document.querySelector('.ex-sheet img') && document.querySelector('.ex-sheet img').naturalWidth === 400")), "View infographic opens the sheet")
+shot("07e-map-infographic")
+js("document.querySelector('.ex-sheet [data-sheet=zoom]').click()")
+check(js("document.querySelector('.ex-sheet').classList.contains('big')"), "Zoom in makes the sheet larger")
+js("document.querySelector('.ex-sheet [data-sheet=close]').click()")
+check(js("!document.querySelector('.ex-sheet')"), "Back to mind map closes the sheet")
+js("tap(0)")
+check(settled("!Explore.seen().state.at.lo && !!Explore.seen().state.at.strand"), "tapping the middle goes back a level")
+js("document.querySelector('#mapPath button').click()")
+check(settled("!Explore.seen().state.at.code"), "the path at the top goes back to the subjects")
+# a topic with nothing published: no button, and the panel says the mind map is not ready
+(_dir / "index.json").write_text(_json.dumps({"version": 2, "chapters": {}, "topics": {}}), encoding="utf-8")
+js("tap(first('subject'))")
+settled("Explore.seen().nodes.some((n) => n.kind === 'strand')")
+js("tap(first('strand'))")
+settled("Explore.seen().nodes.some((n) => n.kind === 'lo')")
+js("tap(first('lo'))")
+check(until(lambda: js("document.querySelector('#mapDetail').textContent.includes('not ready yet')")), "a topic with no mind map says so")
+check(js("!document.querySelector('#mapDetail [data-infograph]')"), "a topic with no sheet has no infographic button")
 
 # Settings: the update text and button show only when an update has been released
 js("go('settings')")
