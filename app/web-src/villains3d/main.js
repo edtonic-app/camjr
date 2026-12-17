@@ -323,6 +323,92 @@ const SCENES = {
       win() { k.play(1, null, () => { vil.act('down'); hero.act('Cheer'); k.burst(vil.home[0], 2, vil.home[2], 0xffe08a, 220, 8); }); },
     };
   },
+  river(k) {       // he has pulled the bridge up: each good throw lets it down a bit more
+    const {THREE, M, G, mesh, glow, hero, vil} = k;
+    hero.root.position.set(0, 0, 8.3);
+    vil.home = [4.6, 0, -10]; vil.root.position.set(...vil.home);
+    const UP = -1.36, NEED = 5;
+    const leaf = G(); leaf.position.set(0, .1, -7.4); leaf.rotation.x = UP;
+    mesh(new THREE.BoxGeometry(3.2, .28, 14.9), M(0x8a5a32), 0, 0, 7.45, leaf);
+    for (let z = .6; z < 15; z += 1.2) mesh(new THREE.BoxGeometry(3.3, .36, .16), M(0x4f3019), 0, 0, z, leaf);
+    for (const x of [-2.15, 2.15]) { mesh(new THREE.BoxGeometry(.55, 5.2, .55), M(0x4b4658), x, 2.6, -7.7); mesh(new THREE.OctahedronGeometry(.34), glow(3.5, .6, .5), x, 5.55, -7.7); }
+    const KX = 5.6, KZ = 0;
+    const gold = new THREE.MeshStandardMaterial({color: 0xffcf3a, metalness: .85, roughness: .25, emissive: 0xff9d00, emissiveIntensity: 1.5});
+    const steel = M(0x8b98a8, {metalness: .9, roughness: .3}), wood = M(0x6b4326);
+    const key = g => { const q = G(g); mesh(new THREE.TorusGeometry(.42, .14, 16, 40), gold, 0, .72, 0, q); mesh(new THREE.CylinderGeometry(.13, .13, 1.5, 16), gold, 0, -.4, 0, q); mesh(new THREE.BoxGeometry(.5, .2, .22), gold, .3, -.95, 0, q); mesh(new THREE.BoxGeometry(.38, .2, .22), gold, .25, -.6, 0, q); return q; };
+    const T_ = {};     // what waits out on the water, one for each kind of question
+    { const g = G(); mesh(new THREE.CylinderGeometry(1.05, 1.2, .3, 20), wood, 0, 0, 0, g); const q = key(g); q.position.y = 1.35; T_.float = {g, part: q}; }
+    { const g = G(); mesh(new THREE.BoxGeometry(2.3, 1.5, 1.3), M(0x39414f, {metalness: .7}), 0, .75, 0, g);
+      for (const x of [-.65, .65]) mesh(new THREE.CylinderGeometry(.14, .14, 1, 12), M(0xc87533, {metalness: .9, roughness: .3}), x, 2, 0, g);
+      const lamp = glow(4, .3, .2), q = mesh(new THREE.SphereGeometry(.3, 20, 14), lamp, 0, 1.85, .2, g); T_.conduct = {g, part: q, lamp}; }
+    { const g = G(); mesh(new THREE.CylinderGeometry(1.25, 1.35, .3, 20), wood, 0, 0, 0, g);
+      for (let n = 0; n < 9; n++) { const a = n / 9 * 6.283; mesh(new THREE.CylinderGeometry(.06, .06, 2.6, 6), steel, Math.cos(a) * 1.1, 1.4, Math.sin(a) * 1.1, g); }
+      mesh(new THREE.TorusGeometry(1.1, .09, 8, 40).rotateX(Math.PI / 2), steel, 0, 2.7, 0, g); const q = key(g); q.position.y = 1.45; q.scale.setScalar(.8); T_.magnet = {g, part: q}; }
+    { const g = G(); mesh(new THREE.CylinderGeometry(1.05, 1.2, .3, 20), wood, 0, 0, 0, g); const q = G(g);
+      mesh(new THREE.BoxGeometry(1.7, 1.45, .7), M(0x9a4f1f), 0, 1.05, 0, q); mesh(new THREE.TorusGeometry(.6, .17, 12, 32, Math.PI), M(0x6f3a18, {metalness: .5}), 0, 1.78, 0, q);
+      T_.react = {g, part: q}; }
+    for (const n in T_) { T_[n].g.position.set(KX, -.45, KZ); T_[n].g.visible = n == 'float'; T_[n].home = T_[n].part.position.clone(); }
+    let kind = 'float', things = [], icons = [], got = 0, busy = false;
+    const sprite = text => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      x.font = '96px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 64, 72);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.Sprite(new THREE.SpriteMaterial({map: t})); };
+    const spot = i => [-3.55 + i * 1.3, .95, 9.1];
+    function set(x) {
+      things.forEach(o => k.S.remove(o.g)); things = []; kind = x.kind; icons = x.icons; busy = false;
+      for (const n in T_) { const t = T_[n]; t.g.visible = n == kind; t.g.position.set(KX, -.45, KZ); t.g.rotation.set(0, 0, 0); t.part.position.copy(t.home); t.part.visible = true; t.part.rotation.set(0, 0, 0); }
+      T_.conduct.lamp.color.setRGB(4, .3, .2);
+      icons.forEach((ic, i) => { const g = G(); g.position.set(...spot(i));
+        const b = mesh(new THREE.SphereGeometry(.68, 28, 20), new THREE.MeshBasicMaterial({color: new THREE.Color(.55, .3, 1.1), transparent: true, opacity: .35, depthWrite: false}), 0, 0, 0, g); b.castShadow = false;
+        const s = sprite(ic); s.scale.setScalar(1.15); g.add(s); things.push({g, i}); });
+      hero.act('Idle');
+    }
+    const drop = () => { const f = leaf.rotation.x, to = UP * (1 - got / NEED); k.play(.9, e => { leaf.rotation.x = k.lerp(f, to, e); }); k.tone(110, .8, 'sawtooth', 50, .06); k.jolt(.3); };
+    function result(o, right) {
+      const t = T_[kind], p = t.part, g = o.g;
+      if (kind == 'float') {
+        if (right) k.play(.95, e => { g.position.set(k.lerp(2.2, KX - 1.3, e), -.25, k.lerp(3.6, KZ + .9, e)); }, () => { k.burst(KX, 1, KZ, 0x3dff8a, 140, 5); p.visible = false; k.tone(880, .5, 'square', 1600, .04); });
+        else k.play(.95, (e, q) => { g.position.y = -.6 - q * 3; t.g.position.y = -.45 - q * q * 3.6; t.g.rotation.z = q * .9; }, () => { t.g.visible = false; k.burst(KX, -.3, KZ, 0x9fdcff, 200, 7); });
+        return;
+      }
+      if (right) {
+        k.burst(KX, 2, KZ, kind == 'react' ? 0x9dff3d : 0x3dff8a, 200, 6); k.tone(880, .5, 'square', 1600, .04);
+        if (kind == 'conduct') T_.conduct.lamp.color.setRGB(.3, 4.5, 1);
+        if (kind == 'magnet') { const f = p.position.clone(); k.play(.8, e => { p.position.set(f.x - e * 1.9, f.y + e * .9, f.z + e * 1.6); p.rotation.z = e * 3; }); }
+        if (kind == 'react') k.play(.8, (e, q) => { p.position.y = t.home.y - q * q * 2.4; p.rotation.z = q * 1.4; });
+        g.visible = false;
+      } else {
+        k.burst(KX, 1.8, KZ, kind == 'conduct' ? 0xff5030 : 0x9a9aa8, kind == 'conduct' ? 160 : 90, 4); k.tone(200, .6, 'sawtooth', 60, .06);
+        const f = g.position.clone();
+        k.play(.9, (e, q) => { g.position.set(f.x - q * 1.6, f.y + Math.sin(q * 2.2) * 1.6 - q * q * 4, f.z + q * 2.2); }, () => { g.visible = false; k.burst(f.x - 1.6, -.4, f.z + 2.2, 0x9fdcff, 110, 5); });
+      }
+    }
+    return {
+      cam: [[-1.2, 5.6, 20], [.6, .6, 0]],
+      tick(T) {
+        if (busy) return;
+        things.forEach(o => { o.g.position.y = .95 + Math.sin(T * 1.8 + o.i * 2) * .09; });
+        const t = T_[kind]; if (kind == 'float' && t.part.visible) { t.part.rotation.y = T * 1.2; t.g.position.y = -.45 + Math.sin(T * 1.6) * .07; }
+      },
+      start(x) { got = x.got || 0; leaf.rotation.x = UP * (1 - got / NEED); },
+      round(x) { set(x); },
+      throw(x) {
+        const o = things[x.i]; if (!o) return; busy = true;
+        things.forEach(q => { if (q !== o) q.g.visible = false; });
+        hero.act('Throw', true);
+        const f = o.g.position.clone(), to = kind == 'float' ? [2.2, -.5, 3.6] : [KX - .6, 1.9, KZ + .8];
+        k.tone(380, .5, 'triangle', 800, .04);
+        k.play(1.2, (e, q) => { o.g.position.set(k.lerp(f.x, to[0], q), k.lerp(f.y, to[1], q) + Math.sin(q * Math.PI) * 4, k.lerp(f.z, to[2], q)); }, () => {
+          hero.act('Idle');
+          if (kind == 'float') { k.burst(2.2, -.4, 3.6, 0x9fdcff, 180, 6); k.tone(150, .8, 'sawtooth', 40, .07);
+            k.play(.3, (e, q) => { o.g.position.y = -.5 - q * 1.6; }, () => k.play(.55, null, () => { if (x.right) { o.g.position.y = -.25; k.burst(2.2, -.3, 3.6, 0xbfe6ff, 90, 4); } result(o, x.right); })); }
+          else result(o, x.right);
+        });
+      },
+      good() { got++; drop(); vil.act('hurt'); },
+      bad() { vil.act('cheer'); },
+      win() { k.play(.9, null, () => k.run([0, .25, -8.9], 2, () => { hero.act('Cheer'); vil.act('down'); k.burst(vil.home[0], 2, vil.home[2], 0xffe08a, 200, 7); })); },
+    };
+  },
   trap(k) {        // a cage comes down on him, one step at a time
     const {THREE, M, G, mesh, glow, hero, vil} = k;
     hero.root.position.set(-2.4, 0, 8.6);

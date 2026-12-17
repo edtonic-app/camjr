@@ -141,9 +141,9 @@ const Villains = (() => {
   function big(t, c) { const b = q("#vl-big"); b.textContent = t; b.style.color = c; b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
   const hit = (t, data) => { big(t || "YES", "#7ee8fa"); fx(t === "LIAR" ? "liar" : "good", data); };
   /** A miss costs a life. Returns false when that was the last one, and ends the battle. */
-  function miss() {
+  function miss(at) {
     lives--; hearts(); big("MISSED", "#e4405f"); fx("bad");
-    api("villain_miss", { vid: B.id, rematch: !!B.rematch });
+    api("villain_miss", { vid: B.id, rematch: !!B.rematch, at: at == null ? null : at });
     const s = q(".vl-stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake");
     if (lives <= 0) { later(1400, () => end(false)); return false; }
     return true;
@@ -418,6 +418,38 @@ const Villains = (() => {
       }
       round();
     },
+    river() {
+      // Five right before three wrong. A question she gets wrong is explained and thrown away, so the answer is no use to her.
+      const R = B.content.rounds, NEED = 5;
+      let i = B.at == null ? 0 : B.at + 1, got = Math.max(0, i - (3 - lives));
+      if (three) fx("start", { got });
+      function round() {
+        if (got >= NEED) { end(true); return; }
+        const d = R[i];
+        if (!d) { end(false); return; }
+        fx("round", { kind: d.kind, icons: d.things.map((t) => t.icon) });
+        q("#vl-body").innerHTML = `<div class="vl-q">${e(d.ask)}<small>${got} of ${NEED} good throws</small></div><div class="vl-things"></div>`;
+        let lock = false;
+        shuffle(d.things.map((t, k) => [t, k])).forEach(([t, k]) => {
+          const b = document.createElement("button"); b.className = "vl-thing";
+          b.innerHTML = `<span>${e(t.icon)}</span><b>${e(t.name)}</b>${t.detail ? `<small>${e(t.detail)}</small>` : ""}`;
+          b.onclick = () => {
+            if (lock) return; lock = true;
+            box.querySelectorAll(".vl-thing").forEach((x) => { x.disabled = true; x.classList.toggle("on", x === b); });
+            const right = k === d.answer;
+            fx("throw", { i: k, right });
+            later(three ? 2500 : 500, () => {
+              if (right) { got++; hit("YES"); i++; later(three ? 1500 : 1100, round); return; }
+              const alive = miss(i); i++;
+              q("#vl-body").innerHTML = `<div class="vl-q">It was <b>${e(d.things[d.answer].icon)} ${e(d.things[d.answer].name)}</b><p>${e(d.why)}</p></div>${alive ? '<button class="vl-btn go" id="vl-on">NEXT</button>' : ""}`;
+              if (alive) q("#vl-on").onclick = round;
+            });
+          };
+          q(".vl-things").appendChild(b);
+        });
+      }
+      round();
+    },
     trap() {
       const R = B.content.rounds; let n = 0, s = 0;
       function show() {
@@ -613,6 +645,14 @@ const Villains = (() => {
 #vl-battle.three .vl-who,#vl-battle.three .vl-lane,#vl-battle.three #vl-face{display:none}
 #vl-battle.three .vl-end img{max-height:26vh;width:auto}
 @media (max-width:899px){#vl-battle.three{align-items:flex-end;justify-content:center}#vl-battle.three .vl-wrap{width:calc(100% - 16px);margin:8px;align-self:flex-end;max-height:56%}}
+#vl-battle .vl-things{display:grid;gap:10px;margin-top:12px}
+#vl-battle .vl-thing{display:grid;grid-template-columns:44px 1fr;align-items:center;column-gap:10px;text-align:left;padding:10px 12px;border-radius:14px;border:1.5px solid #4a3f66;background:#1d1630}
+#vl-battle .vl-thing span{font-size:30px;grid-row:span 2;text-align:center}
+#vl-battle .vl-thing b{font-size:16px}
+#vl-battle .vl-thing small{opacity:.75;font-size:13px}
+#vl-battle .vl-thing:disabled{opacity:.4;cursor:default}
+#vl-battle .vl-thing.on{opacity:1;border-color:#ffd166;box-shadow:0 0 14px #ffd16655}
+#vl-battle .vl-q p{font-weight:400;font-size:15px;line-height:1.45}
 .vl-bomb{text-align:center}
 .vl-bomb small{opacity:.7;letter-spacing:.14em;text-transform:uppercase;font-size:11px}
 .vl-bomb p{background:#f3eefc;color:#17101f;border-radius:14px;padding:16px;font-size:17px;font-weight:600;margin:10px 0 14px;text-align:left}

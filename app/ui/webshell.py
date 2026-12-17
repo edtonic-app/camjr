@@ -492,7 +492,7 @@ class Bridge(QObject):
         name, how, _ = villains.GAMES[battle["game"]]
         return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": battle["game"], "game_name": name, "how": how,
                 "content": battle["content"], "lives": battle.get("lives", villains.LIVES), "rematch": rematch,
-                "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v), "art3d": villain3d.art(self.ctx.db.paths, v)}
+                "at": battle.get("at"), "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v), "art3d": villain3d.art(self.ctx.db.paths, v)}
 
     def _villain_work(self, v, battle, rematch=False):
         """Background thread: network and the villains' own files only."""
@@ -538,9 +538,9 @@ class Bridge(QObject):
             if "error" not in out:
                 self.send("villain_art", {})
 
-    def api_villain_miss(self, vid, rematch=False):
+    def api_villain_miss(self, vid, rematch=False, at=None):
         from app.core import villains
-        villains.lose_life(self.ctx.db.paths, str(vid), bool(rematch))
+        villains.lose_life(self.ctx.db.paths, str(vid), bool(rematch), at if type(at) is int else None)
         return True
 
     def api_villain_end(self, vid, won, rematch=False):

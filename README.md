@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.55.0** - Seventh villain game, "Across the river", for science villains whose mistake is about what a thing will do (floats, conducts, is magnetic, reacts). The AI chooses it at battle time, so villains already published get it with nothing to do in Studio. Five right before three wrong; a missed question is explained and not asked again. No server change.
 - **0.54.0** - Villain games in 3D. A three.js world (app/web/villains3d.js, source in app/web-src/villains3d) plays behind the six existing games; a computer without WebGL gets the old look. The villain is cut out of his picture and given depth on the learner's computer (app/core/villain3d.py; two models, about 280 MB, downloaded once). Harder to win by guessing: 10 bomb statements, 3 lantern rounds, the gate no longer says how many are wrong, a wrong cage step restarts the trap. No server change.
 - **0.53.1** - Fixed: after an in-app update the old process could stay alive with no window, blocking the installer and the reopen. The app ends itself once data is closed, and a silent installer ends a stuck copy after 10 seconds. No server change.
 - **0.53.0** - Villains release 2: Collections (subject decks, Captured/Uncaptured, unit rows), unlimited rematches at half XP, Hunter rank badge, lit dot on Power Up, diagrams in games and a draw-the-picture step with drag-on parts. Studio picks each villain's syllabus unit with its game. No server change.
