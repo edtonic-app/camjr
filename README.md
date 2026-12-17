@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.53.1** - Fixed: after an in-app update the old process could stay alive with no window, blocking the installer and the reopen. The app ends itself once data is closed, and a silent installer ends a stuck copy after 10 seconds. No server change.
 - **0.53.0** - Villains release 2: Collections (subject decks, Captured/Uncaptured, unit rows), unlimited rematches at half XP, Hunter rank badge, lit dot on Power Up, diagrams in games and a draw-the-picture step with drag-on parts. Studio picks each villain's syllabus unit with its game. No server change.
 - **0.52.0** - Villains in Power Up: up to 10 a day, one game per villain (six games, written live by the AI), Studio game choice and Publish to students. Needs the credits server deployed.
 - **0.51.4** - Studio: villain pictures in batches of 25. One prompt for five 5x3 character sheets; each pasted sheet is cut into 15 pictures and put on its villains. Studio installer published.

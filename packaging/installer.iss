@@ -31,7 +31,7 @@
   #define AppGuidPlain "6B0E3B8C-2E1F-4A34-9C5D-7A1D3E9F5B21"
   #define AppGuid "{{6B0E3B8C-2E1F-4A34-9C5D-7A1D3E9F5B21}"
 #endif
-#define AppVersion "0.53.0"
+#define AppVersion "0.53.1"
 #define AppExe AppKey + ".exe"
 
 [Setup]
@@ -111,6 +111,38 @@ begin
     Result := V
   else if RegQueryStringValue(HKLM, UninstKey, 'DisplayVersion', V) then
     Result := V;
+end;
+
+// 0.53.1: an in-app update runs silently while the old app is closing. Give it 10 seconds, and if it is still there
+// (window gone, process stuck), end it, or the files cannot be replaced and the app cannot reopen. No /T: this
+// installer was started by that process. Its data is already saved and closed before it starts the installer.
+function AppIsRunning(): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'), '/C tasklist /NH /FI "IMAGENAME eq {#AppExe}" | find /I "{#AppExe}"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  I, Code: Integer;
+begin
+  Result := '';
+  if not WizardSilent then
+    exit;
+  I := 0;
+  while AppIsRunning() and (I < 20) do
+  begin
+    Sleep(500);
+    I := I + 1;
+  end;
+  if AppIsRunning() then
+  begin
+    Log('{#AppExe} was still running after 10 seconds; ending it.');
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(1500);
+  end;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,

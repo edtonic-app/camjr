@@ -5,6 +5,7 @@ inside a group. Every page keeps its key, so links between pages still work."""
 from __future__ import annotations
 
 import faulthandler
+import sys
 import time
 
 from PySide6.QtCore import QPoint, Qt, QTimer
@@ -913,6 +914,11 @@ class MainWindow(QMainWindow):
         An open session is saved as a draft first and can be resumed from Home after the update."""
         get_logger().info("Closing for update")
         self.shutdown()
+        if sys.platform == "win32":
+            # 0.53.1: asking Qt to quit could leave the process alive with no window, so the installer could not
+            # replace the program and the app said "already open". The data is closed by now: end the process here.
+            from app.main import finish
+            finish(self, 0)
         QApplication.instance().quit()
 
     def closeEvent(self, event):
