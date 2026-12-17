@@ -51,10 +51,10 @@ const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", 
 
 // ------------------------------------------------------------------ frame
 const SCREENS = {
-  today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", history: "Session history",
+  today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", genqp: "Generate QP", history: "Session history",
   family: "For parents", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
-const GLYPH = { today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
+const GLYPH = { genqp: "▣", today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
 const LEGACY = ["review", "library"];
 // "Ed" bold, "tonic" light, so the d and t stay apart; addresses are left as typed
@@ -77,7 +77,7 @@ function renderSide() {
     `<span class="nav-icon" aria-hidden="true">${GLYPH[k]}</span>${SCREENS[k]}` +
     `${k === "practice" && Villains.dot() ? `<span class="vl-dot" title="A villain is waiting"></span>` : ""}` +
     `${k === (studioApp ? "library" : "review") && sh.review ? `<span class="count">${sh.review}</span>` : ""}</button>`;
-  const learning = ["today", "curriculum", "practice", "preparation"];
+  const learning = ["today", "curriculum", "practice", "genqp", "preparation"];
   const account = ["family", "help", "settings"];       // credit usage and session history are reached from there
   const extraNav = [sh.show_review ? "review" : null, isStudent() ? null : "library"].filter(Boolean);
   const extra = [];
@@ -196,6 +196,8 @@ async function load(screen) {
   } else if (screen === "practice") {
     const d = await api("practice");
     if (d && !stale()) { S.practice = d; drawPractice(); Villains.refresh(); }
+  } else if (screen === "genqp") {
+    await GenQP.open();
   } else if (screen === "history") {
     const d = await api("history");
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
@@ -808,6 +810,8 @@ function onEvent(name, payload) {
     if (S.active === "practice") load("practice"); else Villains.refresh();
   } else if (name === "progress") {
     showProgress(p);
+  } else if (name === "qp") {
+    GenQP.event(p);
   } else if (name === "villain") {
     Villains.arrived(p);
   } else if (name === "villain_art") {

@@ -1012,6 +1012,13 @@ test('lesson visuals: their own publish and undo, and only a linked learner can 
   assert.deepEqual((await call('/v1/pictures', { token: a.data.token })).data.index, index);
   assert.equal((await admin('instructions/undo', 'POST', { part: 'pictures' })).data.live, 0);
   assert.deepEqual((await call('/v1/pictures', { token: a.data.token })).data.index, { chapters: {}, topics: {} });
+  // 0.57.0: blueprints for Generate QP are a part of their own
+  assert.deepEqual((await call('/v1/blueprints', { token: a.data.token })).data, { version: 0, blueprints: [] });
+  assert.equal((await call('/v1/blueprints')).status, 401);
+  const blueprints = [{ key: 'MATH-2', grid: { Number: { Recall: 50 } } }];
+  assert.equal((await admin('instructions', 'PUT', { part: 'blueprints', body: { blueprints: [{ key: 'MATH-2' }] } })).status, 400);
+  assert.equal((await admin('instructions', 'PUT', { part: 'blueprints', body: { blueprints } })).status, 200);
+  assert.deepEqual((await call('/v1/blueprints', { token: a.data.token })).data.blueprints, blueprints);
   // 0.52.0: villains have their own part; their pictures survive a publish of lesson visuals
   assert.deepEqual((await call('/v1/villains', { token: a.data.token })).data, { version: 0, villains: [] });
   assert.equal((await call('/v1/villains')).status, 401);

@@ -842,6 +842,14 @@ async function learnerVillains(request, env) {
   return reply({ version: live ? live.published_at : 0, villains: live ? live.body.villains : [] });
 }
 
+// 0.57.0: the shapes of the practice papers Studio worked out, for Generate QP. No question from a real paper is in them.
+async function learnerBlueprints(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const live = await instructions.latest(needLessons(env), 'blueprints');
+  return reply({ version: live ? live.published_at : 0, blueprints: live ? live.body.blueprints : [] });
+}
+
 async function lessonAdmin(request, env, path) {
   const db = env.LESSONS;
   const m = request.method;
@@ -1638,6 +1646,7 @@ export default {
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
+      if (path === '/v1/blueprints' && request.method === 'GET') return await learnerBlueprints(request, env);
       if (path === '/v1/pictures' && request.method === 'GET') return await learnerPictures(request, env, '');
       if (path.startsWith('/v1/pictures/') && request.method === 'GET') return await learnerPictures(request, env, path.slice(13));
       if (path === '/v1/chat' && request.method === 'POST') return await chat(request, env);

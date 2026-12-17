@@ -289,6 +289,9 @@ class PremiumClient:
         """{version, villains: [...]} - the villains Studio published for Power Up (0.52.0)."""
         return self._authed("GET", "/v1/villains")
 
+    def blueprints(self) -> dict:
+        return self._authed("GET", "/v1/blueprints")
+
     def pictures(self) -> dict:
         """{version, index: {chapters: {key: [{id, alt}]}, topics: {code: key}}} - the published chapter pictures."""
         return self._authed("GET", "/v1/pictures")

@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mathstest, modelchoice, notes, picprompt
-from app.studio import dashboard, examiner, instructions, quickref, sync, villains, visuals
+from app.studio import blueprints, dashboard, examiner, instructions, quickref, sync, villains, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -679,6 +679,87 @@ class StudioApi:
     @needs("upload")
     def do_remove_exam_report(self, rid: str):
         examiner.remove(self.lib, rid)
+        return True
+
+    # ------------------------------------------------------------- blueprints for Generate QP
+    @needs()
+    def do_blueprints(self):
+        self.lib.store.refresh()
+        out = blueprints.screen(self.lib)
+        choice = modelchoice.get(self.lib)
+        out["models"], out["model"] = modelchoice.MODELS, modelchoice.of(choice, "blueprint").get("model") or ""
+        live, why = self._live()
+        have = (live or {}).get("blueprints")
+        now_ = have["body"]["blueprints"] if have else []
+        ready = blueprints.to_publish(self.lib)["blueprints"]
+        out["offline"] = why or ("" if "blueprints" in (live or {}) else "The server has not been updated yet. Run “Deploy credits server”, then try again.")
+        out["live"] = [b["key"] for b in now_]
+        out["changed"] = ready != now_
+        return out
+
+    def _send_blueprints(self) -> None:
+        live = self._require_live()
+        if "blueprints" not in live:
+            raise ApiError("The server has not been updated yet. Run “Deploy credits server”, then press Send to students.")
+        self.client.publish_part("blueprints", blueprints.to_publish(self.lib))
+
+    @needs("process")
+    def do_build_blueprint(self, key: str):
+        if key not in blueprints.PAPERS:
+            raise ApiError("Choose a paper.")
+
+        def work(progress):
+            def split(rid):
+                extract.process(self.lib, rid, self._ai(), self.host.render, self.host.page_texts, progress=progress)
+            try:
+                bp = blueprints.build(self.lib, key, self._ai(), split, progress)
+            except PremiumError as exc:
+                if exc.code == "bad_task":
+                    raise ApiError("The server has not been updated for blueprints yet. Run “Deploy credits server”, then try again.") from exc
+                raise
+            head = f"Blueprint built from {len(bp['papers'])} paper(s)."
+            if not bp["test"]["ok"]:
+                return f"{head} A held-back paper was {bp['test']['worst']} marks away from it, so it was not sent to students. Look at the grid first."
+            if "publish" not in ((self.me() or {}).get("permissions") or []):
+                return head
+            try:
+                self._send_blueprints()
+            except (ApiError, PremiumError) as exc:
+                return f"{head} It could not be sent to students yet: {exc}"
+            return f"{head} Students have it."
+        return self._start("Building the blueprint", work)
+
+    @needs("publish")
+    def do_publish_blueprints(self):
+        if not blueprints.to_publish(self.lib)["blueprints"]:
+            raise ApiError("Build a blueprint first.")
+
+        def work(progress):
+            progress("Sending")
+            self._send_blueprints()
+            return "Students have the blueprints."
+        return self._start("Sending blueprints", work)
+
+    @needs("approve")
+    def do_save_blueprint_cell(self, key: str, strand: str, level: str, marks):
+        blueprints.set_cell(self.lib, str(key), str(strand), str(level), marks)
+        return True
+
+    @needs("approve")
+    def do_reset_blueprint(self, key: str):
+        blueprints.reset(self.lib, str(key))
+        return True
+
+    @needs("approve")
+    def do_save_blueprint_credits(self, key: str, credits):
+        blueprints.set_credits(self.lib, str(key), credits)
+        return True
+
+    @needs("settings")
+    def do_save_blueprint_model(self, model: str):
+        jobs = modelchoice.get(self.lib)
+        jobs["blueprint"] = modelchoice.of(jobs, "blueprint") | {"model": str(model)}
+        modelchoice.save(self.lib, jobs)
         return True
 
     # ------------------------------------------------------------- villain cards

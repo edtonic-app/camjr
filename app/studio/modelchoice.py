@@ -21,9 +21,10 @@ JOBS = [("extract/ENG", "Reading pages, English", "extract", "ENG"), ("extract/M
         ("extract/SCI", "Reading pages, Science", "extract", "SCI"), ("mapping", "Matching to objectives", "mapping", ""),
         ("exam_report", "Reading examiner reports", "exam_report", ""),
         ("villain", "Villain cards", "villain", ""),
+        ("blueprint", "Blueprints for Generate QP", "blueprint", ""),
         ("exam_style", "Exam style", "exam_style", ""), ("notes", "Writing notes", "notes", ""),
         ("notes_check", "Checking notes", "notes_check", "")]
-SUGGESTED = {"extract/ENG": HAIKU, "extract/MATH": SONNET, "extract/SCI": SONNET, "mapping": HAIKU, "exam_report": SONNET, "villain": SONNET, "exam_style": SONNET,
+SUGGESTED = {"extract/ENG": HAIKU, "extract/MATH": SONNET, "extract/SCI": SONNET, "mapping": HAIKU, "exam_report": SONNET, "villain": SONNET, "blueprint": SONNET, "exam_style": SONNET,
              "notes": SONNET, "notes_check": SONNET}
 
 

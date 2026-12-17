@@ -5,7 +5,7 @@ const S = { view: "overview", boot: null, subject: "", rid: null, item: null, pa
   open: new Set(), upd: { files: new Set(), los: new Set() }, showAll: false, lo: null, chat: [], chapter: "", piclo: "", picsubject: "", angle: 0, month: 0, sel: new Set(), tickets: {}, n: 0 };
 let bridge = null;
 
-const SLOW = new Set(["villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
+const SLOW = new Set(["blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
   "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
@@ -884,6 +884,43 @@ async function reportsView(main) {
     ${list.map(card).join("") || `<div class="card empty">No report yet. Upload the whole PDF as Cambridge gives it.</div>`}`;
 }
 
+// ------------------------------------------------------------------ blueprints for Generate QP
+async function blueprintsView(main) {
+  const d = await api("blueprints");
+  if (!d || S.view !== "blueprints") return;
+  S.bp = d;
+  const col = (b, l) => Object.values(b.grid).reduce((a, row) => a + row[l], 0);
+  const grid = (p, b) => `<div style="overflow-x:auto"><table style="border-collapse:collapse;margin-top:10px"><thead><tr><th></th>${d.levels.map((l) => `<th class="small" style="padding:4px 8px">${esc(l)}</th>`).join("")}<th class="small" style="padding:4px 8px">Marks</th></tr></thead><tbody>${Object.entries(b.grid).map(([s, row]) => `<tr>
+      <th class="small" style="text-align:left;padding:4px 8px 4px 0">${esc(s)}</th>${d.levels.map((l) => `<td style="padding:3px 5px">${can("approve")
+        ? `<input type="number" min="0" max="50" style="width:64px;text-align:center" value="${row[l]}" data-bp="${esc(p.key)}" data-strand="${esc(s)}" data-level="${esc(l)}" aria-label="${esc(p.name)}, ${esc(s)}, ${esc(l)}">` : row[l]}</td>`).join("")}
+      <td style="text-align:center"><b>${d.levels.reduce((a, l) => a + row[l], 0)}</b></td></tr>`).join("")}
+    <tr><th class="small" style="text-align:left">Total</th>${d.levels.map((l) => `<td style="text-align:center"><b>${col(b, l)}</b></td>`).join("")}<td style="text-align:center"><b>${d.levels.reduce((a, l) => a + col(b, l), 0)}</b></td></tr></tbody></table></div>`;
+  const tested = (t) => !t.tested ? "Fewer than 3 papers, so it could not be tested against a held-back paper. Treat it as a rough shape."
+    : t.ok ? `Tested against each paper held back in turn: the furthest any strand was off is ${t.worst} mark${t.worst === 1 ? "" : "s"}.`
+    : `One held-back paper was ${t.worst} marks away in one strand. Look at the grid before you send it.`;
+  const card = (p) => { const b = p.blueprint; return `<div class="card"><div class="bar" style="margin:0"><h2 style="margin:0">${esc(p.name)}</h2>
+      <span class="small muted">${p.found} paper${p.found === 1 ? "" : "s"} found · ${p.paired} with a mark scheme</span>${d.live.includes(p.key) ? `<span class="chip">Students have it</span>` : ""}<span class="grow"></span>
+      ${can("process") ? `<button class="btn${b ? "" : " gold"}" data-act="bp-build" data-id="${esc(p.key)}"${p.paired ? "" : " disabled"}>${b ? "Build again" : "Build blueprint"}</button>` : ""}</div>
+    ${p.unpaired.length ? `<div class="flag">Not used, because the question paper or its mark scheme is missing: ${p.unpaired.map(esc).join("; ")}</div>` : ""}
+    ${b ? `<p class="small muted" style="margin:10px 0 0">From ${b.papers.length} paper${b.papers.length === 1 ? "" : "s"}: ${b.papers.map(esc).join(", ")}. ${esc(tested(b.test))}</p>
+      ${(b.problems || []).map((x) => `<div class="flag">${esc(x)}</div>`).join("")}
+      ${grid(p, b)}
+      <div class="bar" style="margin-top:10px"><label class="small" for="bp-credits-${esc(p.key)}">A student needs this many credits to start</label><input id="bp-credits-${esc(p.key)}" data-bp-credits="${esc(p.key)}" type="number" min="1" style="width:90px" value="${b.credits}"${can("approve") ? "" : " disabled"}>
+      <span class="grow"></span>${can("approve") && JSON.stringify(b.grid) !== JSON.stringify(b.from_papers) ? `<button class="btn" data-act="bp-reset" data-id="${esc(p.key)}">Reset to what the papers say</button>` : ""}</div>` : ""}</div>`; };
+  main.innerHTML = `<div class="bar"><h1>Blueprints</h1><span class="grow"></span>
+      ${can("publish") && !d.offline && d.changed && d.papers.some((p) => p.blueprint) ? `<button class="btn gold" data-act="bp-publish">Send to students</button>` : ""}</div>
+    <p class="muted small">The shape of each Checkpoint paper, worked out from your question papers and mark schemes. Generate QP writes new questions to this shape. It is approved as it is made. Change any number and the others adjust to keep 50 marks, then press Send to students.</p>
+    ${d.offline ? `<div class="flag">${esc(d.offline)}</div>` : ""}
+    ${can("settings") ? `<div class="bar"><label class="small" for="bp-model">AI model for blueprints</label><select id="bp-model">${opt("", "As now (server default)", d.model)}${d.models.map(([k, n]) => opt(k, n, d.model)).join("")}</select></div>` : ""}
+    ${d.papers.map(card).join("")}`;
+}
+document.addEventListener("change", (e) => {
+  const t = e.target, after = async (p) => { if ((await p) !== undefined) render(); };
+  if (t.matches("[data-bp]")) after(api("save_blueprint_cell", { key: t.dataset.bp, strand: t.dataset.strand, level: t.dataset.level, marks: t.value }));
+  else if (t.matches("[data-bp-credits]")) after(api("save_blueprint_credits", { key: t.dataset.bpCredits, credits: t.value }));
+  else if (t.id === "bp-model") after(api("save_blueprint_model", { model: t.value }));
+});
+
 // ------------------------------------------------------------------ villain cards
 const VTABS = [["kept", "Villains"], ["rejected", "Unapproved"]];
 async function villainsView(main) {
@@ -1003,7 +1040,7 @@ function villainSafe(then) {
   ask("Leave without saving?", "Your edits to a card are not saved.", "Leave", () => { S.dirty = false; then(); });
 }
 
-const VIEWS = { villains: villainsView, reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
+const VIEWS = { blueprints: blueprintsView, villains: villainsView, reports: reportsView, overview: overviewView, gaps: gapsView, updates: updatesView, qp: libraryView, textbook: libraryView, workbook: libraryView, review: reviewView, prompts: promptsView,
   persona: personaView, pictures: picturesView, money: moneyView, settings: settingsView };
 
 // ------------------------------------------------------------------ actions
@@ -1174,6 +1211,9 @@ const ACT = {
     const text = await api("preview_instructions", { lo_code: lo });
     if (text) modal(`<h2>What learners will get for ${esc(lo)}</h2><p class="small muted">Your wording as it is now, published or not, for a made-up new learner. The learner's own record and the chat are added in a real lesson.</p><pre>${esc(text)}</pre><div class="bar" style="margin-top:10px"><span class="grow"></span><button class="btn" data-act="close">Close</button></div>`);
   },
+  "bp-build": (el) => ask("Build this blueprint?", "Studio reads every paper of this kind that has its mark scheme. Papers never split into questions are split first, so the first time takes longest and uses the most credits. If the result tests well it goes to students by itself.", "Build", () => job("build_blueprint", { key: el.dataset.id })),
+  "bp-publish": () => ask("Send to students?", "Generate QP on students' computers will write its papers to these shapes.", "Send", () => job("publish_blueprints")),
+  "bp-reset": (el) => done(api("reset_blueprint", { key: el.dataset.id }), "Back to what the papers say."),
   "villain-tab": (el) => villainSafe(() => { S.vtab = el.dataset.id; render(); }),
   "villain-unapprove": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "rejected" }), "Unapproved.")),
   "villain-approve": (el) => villainSafe(() => done(api("decide_villain", { vid: el.dataset.id, status: "kept" }), "Approved.")),

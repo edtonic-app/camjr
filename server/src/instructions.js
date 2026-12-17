@@ -4,7 +4,7 @@
 
 import { LEVELS } from './brief.js';
 
-export const PARTS = ['rules', 'persona', 'pictures', 'villains'];
+export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints'];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report'];
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
@@ -25,6 +25,11 @@ export function partProblem(part, body) {
     return typeof body.chapters === 'object' && typeof body.topics === 'object' && body.chapters && body.topics
       && JSON.stringify(body).length <= 500000 ? '' : 'The list of pictures is not right.';
   }
+  if (part === 'blueprints') {
+    const ok = Array.isArray(body.blueprints) && JSON.stringify(body).length <= 400000
+      && body.blueprints.every((b) => b && typeof b.key === 'string' && typeof b.grid === 'object' && b.grid);
+    return ok ? '' : 'The blueprints are not right.';
+  }
   if (part === 'villains') {
     const ok = Array.isArray(body.villains) && JSON.stringify(body).length <= 900000
       && body.villains.every((v) => v && typeof v.id === 'string' && typeof v.name === 'string' && v.art && typeof v.art === 'object');
@@ -40,7 +45,7 @@ export function partProblem(part, body) {
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' ? body : part === 'persona' ? { text: body.text.trim() }
+const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' || part === 'blueprints' ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 
 export function topicProblem(t) {

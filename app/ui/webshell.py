@@ -73,6 +73,7 @@ class Bridge(QObject):
     event = Signal(str, str)
     _villain_done = Signal(object)         # a battle written by the AI, back to the window's thread
     _wallet_done = Signal(object)          # from the background thread back to the window's thread
+    _qp_done = Signal(object)              # Generate QP work from a background thread
 
     def __init__(self, window):
         super().__init__()
@@ -81,6 +82,7 @@ class Bridge(QObject):
         self._wallet_busy = False
         self._wallet_done.connect(self._wallet_arrived)
         self._villain_done.connect(self._villain_arrived)
+        self._qp_done.connect(lambda out: self.send("qp", out))
 
     @Slot(str, str, result=str)
     def call(self, method: str, args: str) -> str:
@@ -430,6 +432,158 @@ class Bridge(QObject):
 
     def api_start(self, subject, lo_id, session_type=None):
         self.window.start_session(subject, int(lo_id), session_type)
+        return True
+
+    # ------------------------------------------------- 0.57.0 Generate QP
+    def _qp_emit(self, out: dict) -> None:
+        try:
+            self._qp_done.emit(out)
+        except RuntimeError:        # the window has closed
+            pass
+
+    def _qp_start(self, key: str, job: str, work, tag: str = "") -> None:
+        """One background job at a time for each kind of paper. News arrives as a "qp" event."""
+        import threading
+        busy = self.__dict__.setdefault("_qp_busy", set())
+        if (key, job, tag) in busy:
+            return
+        busy.add((key, job, tag))
+
+        def run():
+            from app.core import papers
+            from app.premium.client import PremiumError
+            error = ""
+            try:
+                work()
+            except papers.Stopped:
+                pass
+            except PremiumError as exc:
+                error = "Your credits are used up. Top up and press Try again. Nothing you typed is lost." if exc.code == "no_credits" else str(exc)
+            except papers.BadReply:
+                error = "Some questions didn't come out right. Press Try again." if job == "write" else "The marking didn't come out right. Press Try again. Your answers are safe."
+            except Exception as exc:  # noqa: BLE001
+                log_error(f"Generate QP: {job} failed", exc)
+                error = "That didn't work just now. Press Try again. Nothing you typed is lost."
+            finally:
+                busy.discard((key, job, tag))
+            self._qp_emit({"key": key, "job": job, "error": error, "finished": True})
+        threading.Thread(target=run, daemon=True).start()
+
+    def _qp_resume(self, p: dict | None) -> None:
+        from app.core import papers
+        from app.premium.client import client_for
+        if not p:
+            return
+        paths, key = self.ctx.db.paths, p["key"]
+        send = lambda *a: client_for(self.ctx).send(*a)  # noqa: E731
+        if p["status"] == "sitting" and any(q is None for q in p["questions"]):
+            self._qp_start(key, "write", lambda: papers.write_paper(send, paths, key, lambda: self._qp_emit({"key": key, "job": "write"})))
+        elif p["status"] == "marking":
+            self._qp_start(key, "mark", lambda: papers.mark_paper(send, paths, key))
+
+    def api_qp_home(self):
+        import threading
+        from app.core import papers
+        from app.premium.client import client_for
+        paths = self.ctx.db.paths
+
+        def fetch():
+            before = papers.blueprints(paths)
+            try:
+                papers.sync(client_for(self.ctx), paths)
+            except Exception:  # noqa: BLE001 - offline, or an older server: what is here is used
+                return
+            if papers.blueprints(paths) != before:
+                self._qp_emit({"job": "blueprints"})
+        threading.Thread(target=fetch, daemon=True).start()
+        out = []
+        have = papers.blueprints(paths)
+        for code, name in (("MATH", "Maths"), ("SCI", "Science"), ("ENG", "English")):
+            for n in ("1", "2"):
+                key = f"{code}-{n}"
+                b = have.get(key)
+                p = papers.load(paths, key) if code != "ENG" else None
+                item = {"key": key, "subject": name, "paper": n, "ready": bool(b),
+                        "minutes": b["minutes"] if b else None, "calculator": bool(b and b.get("calculator")),
+                        "credits": b.get("credits") if b else None, "saved": None}
+                if p and p.get("status") in ("sitting", "marking", "done"):
+                    item["saved"] = {"status": p["status"], "question": p["at"] + 1, "left": p["left"]}
+                out.append(item)
+        return {"papers": out}
+
+    def api_qp_start(self, key):
+        from app.core import papers
+        from app.premium.client import PremiumError, client_for
+        from app.ui.web_api import tutor_level
+        paths = self.ctx.db.paths
+        bp = papers.blueprints(paths).get(str(key))
+        if not bp:
+            raise Notice("This paper isn't ready yet.")
+        if any(b[0] == str(key) for b in self.__dict__.get("_qp_busy", ())):
+            raise Notice("Give it a few seconds and press Generate again.")
+        try:
+            balance = client_for(self.ctx).account().balance_paise
+        except PremiumError as exc:
+            raise Notice(str(exc)) from None
+        need = int(bp.get("credits") or 0)
+        if balance < need * 100:
+            raise Notice(f"This paper needs about {need} credits and you have {balance / 100:.0f}. Ask for a top-up first.")
+        p = papers.create(paths, bp, tutor_level(self.ctx.settings))
+        self._qp_resume(p)
+        return papers.public(p)
+
+    def api_qp_get(self, key):
+        from app.core import papers
+        p = papers.load(self.ctx.db.paths, str(key))
+        if not p:
+            raise Notice("That paper isn't here any more.")
+        self._qp_resume(p)
+        return papers.public(p)
+
+    def api_qp_peek(self, key):
+        from app.core import papers
+        p = papers.load(self.ctx.db.paths, str(key))
+        return papers.public(p) if p else None
+
+    def api_qp_keep(self, key, id, data):
+        from app.core import papers
+        try:
+            papers.keep(self.ctx.db.paths, str(key), str(id), data if isinstance(data, dict) else {})
+        except papers.Stopped:
+            return False
+        return True
+
+    def api_qp_hand_in(self, key, id, data, timed_out=False):
+        from app.core import papers
+        paths = self.ctx.db.paths
+        try:
+            papers.keep(paths, str(key), str(id), data if isinstance(data, dict) else {})
+            p = papers.hand_in(paths, str(key), str(id), bool(timed_out))
+        except papers.Stopped:
+            raise Notice("That paper isn't here any more.") from None
+        self._qp_resume(p)
+        return papers.public(p)
+
+    def api_qp_discard(self, key):
+        from app.core import papers
+        papers.discard(self.ctx.db.paths, str(key))
+        return True
+
+    def api_qp_remark(self, key, id, n, reason=""):
+        from app.core import papers
+        from app.premium.client import client_for
+        paths, key = self.ctx.db.paths, str(key)
+
+        def work():
+            client = client_for(self.ctx)
+            p = papers.remark(client.send, paths, key, str(id), n, str(reason))
+            try:
+                got = p["remarked"].get(str(n)) or {}
+                client.report_wrong(p["subject"], "", f"Generate QP re-mark ({'+' + str(got.get('gained')) if got.get('gained') else 'mark unchanged'}): "
+                                    f"{p['questions'][n]['text']} | Scheme: {' / '.join(p['questions'][n]['scheme'])} | Student wrote: {p['work'].get(str(n), '')} | {p['ans'].get(str(n), '')} | Why: {str(reason)[:300]}")
+            except Exception as exc:  # noqa: BLE001 - the re-mark stands even if Studio can't be told
+                log_error("A re-mark could not be reported to Studio", exc)
+        self._qp_start(key, "remark", work, str(n))
         return True
 
     # ------------------------------------------------- 0.52.0 villains in Power Up

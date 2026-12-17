@@ -136,7 +136,7 @@ if win.web is None:
     sys.exit(1)
 check(until(lambda: win.web_ready, 45), "page loaded and bridge connected")
 navs = js("[...document.querySelectorAll('#side .nav')].map(b => b.dataset.nav).join()")
-check(navs.startswith("today,curriculum,practice,preparation,family,help,settings"), f"the seven destinations, once each ({navs})")
+check(navs.startswith("today,curriculum,practice,genqp,preparation,family,help,settings"), f"the eight destinations, once each ({navs})")
 if os.environ.get("CAMJR_EDITION") == "student":
     check(js("!document.querySelector('#side [data-nav=review]')"), "no Review in the learner's sidebar")
 check(until(lambda: js("S.active === 'today' && !!document.querySelector('#page .card') && !document.querySelector('.stat-card') && !document.querySelector('.crumb, #page h1')")),
