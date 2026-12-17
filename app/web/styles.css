@@ -745,3 +745,27 @@ button.card.pu-kind:hover { border-color: var(--accent); }
 .qp-scheme { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .qp-remark { display: flex; flex-direction: column; gap: 8px; }
 .qp-remark p { margin: 0; }
+
+/* ---- Generate QP: drawing and English (0.58.0) */
+.qp-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.qp-tools .grow { flex: 1; }
+.qp-tools button { padding: 7px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-default); background: var(--bg-input); color: var(--text-primary); font-size: 13px; }
+.qp-tools button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--text-inverse); }
+.qp-board { width: 100%; height: auto; display: block; background: #fff; border-radius: var(--radius-md); border: 1px solid var(--border-default); touch-action: none; cursor: crosshair; user-select: none; }
+.qp-board.still { cursor: default; }
+.qp-board .qp-gridline { stroke: #e2e2e2; stroke-width: 1; }
+.qp-board .qp-axis { stroke: #555; stroke-width: 1.4; }
+.qp-board .qp-tick { fill: #777; font-size: 10px; }
+.qp-board g line, .qp-board g circle, .qp-board .qp-x { fill: none; stroke-width: 2; stroke-linecap: round; }
+.qp-board text { font-size: 14px; }
+.qp-board .qp-given line, .qp-board .qp-given .qp-x { stroke: #111; }
+.qp-board .qp-given text { fill: #111; font-weight: 600; }
+.qp-board .qp-mine line, .qp-board .qp-mine circle, .qp-board .qp-mine .qp-x { stroke: #2b6cb0; }
+.qp-board .qp-live line, .qp-board .qp-live circle { stroke: #2b6cb0; opacity: .55; }
+.qp-board .qp-model line, .qp-board .qp-model circle, .qp-board .qp-model .qp-x { stroke: #2f855a; stroke-dasharray: 6 5; opacity: .9; }
+.qp-board .qp-model text { fill: #2f855a; }
+.qp-board .qp-read { fill: #2b6cb0; font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.qp-legend { margin: 0; font-size: 12px; }
+.qp-passage { max-height: 38vh; overflow-y: auto; padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-input); white-space: pre-wrap; line-height: 1.6; font-size: 15px; user-select: text; }
+.qp details summary { cursor: pointer; font-weight: 600; }
+.qp details .qp-passage { margin-top: 8px; }

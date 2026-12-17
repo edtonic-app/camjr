@@ -82,7 +82,7 @@ class Bridge(QObject):
         self._wallet_busy = False
         self._wallet_done.connect(self._wallet_arrived)
         self._villain_done.connect(self._villain_arrived)
-        self._qp_done.connect(lambda out: self.send("qp", out))
+        self._qp_done.connect(self._qp_arrived)
 
     @Slot(str, str, result=str)
     def call(self, method: str, args: str) -> str:
@@ -435,6 +435,29 @@ class Bridge(QObject):
         return True
 
     # ------------------------------------------------- 0.57.0 Generate QP
+    def _qp_arrived(self, out: dict) -> None:
+        """Back on the window's thread. A mistake for Power Up is written to the database here, not in the thread."""
+        found = out.pop("mistake", None)
+        if found:
+            from app.core import curriculum, mistakes, papers
+            from app.db.connection import now_iso
+            db = self.ctx.db
+            try:
+                lo = curriculum.objective(db, lo_code=found["code"])
+                with db.tx(db.student):
+                    mistakes.seen(db, curriculum.get_student(db)["student_id"], lo["lo_id"], None,
+                                  {"error_type": found["description"].lower(), "kind": found["kind"], "description": found["description"]},
+                                  now_iso(), where="a practice paper", example=(found["question"], found["answer"]))
+                n = str(out["n"])
+                papers.change(db.paths, out["key"], out["id"], lambda x: x.setdefault("power", {}).update({n: True}))
+                self.ctx.notify("evidence")
+            except papers.Stopped:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                log_error("A practice paper mistake could not be added to Power Up", exc)
+                out["error"] = "That couldn't be added to Power Up just now. Try again."
+        self.send("qp", out)
+
     def _qp_emit(self, out: dict) -> None:
         try:
             self._qp_done.emit(out)
@@ -469,17 +492,36 @@ class Bridge(QObject):
             self._qp_emit({"key": key, "job": job, "error": error, "finished": True})
         threading.Thread(target=run, daemon=True).start()
 
+    def _qp_release(self, hold: str) -> None:
+        """Give back whatever was kept aside for a paper. If the server can't be reached, it gives it back itself in 14 days."""
+        import threading
+        from app.premium.client import client_for
+        if not hold:
+            return
+
+        def run():
+            try:
+                client_for(self.ctx).release(hold)
+            except Exception as exc:  # noqa: BLE001
+                log_error("Credits kept for a practice paper could not be given back yet", exc)
+        threading.Thread(target=run, daemon=True).start()
+
     def _qp_resume(self, p: dict | None) -> None:
         from app.core import papers
         from app.premium.client import client_for
         if not p:
             return
         paths, key = self.ctx.db.paths, p["key"]
-        send = lambda *a: client_for(self.ctx).send(*a)  # noqa: E731
+        hold = p.get("hold") or ""
+        send = lambda *a: client_for(self.ctx).send(*a, **({"hold_id": hold} if hold else {}))  # noqa: E731
+
+        def mark():
+            papers.mark_paper(send, paths, key)
+            self._qp_release(hold)
         if p["status"] == "sitting" and any(q is None for q in p["questions"]):
             self._qp_start(key, "write", lambda: papers.write_paper(send, paths, key, lambda: self._qp_emit({"key": key, "job": "write"})))
         elif p["status"] == "marking":
-            self._qp_start(key, "mark", lambda: papers.mark_paper(send, paths, key))
+            self._qp_start(key, "mark", mark)
 
     def api_qp_home(self):
         import threading
@@ -502,7 +544,7 @@ class Bridge(QObject):
             for n in ("1", "2"):
                 key = f"{code}-{n}"
                 b = have.get(key)
-                p = papers.load(paths, key) if code != "ENG" else None
+                p = papers.load(paths, key)
                 item = {"key": key, "subject": name, "paper": n, "ready": bool(b),
                         "minutes": b["minutes"] if b else None, "calculator": bool(b and b.get("calculator")),
                         "credits": b.get("credits") if b else None, "saved": None}
@@ -521,14 +563,26 @@ class Bridge(QObject):
             raise Notice("This paper isn't ready yet.")
         if any(b[0] == str(key) for b in self.__dict__.get("_qp_busy", ())):
             raise Notice("Give it a few seconds and press Generate again.")
-        try:
-            balance = client_for(self.ctx).account().balance_paise
-        except PremiumError as exc:
-            raise Notice(str(exc)) from None
         need = int(bp.get("credits") or 0)
-        if balance < need * 100:
-            raise Notice(f"This paper needs about {need} credits and you have {balance / 100:.0f}. Ask for a top-up first.")
-        p = papers.create(paths, bp, tutor_level(self.ctx.settings))
+        client, hold = client_for(self.ctx), ""
+        old = papers.load(paths, str(key))
+        if old and old.get("hold"):
+            self._qp_release(old["hold"])
+        try:
+            hold = client.hold(max(1, need) * 100)
+        except PremiumError as exc:
+            if exc.code == "no_credits":
+                free = int((getattr(exc, "data", None) or {}).get("free_paise") or 0)
+                raise Notice(f"This paper needs {need} credits and you have {free / 100:.0f} free. Ask for a top-up first.") from None
+            if exc.code != "not_found":
+                raise Notice(str(exc)) from None
+            try:        # a server from before 0.58.0: only check that she has enough
+                balance = client.account().balance_paise
+            except PremiumError as again:
+                raise Notice(str(again)) from None
+            if balance < need * 100:
+                raise Notice(f"This paper needs about {need} credits and you have {balance / 100:.0f}. Ask for a top-up first.") from None
+        p = papers.create(paths, bp, tutor_level(self.ctx.settings), hold=hold)
         self._qp_resume(p)
         return papers.public(p)
 
@@ -566,7 +620,43 @@ class Bridge(QObject):
 
     def api_qp_discard(self, key):
         from app.core import papers
+        p = papers.load(self.ctx.db.paths, str(key))
         papers.discard(self.ctx.db.paths, str(key))
+        if p and p["status"] != "done":
+            self._qp_release(p.get("hold") or "")
+        return True
+
+    def api_qp_power(self, key, id, n):
+        """Add one question's mistake to Power Up: her choice for marked answers, automatic for drawings marked by code."""
+        import threading
+        from app.core import curriculum, papers
+        from app.premium.client import client_for
+        paths, key, pid = self.ctx.db.paths, str(key), str(id)
+        p = papers.load(paths, key)
+        if not p or p["id"] != pid or p["status"] != "done" or type(n) is not int or not 0 <= n < len(p["questions"]):
+            raise Notice("That paper isn't here any more.")
+        if p.get("power", {}).get(str(n)):
+            return True
+        points = [(o["lo_code"], o.get("lo_text") or "") for o in curriculum.objectives(self.ctx.db, p["subject"])]
+        if not points:
+            raise Notice("Power Up needs this subject's topics on this computer first.")
+        busy = self.__dict__.setdefault("_qp_busy", set())
+        tag = (key, "power", str(n))
+        if tag in busy:
+            return True
+        busy.add(tag)
+
+        def run():
+            out = {"key": key, "id": pid, "job": "power", "n": n, "finished": True}
+            try:
+                out["mistake"] = papers.mistake_of(client_for(self.ctx).send, paths, p, n, points)
+            except Exception as exc:  # noqa: BLE001
+                log_error("Generate QP: a mistake could not be filed for Power Up", exc)
+                out["error"] = "That couldn't be added to Power Up just now. Try again."
+            finally:
+                busy.discard(tag)
+            self._qp_emit(out)
+        threading.Thread(target=run, daemon=True).start()
         return True
 
     def api_qp_remark(self, key, id, n, reason=""):

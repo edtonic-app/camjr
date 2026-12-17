@@ -20,10 +20,12 @@ from app.studio.library import SUBJECTS, Library, LibraryError
 
 LEVELS = ["Recall", "Explain", "Use", "Work it out"]
 STRANDS = {"MATH": ["Number", "Algebra", "Geometry and Measure", "Statistics and Probability"],
-           "SCI": ["Biology", "Chemistry", "Physics", "Earth and space"]}
+           "SCI": ["Biology", "Chemistry", "Physics", "Earth and space"],
+           "ENG": ["Finding information", "Inference", "Language and effect", "Structure and purpose", "Writing"]}
 PAPERS = {  # key -> (subject, paper number, minutes, calculator)
     "MATH-2": ("MATH", "2", 60, True), "MATH-1": ("MATH", "1", 60, False),
-    "SCI-1": ("SCI", "1", 45, True), "SCI-2": ("SCI", "2", 45, True)}
+    "SCI-1": ("SCI", "1", 45, True), "SCI-2": ("SCI", "2", 45, True),
+    "ENG-1": ("ENG", "1", 70, False), "ENG-2": ("ENG", "2", 70, False)}
 TOTAL = 50
 AT_ONCE = 25            # question parts in one call
 MAX_TOKENS = 16000
@@ -48,6 +50,7 @@ PARTS
 {parts}"""
 TWM = ("the main Thinking and Working Mathematically characteristic: Specialising, Generalising, Conjecturing, Convincing, "
        "Characterising, Classifying, Critiquing or Improving")
+SKILL = "the main reading or writing skill, in 1 to 4 words, such as Summarising, Quoting evidence or Narrative writing"
 ENQUIRY = "the main kind of scientific thinking, in 1 to 4 words, such as Planning, Interpreting data or Using a model"
 
 
@@ -68,7 +71,7 @@ def paired(r: dict) -> bool:
     return bool(files.get("qp") and files.get("ms"))
 
 
-def parts_of(lib: Library, rid: str) -> list[dict]:
+def parts_of(lib: Library, rid: str, most: int = 10) -> list[dict]:
     out = []
     for i in extract.items_of(lib, rid):
         if i.get("deleted") or i.get("origin") == "generated" or i.get("status") in ("rejected", "excluded"):
@@ -78,7 +81,7 @@ def parts_of(lib: Library, rid: str) -> list[dict]:
             marks = int(marks)
         except (TypeError, ValueError):
             continue
-        if 1 <= marks <= 10 and str(i.get("text") or "").strip():
+        if 1 <= marks <= most and str(i.get("text") or "").strip():
             out.append({"marks": marks, "text": " ".join(str(i["text"]).split())[:900],
                         "scheme": " ".join(str(i.get("mark_scheme") or i.get("answer") or "").split())[:500]})
     return out
@@ -91,7 +94,7 @@ def _fingerprint(parts: list[dict]) -> str:
 def read_one(lib: Library, key: str, r: dict, ai) -> list[dict]:
     """The classified parts of one paper, from the store if it was read before and has not changed."""
     subject = PAPERS[key][0]
-    parts = parts_of(lib, r["id"])
+    parts = parts_of(lib, r["id"], most=40 if subject == "ENG" else 10)     # an English writing task is one long part
     if not parts:
         raise LibraryError(f"{r['title']}: no questions with marks were found in it.")
     mark = _fingerprint(parts)
@@ -102,7 +105,7 @@ def read_one(lib: Library, key: str, r: dict, ai) -> list[dict]:
     for start in range(0, len(parts), AT_ONCE):
         batch = parts[start:start + AT_ONCE]
         ask = READER.format(subject=SUBJECTS[subject], strands="; ".join(STRANDS[subject]),
-                            thinking=TWM if subject == "MATH" else ENQUIRY,
+                            thinking={"MATH": TWM, "SCI": ENQUIRY}.get(subject, SKILL),
                             parts="\n\n".join(f"{n}. [{p['marks']} mark{'s' if p['marks'] > 1 else ''}] {p['text']}\nMark scheme: {p['scheme'] or '(not read)'}"
                                               for n, p in enumerate(batch, start=1)))
         got: dict[int, dict] = {}

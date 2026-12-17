@@ -360,14 +360,23 @@ class PremiumClient:
             self.forget()
         return d
 
-    def send(self, level: str, subject: str, messages: list[dict], max_tokens: int | None = None) -> Reply:
+    def send(self, level: str, subject: str, messages: list[dict], max_tokens: int | None = None, hold_id: str = "") -> Reply:
         """level: lite / standard / premium. subject: MATH / ENG / SCI - each has its own model."""
         body = {"level": level, "subject": subject, "messages": messages}
         if max_tokens:
             body["max_tokens"] = int(max_tokens)
+        if hold_id:
+            body["hold_id"] = hold_id
         d = self._authed("POST", "/v1/chat", body)
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))
+
+    def hold(self, paise: int) -> str:
+        """0.58.0: keep credits aside for a practice paper. The id goes with each of that paper's requests."""
+        return str(self._authed("POST", "/v1/holds", {"paise": int(paise)}).get("id") or "")
+
+    def release(self, hold_id: str) -> None:
+        self._authed("POST", "/v1/holds/release", {"id": hold_id})
 
     def report_wrong(self, subject: str, lo_code: str, question: str) -> None:
         """0.43.0: the learner pressed "Something is wrong". Only the question the tutor asked is sent."""

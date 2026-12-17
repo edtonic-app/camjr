@@ -161,13 +161,15 @@ def same(m: dict, error_type: str, kind: str, description: str) -> bool:
 
 
 # ---------------------------------------------------------------- spotting (from a lesson's report)
-def seen(db: Database, student_id: str, lo_id: int, session_id: int, e: dict, ts: str) -> None:
-    """A report names a mistake: a new record, another sighting of an open one, or a cracked one popping up again."""
+def seen(db: Database, student_id: str, lo_id: int, session_id: int | None, e: dict, ts: str,
+         where: str = "a lesson", example: tuple[str, str] | None = None) -> None:
+    """A report names a mistake: a new record, another sighting of an open one, or a cracked one popping up again.
+    A practice paper has no session: it says where the mistake was made and gives the question and answer itself."""
     etype = (e.get("error_type") or "unspecified").strip().lower()
     item = e.get("item_id")
     description = e.get("description") or ""
     kind = normalize_kind(e.get("kind"), _classification(db, session_id, item))
-    question, answer = _answer(db, session_id, item)
+    question, answer = example or _answer(db, session_id, item)
     sighting = {"session": session_id, "item": item}
     row = db.student.execute(
         "SELECT e.* FROM student_error_log e WHERE e.student_id=? AND e.lo_id=? AND lower(e.error_type)=? "
@@ -178,7 +180,7 @@ def seen(db: Database, student_id: str, lo_id: int, session_id: int, e: dict, ts
                                     "AND COALESCE(stage, '') != ? ORDER BY error_id DESC", (student_id, lo_id, CLEARED))
         row = next((r for r in others.fetchall() if same(_record(db, dict(r)), etype, kind, description)), None)
     if not row:
-        history = [_entry("spotted", "Spotted in a lesson.", ts, answer, **sighting)]
+        history = [_entry("spotted", f"Spotted in {where}.", ts, answer, **sighting)]
         db.student.execute(
             "INSERT INTO student_error_log(student_id, lo_id, session_id, report_item_id, error_type, description, "
             "diagnosis_status, first_seen_at, last_seen_at, kind, stage, history_json, example_question, "
@@ -190,11 +192,11 @@ def seen(db: Database, student_id: str, lo_id: int, session_id: int, e: dict, ts
     if m["stage"] == "cracked":
         m["came_back"] += 1
         m["stage"], m["proofs"], m["cracked_at"] = "spotted", [], None
-        m["history"].append(_entry("popped", "Popped up again in a lesson.", ts, answer, **sighting))
+        m["history"].append(_entry("popped", f"Popped up again in {where}.", ts, answer, **sighting))
     else:
         if m["stage"] == "nearly":
             m["stage"], m["proofs"] = "training", []
-        m["history"].append(_entry("again", "Seen again in a lesson.", ts, answer, **sighting))
+        m["history"].append(_entry("again", f"Seen again in {where}.", ts, answer, **sighting))
     if m["kind"] == "unsure":
         m["kind"] = kind
     if question:

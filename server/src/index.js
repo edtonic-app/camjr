@@ -537,6 +537,40 @@ function checkMessages(messages, level, most = 60) {
   }
 }
 
+// 0.58.0: credits kept aside for practice papers (Generate QP).
+const HOLD_DAYS = 14;
+async function keptAside(db, accountId, except = '') {
+  const row = await db.prepare('SELECT COALESCE(SUM(left), 0) AS n FROM paper_holds WHERE account_id = ? AND id != ? AND created_at > ?')
+    .bind(accountId, except, now() - HOLD_DAYS * 86400).first();
+  return row.n;
+}
+
+async function paperHold(request, env, release) {
+  const acc = await accountFromRequest(request, env);
+  const body = await readJson(request);
+  if (release) {
+    await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
+    return reply({ ok: true });
+  }
+  await requireActive(env.DB, acc);
+  if (await isBlocked(env.DB, acc.id)) throw new HttpError(403, 'blocked', 'This account is paused. Ask the person who runs CamJr.');
+  const paise = body.paise;
+  if (!Number.isInteger(paise) || paise < 1 || paise > 1000000) throw new HttpError(400, 'bad_amount', 'Say how many paise to keep aside.');
+  const t = now();
+  const id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare('DELETE FROM paper_holds WHERE account_id = ? AND created_at <= ?').bind(acc.id, t - HOLD_DAYS * 86400).run();
+  // One statement, so two papers started at once cannot both take the same credits.
+  const done = await env.DB.prepare(`INSERT INTO paper_holds (id, account_id, left, created_at)
+      SELECT ?1, id, ?3, ?4 FROM accounts
+      WHERE id = ?2 AND balance - COALESCE((SELECT SUM(left) FROM paper_holds WHERE account_id = ?2), 0) >= ?3`)
+    .bind(id, acc.id, paise, t).run();
+  if (!done.meta.changes) {
+    const free = Math.max(0, acc.balance - await keptAside(env.DB, acc.id));
+    return reply({ error: 'no_credits', message: 'There are not enough credits free for this paper.', free_paise: free }, 402);
+  }
+  return reply({ id, paise });
+}
+
 function chargeFor(costUsd, settings) {
   if (costUsd > 0) return Math.max(1, Math.ceil(costUsd * settings.inr_per_usd * 100 * settings.margin));
   return settings.test_price_paise;
@@ -572,9 +606,13 @@ async function chat(request, env, lessonHook = null) {
   if (recent.n >= settings.rate_per_minute) throw new HttpError(429, 'slow_down', 'Too many messages in a minute. Wait a moment.');
   if (await isBlocked(env.DB, acc.id)) throw new HttpError(403, 'blocked', 'This account is paused. Ask the person who runs CamJr.');
   if (acc.balance <= 0) return reply({ error: 'no_credits', message: 'Your credits are used up.', balance_paise: 0 }, 402);
+  // 0.58.0: a practice paper's own requests may use what was kept aside for it; anything else may not.
+  const paper = !lessonHook && typeof body.hold_id === 'string' ? body.hold_id.slice(0, 64) : '';
+  const free = acc.balance - await keptAside(env.DB, acc.id, paper);
+  if (free <= 0) return reply({ error: 'no_credits', message: 'Your credits are being kept for a practice paper you haven\'t finished. Finish it in Generate QP, or top up.', balance_paise: acc.balance }, 402);
 
   // Hold before asking the AI (never more than the balance, so it can never go below zero).
-  const hold = Math.min(level.reserve_paise, acc.balance);
+  const hold = Math.min(level.reserve_paise, free);
   const held = await env.DB.prepare('UPDATE accounts SET balance = balance - ?1, last_seen = ?3 WHERE id = ?2 AND balance >= ?1')
     .bind(hold, acc.id, t).run();
   if (!held.meta.changes) throw new HttpError(409, 'busy', 'Your balance changed. Please send again.');
@@ -647,6 +685,9 @@ async function chat(request, env, lessonHook = null) {
       .bind(ledgerId, settings.inr_per_usd, lessonHook && Array.isArray(body.lo_codes) ? body.lo_codes.slice(0, 3).map(String).join(', ').slice(0, 130) : null),
   ]);
   const charge = -(await env.DB.prepare('SELECT amount FROM ledger WHERE id = ?').bind(ledgerId).first()).amount;
+  if (paper && charge > 0) {
+    await env.DB.prepare('UPDATE paper_holds SET left = MAX(0, left - ?1) WHERE id = ?2 AND account_id = ?3').bind(charge, paper, acc.id).run();
+  }
   const after = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
   const choice = data.choices[0];
   watch.mark('billing');
@@ -1646,6 +1687,8 @@ export default {
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
+      if (path === '/v1/holds' && request.method === 'POST') return await paperHold(request, env, false);
+      if (path === '/v1/holds/release' && request.method === 'POST') return await paperHold(request, env, true);
       if (path === '/v1/blueprints' && request.method === 'GET') return await learnerBlueprints(request, env);
       if (path === '/v1/pictures' && request.method === 'GET') return await learnerPictures(request, env, '');
       if (path.startsWith('/v1/pictures/') && request.method === 'GET') return await learnerPictures(request, env, path.slice(13));

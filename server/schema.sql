@@ -217,3 +217,14 @@ CREATE TABLE IF NOT EXISTS learner_reports (
   question   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS learner_reports_account ON learner_reports(account_id, at);
+
+-- 0.58.0: credits kept aside for a Generate QP paper, so lessons can't use them up halfway through it. Not a change
+-- of balance: the balance stays as it is, and other messages may only use what is not kept aside. left goes down as
+-- the paper's own requests are charged; the row goes when the paper is marked or thrown away, or after 14 days.
+CREATE TABLE IF NOT EXISTS paper_holds (
+  id          TEXT PRIMARY KEY,
+  account_id  TEXT NOT NULL REFERENCES accounts(id),
+  left        INTEGER NOT NULL,              -- paise
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS paper_holds_account ON paper_holds(account_id);

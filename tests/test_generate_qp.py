@@ -264,3 +264,159 @@ def test_changing_a_cell_keeps_fifty_and_reset_goes_back(lib):
     g = bp_mod.set_cell(lib, "MATH-2", "Algebra", "Use", 10)["grid"]
     assert g["Algebra"]["Use"] == 10 and sum(sum(r.values()) for r in g.values()) == 50
     assert bp_mod.reset(lib, "MATH-2")["grid"] == first
+
+
+# ---------------------------------------------------------------- 0.58.0: drawings, English, Power Up
+from app.core import paper_drawings as drawings  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def only_written_questions(request, monkeypatch):
+    """The tests above are about questions the AI writes; drawing questions have their own tests."""
+    if "drawing" not in request.node.name:
+        monkeypatch.setattr(drawings, "MOST", 0)
+
+
+@pytest.mark.parametrize("make", drawings.MAKERS, ids=lambda f: f.__name__)
+def test_drawing_model_answer_earns_full_marks_and_nothing_earns_none(make):
+    for seed in range(200):
+        q = make(random.Random(seed))
+        item = {"draw": {"check": q["check"]}}
+        assert drawings.mark(item, q["model"])[0] == q["marks"] == len(q["scheme"]), (seed, q["text"])
+        assert drawings.mark(item, [])[0] == 0
+        lo, hi = q["board"]["x"]
+        for it in q["model"]:
+            if it["t"] == "point":
+                assert lo <= it["a"][0] <= hi
+
+
+def test_drawing_by_eye_without_compasses_earns_nothing():
+    q = drawings.perpendicular(random.Random(1))
+    line_only = [x for x in q["model"] if x["t"] == "line"]
+    earned, why = drawings.mark({"draw": {"check": q["check"]}}, line_only)
+    assert earned == 0 and "circles" in why
+
+
+def test_drawing_circles_alone_earn_the_method_mark():
+    q = drawings.perpendicular(random.Random(1))
+    assert drawings.mark({"draw": {"check": q["check"]}}, [x for x in q["model"] if x["t"] == "circle"])[0] == 1
+
+
+def test_drawing_questions_keep_the_shape_of_the_paper_and_hide_their_answers(paths):
+    found = 0
+    for seed in range(30):
+        p = papers.create(paths, BP, "standard", random.Random(seed))
+        drawn = [i for i, q in enumerate(p["questions"]) if q]
+        found += len(drawn)
+        assert len(drawn) <= 3 and sum(s["marks"] for s in p["slots"]) == 50
+        got = {}
+        for s in p["slots"]:
+            got[s["strand"]] = got.get(s["strand"], 0) + s["marks"]
+        assert got == {st: sum(row.values()) for st, row in BP["grid"].items()}
+        for q in papers.public(p)["questions"]:
+            if q:
+                assert set(q["draw"]) == {"board", "given"}
+    assert found > 30
+
+
+def test_drawing_is_saved_and_marked_by_code_without_asking_the_ai(paths):
+    p = papers.create(paths, BP, "standard", random.Random(3))
+    i = next(i for i, q in enumerate(p["questions"]) if q)
+    papers.keep(paths, "MATH-2", p["id"], {"draw": {str(i): p["questions"][i]["draw"]["model"] + [{"t": "nonsense"}]}})
+    papers.hand_in(paths, "MATH-2", p["id"], False)
+    ai = FakeAI()
+    papers.mark_paper(ai, paths, "MATH-2")
+    done = papers.public(papers.load(paths, "MATH-2"))
+    assert done["questions"][i]["awarded"] == done["questions"][i]["marks"] and not ai.asked
+    with pytest.raises(ValueError):
+        papers.remark(ai, paths, "MATH-2", p["id"], i, "")
+
+
+ENG_BP = {"key": "ENG-2", "subject": "ENG", "paper": "2", "minutes": 70, "calculator": False, "marks": 50, "credits": 100,
+          "grid": {"Finding information": {"Recall": 6, "Explain": 0, "Use": 2, "Work it out": 0},
+                   "Inference": {"Recall": 0, "Explain": 5, "Use": 2, "Work it out": 2},
+                   "Language and effect": {"Recall": 0, "Explain": 3, "Use": 2, "Work it out": 1},
+                   "Structure and purpose": {"Recall": 0, "Explain": 1, "Use": 1, "Work it out": 0},
+                   "Writing": {"Recall": 0, "Explain": 0, "Use": 3, "Work it out": 22}},
+          "sizes": {"1": 8, "2": 5, "3": 2}, "topics": {}, "thinking": {}, "diagrams": 0, "traps": []}
+STORY = "[1] " + "The ferry had not run for three days and Mara had stopped asking why. " * 30
+
+
+class FakeEnglish:
+    def __init__(self):
+        self.asked = []
+
+    def __call__(self, level, subject, messages):
+        t = messages[0]["content"]
+        assert subject == "ENG"
+        self.asked.append(t)
+        if t.startswith("Write the reading text"):
+            out = {"passage": STORY}
+        elif t.startswith("Write the extended writing task"):
+            out = {"text": "Write the next part of a story about a crossing.", "scheme": ["ideas 10", "organisation 7", "language 5", "accuracy 3"]}
+        elif t.startswith("Write "):
+            assert STORY.strip() in t
+            marks = [int(m) for m in re.findall(r"^\d+\. (\d+) marks?\.", t, re.M)]
+            out = {"questions": [{"text": f"How long had the ferry not run? ({len(self.asked)}.{k})", "answer": "three days",
+                                  "scheme": [f"mark {j + 1}" for j in range(m)]} for k, m in enumerate(marks)]}
+        elif t.startswith("Answer these"):
+            assert STORY.strip() in t
+            out = {"answers": [{"answer": "three days", "problem": ""}] * t.count("How long had the ferry")}
+        elif "extended writing task of an English" in t:
+            out = {"marks": [{"awarded": 18, "bad": 0, "why": "Your opening works."}]}
+        else:
+            assert STORY.strip() in t
+            out = {"marks": [{"awarded": 1, "bad": 0, "why": "Look again at paragraph 1."} for _ in range(t.count("QUESTION "))]}
+        return SimpleNamespace(text=json.dumps(out), charge_paise=25)
+
+
+def test_an_english_paper_has_a_text_reading_questions_and_one_writing_task(paths):
+    ai = FakeEnglish()
+    p = papers.create(paths, ENG_BP, "premium", random.Random(9))
+    writing = [s for s in p["slots"] if s["strand"] == "Writing"]
+    assert len(writing) == 1 and p["slots"][-1] is not None and writing[0]["marks"] == 25 and p["slots"][-1]["strand"] == "Writing"
+    papers.write_paper(ai, paths, "ENG-2")
+    p = papers.load(paths, "ENG-2")
+    assert ai.asked[0].startswith("Write the reading text") and papers.ready(p) == len(p["slots"])
+    assert papers.public(p)["passage"] == STORY.strip() and papers.public(p)["questions"][-1]["writing"]
+    n = len(p["slots"])
+    papers.keep(paths, "ENG-2", p["id"], {"work": {"0": "three days", str(n - 1): "The water was black. " * 400}})
+    papers.hand_in(paths, "ENG-2", p["id"], False)
+    papers.mark_paper(ai, paths, "ENG-2")
+    done = papers.public(papers.load(paths, "ENG-2"))
+    assert done["status"] == "done" and done["score"] == 19 and done["total"] == 50
+
+
+def test_studio_reads_an_english_writing_task_as_one_long_part(monkeypatch):
+    items = [{"text": "Write a story", "marks": 25, "status": "auto"}, {"text": "Find a word", "marks": 1, "status": "auto"}]
+    monkeypatch.setattr(bp_mod.extract, "items_of", lambda l, rid: items)
+    assert [x["marks"] for x in bp_mod.parts_of(None, "x", most=40)] == [25, 1]
+    assert [x["marks"] for x in bp_mod.parts_of(None, "x")] == [1]
+
+
+def test_a_mistake_from_a_paper_lands_in_power_up(env, paths):
+    from app.core import curriculum, mistakes
+    db, *_ = env
+    p = _marked(paths, 0)
+    p = papers.load(paths, "MATH-2")
+    points = [(o["lo_code"], o.get("lo_text") or "") for o in curriculum.objectives(db, "MATH")]
+
+    def filer(level, subject, messages):
+        assert points[0][0] in messages[0]["content"]
+        return SimpleNamespace(text=json.dumps({"code": points[0][0], "kind": "method", "mistake": "Stops after the first step"}), charge_paise=5)
+    found = papers.mistake_of(filer, paths, p, 0, points)
+    lo = curriculum.objective(db, lo_code=found["code"])
+    mistakes.seen(db, curriculum.get_student(db)["student_id"], lo["lo_id"], None,
+                  {"error_type": found["description"].lower(), "kind": found["kind"], "description": found["description"]},
+                  "2026-12-17T10:00:00+00:00", where="a practice paper", example=(found["question"], found["answer"]))
+    m = next(m for m in mistakes.every(db) if m["description"] == "Stops after the first step")
+    assert (m["kind"], m["stage"]) == ("method", "spotted")
+    assert m["history"][0]["text"] == "Spotted in a practice paper." and m["example_question"].startswith("What is six times seven")
+
+
+def test_a_mistake_filed_under_an_invented_syllabus_point_is_refused(paths):
+    _marked(paths, 0)
+    p = papers.load(paths, "MATH-2")
+    bad = lambda *a: SimpleNamespace(text=json.dumps({"code": "MADE-UP", "kind": "method", "mistake": "x"}), charge_paise=1)  # noqa: E731
+    with pytest.raises(papers.BadReply):
+        papers.mistake_of(bad, paths, p, 0, [("M1", "Number")])

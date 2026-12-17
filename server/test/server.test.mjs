@@ -227,6 +227,33 @@ test('a message costing more than the hold is charged in full from the balance, 
   ai.cost = 0.0004;
 });
 
+test('credits kept aside for a practice paper can only be used by that paper (0.58.0)', async () => {
+  await setModels({ margin: 1.5, inr_per_usd: 90 });
+  const a = await enroll(hex('win-hold'), hex('board-hold'));
+  const token = a.data.token;
+  const hold = (paise) => call('/v1/holds', { method: 'POST', token, body: { paise } });
+  const paper = (id) => call('/v1/chat', { method: 'POST', token, body: { level: 'standard', subject: 'MATH', hold_id: id, messages: [{ role: 'user', content: 'Write one question' }] } });
+  assert.equal((await call('/v1/holds', { method: 'POST', body: { paise: 100 } })).status, 401);
+  assert.equal((await hold(-5)).status, 400);
+  assert.equal((await hold(20000)).status, 402);
+  const h = await hold(10000);
+  assert.equal(h.status, 200);
+  assert.equal((await hold(1)).status, 402);                       // the same credits can't be kept twice
+  const lesson = await say(token);
+  assert.equal(lesson.status, 402);
+  assert.match(lesson.data.message, /practice paper/);
+  ai.cost = 0.1;                                                   // 1350 paise
+  let r = await paper(h.data.id);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.balance_paise, 8650);
+  assert.equal((await say(token)).status, 402);                    // still all kept: what the paper spent came off the hold
+  assert.equal((await paper('somebody-elses-id')).status, 402);
+  assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { id: h.data.id } })).status, 200);
+  assert.equal((await say(token)).status, 200);
+  ai.cost = 0.0004;
+  await setModels();
+});
+
 test('each subject has its own model in each level; the subject must be given', async () => {
   const s = (await call('/v1/admin/settings', { admin: ADMIN })).data;
   assert.deepEqual(s.levels.map((l) => [l.id, l.name]), [['lite', 'Lite'], ['standard', 'Standard'], ['premium', 'Premium']]);
