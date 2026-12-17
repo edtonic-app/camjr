@@ -134,14 +134,138 @@ def triangle(rng):
 
 
 MAKERS = [rectangle, reflect, translate, straight_line, angle, perpendicular, bisector, triangle]
+
+
+# ------------------------------------------------------------------ science (0.59.0): plot results, label a diagram
+def _plot(rng, strand, topic, story, x, y, xstep, ystep, rows):
+    ys = rng.choice(rows)
+    pts = [(2 * n, v) for n, v in enumerate(ys)]
+    num = lambda v: f"{v:g}"  # noqa: E731
+    text = (f"{story}\n\n{x}:  " + "   ".join(num(px * xstep) for px, _ in pts) + f"\n{y}:  " + "   ".join(num(py * ystep) for _, py in pts)
+            + "\n\nPlot the results on the grid.")
+    return {"strand": strand, "marks": 2, "topic": topic, "text": text,
+            "board": {"kind": "graph", "x": [0, 10], "y": [0, 10], "xstep": xstep, "ystep": ystep, "xlabel": x, "ylabel": y},
+            "given": [], "model": [_point(px, py) for px, py in pts],
+            "scheme": ["All points but one plotted correctly", "Every point plotted correctly"],
+            "check": {"kind": "plot", "want": [list(p) for p in pts]}}
+
+
+def plot_cooling(rng):
+    return _plot(rng, "Physics", "Plotting results", "Sara measures the temperature of a cup of water as it cools.", "Time (min)", "Temperature (°C)", 2, 10,
+                 [[9, 7, 6, 5, 4.5, 4], [8, 6.5, 5.5, 4.5, 4, 3.5], [10, 8, 6.5, 5.5, 5, 4.5]])
+
+
+def plot_gas(rng):
+    return _plot(rng, "Chemistry", "Plotting results", "Omar measures the volume of gas made when a metal reacts with an acid.", "Time (s)", "Volume of gas (cm³)", 10, 5,
+                 [[0, 4, 6.5, 8, 9, 9], [0, 3, 5, 6.5, 7.5, 8], [0, 5, 7.5, 9, 10, 10]])
+
+
+def plot_growth(rng):
+    return _plot(rng, "Biology", "Plotting results", "Lily measures the height of a bean plant as it grows.", "Time (days)", "Height (cm)", 2, 3,
+                 [[1, 2, 4, 6, 8, 9], [0.5, 1.5, 3, 5, 6.5, 7.5], [2, 3, 4.5, 6.5, 8.5, 10]])
+
+
+def _label(rng, strand, topic, text, art, names, others):
+    options = names + others
+    rng.shuffle(options)
+    letters = [chr(65 + n) for n in range(len(names))]
+    return {"strand": strand, "marks": 2, "topic": topic, "text": text,
+            "board": {"kind": "label", "art": art, "letters": letters, "options": options}, "given": [],
+            "model": [{"t": "label", "n": n, "v": v} for n, v in enumerate(names)],
+            "scheme": ["At least half of the labels correct", "Every label correct"],
+            "check": {"kind": "labels", "want": list(names)}}
+
+
+def _svg(w, h, body):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="sans-serif" '
+            f'font-size="18" font-weight="bold" fill="#111">{body}</svg>')
+
+
+def _tag(letter, x, y, tx, ty):
+    return (f'<line x1="{x}" y1="{y}" x2="{tx}" y2="{ty}" stroke="#111" stroke-width="1.5"/><circle cx="{x}" cy="{y}" r="3.5"/>'
+            f'<circle cx="{tx}" cy="{ty}" r="15" fill="#fff" stroke="#111"/><text x="{tx}" y="{ty + 6}" text-anchor="middle">{letter}</text>')
+
+
+def label_cell(rng):
+    parts = [("cell wall", 101, 150), ("nucleus", 155, 95), ("vacuole", 270, 165), ("chloroplast", 330, 85)]
+    rng.shuffle(parts)
+    body = ('<rect x="100" y="40" width="290" height="220" rx="18" fill="#e7f3e2" stroke="#2f6b2f" stroke-width="6"/>'
+            '<rect x="112" y="52" width="266" height="196" rx="12" fill="#f4faf1" stroke="#2f6b2f" stroke-width="1.5"/>'
+            '<ellipse cx="270" cy="165" rx="90" ry="60" fill="#cfe8f7" stroke="#333"/><circle cx="155" cy="95" r="28" fill="#d9c2e9" stroke="#333"/>'
+            '<ellipse cx="330" cy="85" rx="26" ry="13" fill="#4f9d4f"/><ellipse cx="150" cy="215" rx="26" ry="13" fill="#4f9d4f"/>')
+    edge = [(35, 60), (35, 240), (465, 60), (465, 240)]
+    edge.sort(key=lambda e: e[0])
+    order = sorted(parts, key=lambda p: (p[1] > 240, p[2]))
+    spots = dict(zip((p[0] for p in order), edge))
+    body += "".join(_tag(chr(65 + n), x, y, *spots[name]) for n, (name, x, y) in enumerate(parts))
+    return _label(rng, "Biology", "Parts of a plant cell", "The diagram shows a plant cell.\nName the parts labelled A, B, C and D.",
+                  _svg(500, 300, body), [p[0] for p in parts], ["mitochondrion", "cell membrane"])
+
+
+def label_circuit(rng):
+    parts = ["cell", "lamp", "open switch", "ammeter"]
+    rng.shuffle(parts)
+    at = [(250, 60), (410, 160), (250, 260), (90, 160)]
+    body = '<rect x="90" y="60" width="320" height="200" fill="none" stroke="#111" stroke-width="2.5"/>'
+    for n, (name, (x, y)) in enumerate(zip(parts, at)):
+        up = x in (90, 410)
+        body += f'<rect x="{x - (14 if up else 42)}" y="{y - (42 if up else 14)}" width="{28 if up else 84}" height="{84 if up else 28}" fill="#fff"/>'
+        t = f'<g transform="translate({x} {y}) rotate({90 if up else 0})" stroke="#111" stroke-width="2.5" fill="none">'
+        if name == "cell":
+            t += '<path d="M-42 0H-7M7 0H42M-7 -26V26"/><path d="M7 -13V13" stroke-width="6"/>'
+        elif name == "lamp":
+            t += '<path d="M-42 0H-24M24 0H42M-17 -17L17 17M-17 17L17 -17"/><circle r="24"/>'
+        elif name == "open switch":
+            t += '<path d="M-42 0H-22M22 0H42M-22 0L18 -28"/><circle cx="-22" r="4" fill="#111"/><circle cx="22" r="4" fill="#111"/>'
+        else:
+            t += '<path d="M-42 0H-24M24 0H42"/><circle r="24"/>'
+        body += t + "</g>"
+        if name == "ammeter":
+            body += f'<text x="{x}" y="{y + 7}" text-anchor="middle">A</text>'
+        lx, ly = [(330, 24), (470, 90), (170, 302), (30, 90)][n]
+        body += f'<text x="{lx}" y="{ly}" text-anchor="middle" font-size="24" fill="#2b6cb0">{n + 1}</text>'
+    q = _label(rng, "Physics", "Circuit symbols", "The diagram shows a circuit.\nName the components numbered 1, 2, 3 and 4.",
+               _svg(500, 320, body), parts, ["voltmeter", "buzzer"])
+    q["board"]["letters"] = ["1", "2", "3", "4"]
+    return q
+
+
+def label_earth(rng):
+    layers = [("crust", 146), ("mantle", 115), ("outer core", 67), ("inner core", 20)]
+    rng.shuffle(layers)
+    body = ('<circle cx="170" cy="160" r="150" fill="#8a6a45"/><circle cx="170" cy="160" r="142" fill="#e07b39"/>'
+            '<circle cx="170" cy="160" r="88" fill="#f2b134"/><circle cx="170" cy="160" r="46" fill="#fbe58a"/>')
+    ys = sorted([45, 120, 200, 275])
+    body += "".join(_tag(chr(65 + n), round(170 + r * math.cos(a)), round(160 + r * math.sin(a)), 400, ys[n])
+                    for n, ((_, r), a) in enumerate(zip(layers, (-0.95, -0.32, 0.32, 0.95))))
+    return _label(rng, "Earth and space", "Structure of the Earth", "The diagram shows a slice through the Earth. It is not drawn to scale.\nName the layers labelled A, B, C and D.",
+                  _svg(440, 320, body), [x[0] for x in layers], ["atmosphere", "magma chamber"])
+
+
+def label_states(rng):
+    states = ["solid", "liquid", "gas"]
+    rng.shuffle(states)
+    spots = {"solid": [(28 + 24 * i, 118 + 24 * j) for i in range(5) for j in range(5)],
+             "liquid": [(30, 214), (56, 210), (82, 216), (108, 208), (128, 216), (38, 188), (66, 184), (94, 190), (120, 182), (50, 160), (82, 164), (110, 154)],
+             "gas": [(35, 60), (110, 90), (60, 150), (125, 195), (30, 205), (95, 35)]}
+    body = ""
+    for n, s in enumerate(states):
+        body += f'<g transform="translate({10 + 175 * n} 10)"><rect width="155" height="232" fill="#fff" stroke="#111" stroke-width="2"/>'
+        body += "".join(f'<circle cx="{x}" cy="{y}" r="11" fill="#2b6cb0"/>' for x, y in spots[s])
+        body += f'<text x="77" y="275" text-anchor="middle">{chr(65 + n)}</text></g>'
+    return _label(rng, "Chemistry", "Particles in solids, liquids and gases", "The diagrams show the particles in a substance in three different states.\nName the state shown in A, B and C.",
+                  _svg(535, 300, body), states, ["solution", "mixture"])
+
+
+SCIENCE_MAKERS = [plot_cooling, plot_gas, plot_growth, label_cell, label_circuit, label_earth, label_states]
 MOST = 3            # drawing questions in one paper
 
 
-def place(slots: list[dict], rng: random.Random) -> list[dict | None]:
+def place(slots: list[dict], rng: random.Random, subject: str = "MATH") -> list[dict | None]:
     """Gives some slots to drawing questions of the same strand and marks, so the paper's shape does not change.
     Returns one entry per slot: the finished question, or None where the AI writes it."""
     out: list[dict | None] = [None] * len(slots)
-    makers = list(MAKERS)
+    makers = list({"MATH": MAKERS, "SCI": SCIENCE_MAKERS}.get(subject, []))
     rng.shuffle(makers)
     used = 0
     for make in makers:
@@ -166,11 +290,16 @@ def clean(items) -> list[dict]:
     out = []
     for it in (items if isinstance(items, list) else [])[:80]:
         try:
-            t, a = it["t"], _pt(float(it["a"][0]), float(it["a"][1]))
+            t = it["t"]
+            a = None if t == "label" else _pt(float(it["a"][0]), float(it["a"][1]))
             if t == "point":
                 row = {"t": t, "a": a}
             elif t == "line":
                 row = {"t": t, "a": a, "b": _pt(float(it["b"][0]), float(it["b"][1]))}
+            elif t == "label":
+                if type(it["n"]) is int and 0 <= it["n"] < 12 and isinstance(it["v"], str):
+                    out.append({"t": t, "n": it["n"], "v": it["v"][:60]})
+                continue
             elif t == "circle":
                 row = {"t": t, "a": a, "r": round(float(it["r"]), 3)}
             else:
@@ -211,6 +340,19 @@ def mark(q: dict, items: list[dict]) -> tuple[int, str]:
     lines = [i for i in items if i["t"] == "line"]
     circles = [i for i in items if i["t"] == "circle"]
     kind = check["kind"]
+    if kind == "labels":
+        want = check["want"]
+        chosen = {i["n"]: i["v"] for i in items if i["t"] == "label"}
+        right = sum(chosen.get(n) == v for n, v in enumerate(want))
+        earned = 2 if right == len(want) else 1 if right * 2 >= len(want) else 0
+        return earned, "" if earned == 2 else f"{right} of the {len(want)} labels are right. Compare yours with the correct ones below."
+    if kind == "plot":
+        marked = {tuple(i["a"]) for i in items if i["t"] == "point"}
+        want = check["want"]
+        right = sum(any(_near(w, m, 0.26) for m in marked) for w in want)
+        extra = sum(not any(_near(w, m, 0.26) for w in want) for m in marked)
+        earned = 2 if right == len(want) and not extra else 1 if right >= len(want) - 1 and extra <= 1 else 0
+        return earned, "" if earned == 2 else f"{right} of the {len(want)} points are in the right place{f', and {extra} should not be there' if extra else ''}. Read along to the value on the bottom axis first, then up to the value on the side."
     if kind == "points":
         marked = [i["a"] for i in items if i["t"] == "point"] + [e for ln in lines for e in (ln["a"], ln["b"])]
         want = check["want"]

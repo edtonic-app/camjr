@@ -420,3 +420,55 @@ def test_a_mistake_filed_under_an_invented_syllabus_point_is_refused(paths):
     bad = lambda *a: SimpleNamespace(text=json.dumps({"code": "MADE-UP", "kind": "method", "mistake": "x"}), charge_paise=1)  # noqa: E731
     with pytest.raises(papers.BadReply):
         papers.mistake_of(bad, paths, p, 0, [("M1", "Number")])
+
+
+# ---------------------------------------------------------------- 0.59.0: science drawings, papers kept
+@pytest.mark.parametrize("make", drawings.SCIENCE_MAKERS, ids=lambda f: f.__name__)
+def test_science_drawing_model_answer_earns_full_marks_and_nothing_earns_none(make):
+    import xml.etree.ElementTree as ET
+    for seed in range(100):
+        q = make(random.Random(seed))
+        item = {"draw": {"check": q["check"]}}
+        assert drawings.mark(item, q["model"])[0] == q["marks"] == len(q["scheme"]) == 2
+        assert drawings.mark(item, [])[0] == 0
+        if q["board"]["kind"] == "label":
+            ET.fromstring(q["board"]["art"])
+            assert set(q["check"]["want"]) <= set(q["board"]["options"])
+
+
+def test_science_drawing_part_marks():
+    q = drawings.plot_cooling(random.Random(1))
+    item = {"draw": {"check": q["check"]}}
+    assert drawings.mark(item, q["model"][:-1])[0] == 1
+    assert drawings.mark(item, q["model"][:2])[0] == 0
+    q = drawings.label_cell(random.Random(1))
+    item = {"draw": {"check": q["check"]}}
+    assert drawings.mark(item, q["model"][:2])[0] == 1
+    assert drawings.mark(item, q["model"][:1])[0] == 0
+
+
+def test_science_drawing_questions_go_into_science_papers(paths):
+    bp = dict(BP, key="SCI-1", subject="SCI", paper="1", diagrams=0,
+              grid={s: {"Recall": 6, "Explain": 0, "Use": 6, "Work it out": 0} for s in ["Biology", "Chemistry", "Physics", "Earth and space"]},
+              sizes={"2": 100}, topics={}, thinking={}, traps=[])
+    p = papers.create(paths, bp, "standard", random.Random(4))
+    assert sum(1 for q in p["questions"] if q and q.get("draw")) == 3
+
+
+def test_a_finished_paper_is_kept_when_she_does_another(paths):
+    first = _marked(paths, 1)
+    score = papers.public(papers.load(paths, "MATH-2"))["score"]
+    assert [r["id"] for r in papers.results(paths)] == [first["id"]]
+    papers.discard(paths, "MATH-2")
+    second = _marked(paths, 0)
+    rows = papers.results(paths)
+    assert {r["id"] for r in rows} == {first["id"], second["id"]}
+    kept = papers.public(papers.past(paths, "MATH-2", first["id"]))
+    assert kept["score"] == score and kept["questions"][0]["scheme"]
+    assert papers.past(paths, "MATH-2", "../../secrets") is None
+
+
+def test_an_unfinished_paper_that_is_thrown_away_is_not_a_result(paths):
+    papers.create(paths, BP, "standard", random.Random(2))
+    papers.discard(paths, "MATH-2")
+    assert papers.results(paths) == []

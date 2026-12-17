@@ -551,7 +551,18 @@ class Bridge(QObject):
                 if p and p.get("status") in ("sitting", "marking", "done"):
                     item["saved"] = {"status": p["status"], "question": p["at"] + 1, "left": p["left"]}
                 out.append(item)
-        return {"papers": out}
+        return {"papers": out, "results": papers.results(paths)}
+
+    def api_qp_results(self):
+        from app.core import papers
+        return papers.results(self.ctx.db.paths)
+
+    def api_qp_past(self, key, id):
+        from app.core import papers
+        p = papers.past(self.ctx.db.paths, str(key), str(id))
+        if not p:
+            raise Notice("That paper isn't here any more.")
+        return papers.public(p) | {"past": True}
 
     def api_qp_start(self, key):
         from app.core import papers

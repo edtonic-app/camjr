@@ -203,7 +203,8 @@ async function load(screen) {
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
   } else if (screen === "family") {
     const d = await api("family"), tree = d ? await api("curriculum_map") : null;
-    if (d && !stale()) { S.family = d; S.tree = tree; renderFamily(); }
+    const done = d ? await api("qp_results") : null;
+    if (d && !stale()) { S.family = d; S.tree = tree; S.qpDone = done || []; renderFamily(); }
   } else if (screen === "credits") {
     renderCredits(); loadWallet();
   } else if (screen === "help") {
@@ -554,6 +555,12 @@ function weekLine(w) {
   return `${w.answers} marked answer${w.answers === 1 ? "" : "s"} on ${w.topics} topic${w.topics === 1 ? "" : "s"}.` +
     (w.strongest.length ? ` <b>Strongest:</b> ${w.strongest.map(esc).join(", ")}.` : "") + (w.needs.length ? ` <b>Needs work:</b> ${w.needs.map(esc).join(", ")}.` : "");
 }
+function papersCard(rows) {
+  const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const body = rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${day(r.at)}</td><td>${r.score} out of ${r.total}</td><td>${r.minutes} minutes</td></tr>`).join("");
+  return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Generate QP. Marked by the app: practice marks, not Cambridge marks.")}` +
+    table(["Paper", "Date", "Score", "Time taken"], body, "No practice paper finished yet.") + `</article>`;
+}
 function renderFamily() {
   const d = S.family;
   const li = (items, empty) => items.length ? `<ul class="bullets">${items.join("")}</ul>` : `<p class="subtle">${empty}</p>`;
@@ -566,6 +573,7 @@ function renderFamily() {
     `<div class="grid three-col gap-top"><article class="card">${cardHead("Strengths")}${li(d.strengths.map((s) => `<li><b>${esc(s.subject_name)} · ${esc(s.code)}:</b> ${esc(s.title)} (${esc(s.status)})</li>`), "No topic has a level yet.")}</article>` +
     `<article class="card">${cardHead("Priority learning gaps")}${li(d.gaps.map((g) => `<li><b>${esc(g.subject_name)} · ${esc(g.code)}:</b> ${esc(g.text)}</li>`), "No evidence-supported gaps recorded.")}</article>` +
     `<article class="card">${cardHead("Recommended support")}${li(d.support.map((s) => `<li><b>${esc(s.subject_name)}:</b> ${esc(s.text)}</li>`), "Nothing to suggest yet.")}</article></div>` +
+    papersCard(S.qpDone || []) +
     (S.tree ? Explore.familySlot() : "") +
     `<article class="card gap-top">${cardHead("Readiness to move on", "Objectives worked on, and the next one in each subject")}` +
     table(["Objective", "Status", "Evidence", "Independent", "Open gaps", "Next step"], rows, "No evidence yet.") +

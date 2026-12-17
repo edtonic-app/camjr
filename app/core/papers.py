@@ -134,19 +134,61 @@ def load(paths, key: str) -> dict | None:
 def create(paths, bp: dict, level: str, rng: random.Random | None = None, hold: str = "") -> dict:
     rng = rng or random.Random()
     s = slots(bp, rng)
-    drawn = paper_drawings.place(s, rng) if bp["subject"] == "MATH" else [None] * len(s)
+    drawn = paper_drawings.place(s, rng, bp["subject"])
     p = {"id": uuid.uuid4().hex, "key": bp["key"], "subject": bp["subject"], "paper": bp["paper"], "minutes": int(bp["minutes"]),
          "calculator": bool(bp.get("calculator")), "level": level, "status": "sitting", "error": "", "slots": s,
          "questions": drawn, "work": {}, "ans": {}, "flags": {}, "at": 0, "started": False,
          "left": int(bp["minutes"]) * 60, "typing": 0, "marks": {}, "remarked": {}, "paise": 0, "timed_out": False, "hold": hold, "draw": {}, "power": {}, "passage": ""}
     with _LOCK:
+        _archive(paths, bp["key"])
         _write(_path(paths, bp["key"]), p)
     return p
 
 
 def discard(paths, key: str) -> None:
     with _LOCK:
+        _archive(paths, key)
         _path(paths, key).unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ finished papers are kept
+def _archive(paths, key: str) -> None:
+    """A marked paper that is about to make way for a new one is filed away first. An unfinished one is not."""
+    path = _path(paths, key)
+    p = _read(path)
+    if p.get("status") == "done" and re.fullmatch(r"[0-9a-f]{32}", str(p.get("id") or "")):
+        p.setdefault("finished", int(path.stat().st_mtime))
+        _write(folder(paths) / "history" / f"{key}--{p['id']}.json", p)
+
+
+def results(paths) -> list[dict]:
+    """Every marked paper on this computer, newest first: what it was, when, and the score."""
+    out = {}
+    with _LOCK:
+        files = list((folder(paths) / "history").glob("*--*.json")) + [_path(paths, f"{s}-{n}") for s in SUBJECT_NAMES for n in "12"]
+        for f in files:
+            p = _read(f)
+            if p.get("status") != "done":
+                continue
+            try:
+                out[p["id"]] = {"id": p["id"], "key": p["key"], "name": f"{NAMES[p['subject']]}, Paper {p['paper']}",
+                                "at": int(p.get("finished") or f.stat().st_mtime),
+                                "score": sum((m or {}).get("awarded", 0) for m in p["marks"].values()),
+                                "total": sum(s["marks"] for s in p["slots"]),
+                                "minutes": round((p["minutes"] * 60 - p["left"]) / 60)}
+            except (KeyError, TypeError, ValueError, OSError):
+                continue
+    return sorted(out.values(), key=lambda r: -r["at"])
+
+
+def past(paths, key: str, pid: str) -> dict | None:
+    """A filed-away paper, for looking back at."""
+    if not re.fullmatch(r"[0-9a-f]{32}", str(pid)):
+        return None
+    _path(paths, key)          # refuses an unknown key
+    with _LOCK:
+        p = _read(folder(paths) / "history" / f"{key}--{pid}.json")
+    return p or None
 
 
 def change(paths, key: str, pid: str, fn) -> dict:
@@ -605,7 +647,7 @@ def mark_paper(send, paths, key: str, sleep=time.sleep) -> None:
 
     def fn(x):
         x["marks"].update(blank)
-        x["status"], x["error"] = "done", ""
+        x["status"], x["error"], x["finished"] = "done", "", int(time.time())
         # a question that was never written cannot count against her
         for i, q in enumerate(x["questions"]):
             if not q:

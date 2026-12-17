@@ -39,7 +39,7 @@ const GenQP = (() => {
   function show(p) {
     P = p; err = p.error || ""; ask = ""; calc = null; handing = false;
     cur = p.at || 0; left = p.left; typing = p.typing || 0; why = {}; marking = {}; adding = {}; pen = null;
-    if (p.status === "done") { page = "score"; autoFile(); }
+    if (p.status === "done") { page = "score"; if (!p.past) autoFile(); }
     else if (p.status === "marking") page = "marking";
     else page = p.started ? "exam" : "build";
     draw();
@@ -140,8 +140,9 @@ const GenQP = (() => {
   }
 
   // ------------------------------------------------------------------ drawing questions
-  const scaleOf = (b) => (b.kind === "grid" ? 34 : 38);
-  const toPx = (b, pt) => [(pt[0] - b.x[0]) * scaleOf(b) + 14, (b.y[1] - pt[1]) * scaleOf(b) + 14];
+  const scaleOf = (b) => (b.kind === "grid" ? 34 : b.kind === "graph" ? 42 : 38);
+  const padOf = (b) => (b.kind === "graph" ? [64, 16, 16, 58] : [14, 14, 14, 14]);      // left, top, right, bottom
+  const toPx = (b, pt) => [(pt[0] - b.x[0]) * scaleOf(b) + padOf(b)[0], (b.y[1] - pt[1]) * scaleOf(b) + padOf(b)[1]];
   function shapes(b, items, cls) {
     const u = scaleOf(b);
     return items.map((it) => {
@@ -153,8 +154,17 @@ const GenQP = (() => {
     }).join("");
   }
   function paper(b) {
-    if (b.kind !== "grid") return "";
     let out = "";
+    if (b.kind === "graph") {
+      for (let v = 0; v <= 10; v++) {
+        const [x, y0] = toPx(b, [v, 0]), [, y1] = toPx(b, [v, 10]), [x0, y] = toPx(b, [0, v]), [x1] = toPx(b, [10, v]);
+        out += `<line class="${v ? "qp-gridline" : "qp-axis"}" x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/><line class="${v ? "qp-gridline" : "qp-axis"}" x1="${x0}" y1="${y}" x2="${x1}" y2="${y}"/>`;
+        if (v % 2 === 0) out += `<text class="qp-tick" x="${x}" y="${y0 + 18}" text-anchor="middle">${v * b.xstep}</text><text class="qp-tick" x="${x0 - 8}" y="${y + 4}" text-anchor="end">${v * b.ystep}</text>`;
+      }
+      const [mx, by] = toPx(b, [5, 0]), [lx, my] = toPx(b, [0, 5]);
+      return out + `<text class="qp-axisname" x="${mx}" y="${by + 46}" text-anchor="middle">${e(b.xlabel)}</text><text class="qp-axisname" transform="translate(${lx - 46} ${my}) rotate(-90)" text-anchor="middle">${e(b.ylabel)}</text>`;
+    }
+    if (b.kind !== "grid") return "";
     for (let v = b.x[0]; v <= b.x[1]; v++) {
       const [x, y0] = toPx(b, [v, b.y[0]]), [, y1] = toPx(b, [v, b.y[1]]);
       out += `<line class="${v ? "qp-gridline" : "qp-axis"}" x1="${x}" y1="${y0}" x2="${x}" y2="${y1}"/>`;
@@ -183,11 +193,25 @@ const GenQP = (() => {
     }
     return paper(b) + shapes(b, q.draw.given, "qp-given") + (model ? shapes(b, model, "qp-model") : "") + shapes(b, mine, "qp-mine") + live;
   }
+  function labelHtml(q, i, review) {
+    const b = q.draw.board, mine = {};
+    for (const it of P.draw[i] || []) if (it.t === "label") mine[it.n] = it.v;
+    const img = `<img class="qp-svg qp-art" alt="Diagram for this question" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(b.art)}">`;
+    if (review) {
+      const want = {};
+      for (const it of q.draw.model || []) want[it.n] = it.v;
+      return `${img}<div class="qp-labels">${b.letters.map((l, n) => `<div class="qp-label"><b>${e(l)}</b><span>${e(mine[n] || "(left empty)")}</span>${mine[n] === want[n] ? `<span class="qp-ok">✓</span>` : `<span class="qp-badge">✗ It's ${e(want[n])}</span>`}</div>`).join("")}</div>`;
+    }
+    return `${img}<div class="qp-labels">${b.letters.map((l, n) => `<label class="qp-label"><b>${e(l)}</b><select class="qp-input" data-qp-label="${n}"><option value="">Choose…</option>${b.options.map((o) => `<option${o === mine[n] ? " selected" : ""}>${e(o)}</option>`).join("")}</select></label>`).join("")}</div>`;
+  }
   function boardHtml(q, i, review) {
-    const b = q.draw.board, u = scaleOf(b), w = (b.x[1] - b.x[0]) * u + 28, h = (b.y[1] - b.y[0]) * u + 28;
+    const b = q.draw.board;
+    if (b.kind === "label") return labelHtml(q, i, review);
+    if (!review && b.kind === "graph") tool = "point";
+    const u = scaleOf(b), pad = padOf(b), w = (b.x[1] - b.x[0]) * u + pad[0] + pad[2], h = (b.y[1] - b.y[0]) * u + pad[1] + pad[3];
     const svg = `<svg class="qp-board${review ? " still" : ""}" ${review ? "" : 'id="qp-board"'} viewBox="0 0 ${w} ${h}" style="max-width:${w}px" role="img" aria-label="Drawing area">${svgBody(q, P.draw[i] || [], review ? q.draw.model : null)}</svg>`;
     if (review) return `${svg}<p class="subtle qp-legend">Your drawing is in colour. The correct drawing is the green dashed one.</p>`;
-    const tools = [["point", "✕ Point"], ["line", "╱ Line"], ["compass", "◯ Compasses"]];
+    const tools = b.kind === "graph" ? [["point", "✕ Point"]] : [["point", "✕ Point"], ["line", "╱ Line"], ["compass", "◯ Compasses"]];
     return `<div class="qp-tools" role="group" aria-label="Drawing tools">${tools.map(([k, n]) => `<button type="button" data-qp="tool" data-v="${k}" aria-pressed="${k === tool}">${n}</button>`).join("")}
       <span class="grow"></span><button type="button" data-qp="undo">Undo</button><button type="button" data-qp="wipe">Clear</button></div>${svg}
       <p class="subtle">${tool === "point" ? "Click where you want the point." : tool === "compass" ? "Press on the centre and drag out to the size you want." : "Press where the line starts and drag to where it ends."}</p>`;
@@ -216,9 +240,10 @@ const GenQP = (() => {
   }
   function at(ev, svg, q) {
     const b = q.draw.board, u = scaleOf(b), m = svg.getScreenCTM(), p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
-    let x = (p.x - 14) / u + b.x[0], y = b.y[1] - (p.y - 14) / u;
+    let x = (p.x - padOf(b)[0]) / u + b.x[0], y = b.y[1] - (p.y - padOf(b)[1]) / u;
     x = Math.min(b.x[1], Math.max(b.x[0], x)); y = Math.min(b.y[1], Math.max(b.y[0], y));
     if (b.kind === "grid") return [Math.round(x), Math.round(y)];
+    if (b.kind === "graph") return [Math.round(x * 2) / 2, Math.round(y * 2) / 2];
     const all = q.draw.given.concat(P.draw[cur] || []);
     let best = null, how = 0.28;
     for (const c of all.flatMap((it) => (it.t === "line" ? [it.a, it.b] : [it.a])).concat(crossings(all))) {
@@ -314,7 +339,20 @@ const GenQP = (() => {
         <div class="widget-label">Paper</div>
         <div class="qp-picks">${["1", "2"].map((n) => `<button type="button" class="qp-pick" data-qp="paper" data-v="${n}" aria-pressed="${n === pick.paper}">Paper ${n}</button>`).join("")}</div>
         ${it && it.ready ? `<div class="qp-facts"><span>50 marks</span><span>${it.minutes} minutes</span><span>${it.calculator ? "Calculator allowed" : "No calculator"}</span><span>Typed answers</span></div>` : ""}
-        <div class="qp-action">${action}</div></div>`;
+        <div class="qp-action">${action}</div></div>${pastHtml(it)}`;
+  }
+  const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  function pastHtml(it) {
+    const rows = it ? (home.results || []).filter((r) => r.key === it.key) : [];
+    if (!rows.length) return "";
+    return `<div class="card qp-card"><div class="widget-label">Papers you've done</div>
+      <div class="qp-past">${rows.map((r) => `<button type="button" data-qp="past" data-v="${e(r.id)}"><span>${day(r.at)}</span><b>${r.score} out of ${r.total}</b><span class="subtle">${r.minutes} min</span></button>`).join("")}</div></div>`;
+  }
+  async function openPast(id) {
+    const key = chosen().key;
+    let p = await api("qp_peek", { key });
+    if (!p || p.id !== id) p = await api("qp_past", { key, id });
+    if (p) show(p);
   }
   function buildHtml() {
     const n = readyCount(), total = P.questions.length, need = Math.min(5, total);
@@ -324,7 +362,7 @@ const GenQP = (() => {
         <div class="qp-track"><i style="width:${Math.round(100 * Math.min(n, need) / need)}%"></i></div>
         <p class="subtle">${n >= need ? "The rest is being written while you work." : `${n} of the first ${need} questions ready. Each one is checked before you see it.`}</p>
         <ul class="qp-rules"><li>${P.minutes} minutes, ${P.total} marks. ${P.calculator ? "You can use a calculator." : "No calculator."}</li>
-          <li>${P.subject === "ENG" ? "Read the text, type your answers, and finish with the writing task." : `Type your working and your answer.${P.subject === "MATH" ? " A few questions ask you to draw." : ""}`} The clock pauses while you type.</li>
+          <li>${P.subject === "ENG" ? "Read the text, type your answers, and finish with the writing task." : `Type your working and your answer.${P.subject !== "ENG" ? " A few questions ask you to draw, plot or label." : ""}`} The clock pauses while you type.</li>
           <li>When the time is up, the paper hands itself in.</li>
           <li>If you leave, it waits for you.</li></ul>
         <div class="qp-row"><button class="btn lg qp-main" data-qp="begin" ${n >= need ? "" : "disabled"}>Start the clock</button><button class="btn" data-qp="home">Back</button></div></div>`;
@@ -385,24 +423,24 @@ const GenQP = (() => {
         <p class="subtle">Practice marks, not Cambridge marks. Your levels don't change.</p>
         <p>Thinking ${mins(used)} min · Typing ${mins(P.typing)} min</p>
         <div class="qp-action">${lost.length ? `<button class="btn lg qp-main" data-qp="review">Go through the ${lost.length === 1 ? "question" : `${lost.length} questions`} you dropped marks on</button>` : `<p><strong>You didn't drop a single mark.</strong></p>`}
-        <button class="btn" data-qp="full">See the full paper</button><button class="btn" data-qp="fresh">Do another paper</button></div></div>`;
+        <button class="btn" data-qp="full">See the full paper</button>${P.past ? `<button class="btn" data-qp="home">Back</button>` : `<button class="btn" data-qp="fresh">Do another paper</button>`}</div></div>`;
   }
   function answered(i, q) {
-    if (q.draw) return `<div class="widget-label">Your drawing</div>${boardHtml(q, i, true)}`;
+    if (q.draw) return `<div class="widget-label">${q.draw.board.kind === "label" ? "Your labels" : "Your drawing"}</div>${boardHtml(q, i, true)}`;
     const lines = (P.work[i] || "").split("\n").filter((l) => l.trim());
     return `<div class="widget-label">What you wrote</div>
       <div class="qp-wrote">${lines.map((l, k) => `<div class="${k === q.bad ? "bad" : ""}">${e(l)}${k === q.bad ? `<span class="qp-badge">It goes wrong here</span>` : ""}</div>`).join("") || `<div class="subtle">No working</div>`}
       ${P.subject === "ENG" ? "" : `<div><b>Answer:</b> ${e(P.ans[i] || "(left empty)")} ${P.ans[i] ? e(q.unit) : ""}</div>`}</div>`;
   }
   function powerHtml(i, q) {
-    if (q.awarded >= q.marks) return "";
+    if (q.awarded >= q.marks || (P.past && !q.power)) return "";
     if (q.power) return `<p class="subtle">✓ This is in your Power Up.</p>`;
     if (adding[i]) return `<p class="subtle">Adding it to your Power Up…</p>`;
     if (q.draw && !(P.draw[i] || []).length) return "";
     return `<button class="btn" data-qp="power" data-v="${i}">${q.draw ? "Add this to my Power Up" : "I agree with this. Add it to my Power Up"}</button>`;
   }
   function remarkHtml(i, q) {
-    if (q.draw) return "";
+    if (q.draw || (P.past && !q.remark)) return "";
     if (q.remark) return `<div class="qp-remark">${q.remark.gained ? `<strong>Marked again: you get ${marksWord(q.remark.gained)} back.</strong>` : `<strong>Marked again by a fresh marker: the mark stays.</strong><p>${e(q.remark.why)}</p>`}</div>`;
     if (marking[i]) return `<div class="qp-remark"><strong>A fresh marker is reading it…</strong></div>`;
     if (ask === "remark") return `<div class="qp-remark"><label class="widget-label" for="qp-why">Why do you think so? (you can leave this empty)</label>
@@ -449,6 +487,7 @@ const GenQP = (() => {
       case "paper": pick.paper = v; ask = ""; draw(); break;
       case "generate": t.disabled = true; generate().finally(() => { t.disabled = false; }); break;
       case "continue": enter(chosen().key); break;
+      case "past": openPast(v); break;
       case "ask-new": ask = "new"; draw(); break;
       case "discard-start": discard(chosen().key); break;
       case "cancel": ask = ""; lastTick = Date.now(); draw(); break;
@@ -491,6 +530,13 @@ const GenQP = (() => {
     if (wc) wc.textContent = (ev.target.value.trim().match(/\S+/g) || []).length;
     lastKey = Date.now();
     paintClock(true); paintNav(); soon();
+  });
+  document.addEventListener("change", (ev) => {
+    const t = ev.target;
+    if (!P || !here() || page !== "exam" || !t.matches || !t.matches("[data-qp-label]")) return;
+    const n = +t.dataset.qpLabel, rest = (P.draw[cur] || []).filter((x) => x.n !== n);
+    P.draw[cur] = t.value ? rest.concat([{ t: "label", n, v: t.value }]) : rest;
+    paintNav(); soon();
   });
   document.addEventListener("focusin", (ev) => { if (ev.target.id === "qp-work" || ev.target.id === "qp-ans") field = ev.target; });
   document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest('[data-qp="key"]')) ev.preventDefault(); });
