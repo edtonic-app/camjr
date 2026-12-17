@@ -249,13 +249,13 @@ def finish(paths, vid: str, won: bool, rematch: bool = False) -> bool:
 # ------------------------------------------------------------------ the games
 GAMES = {
     "imposters": ("Imposters", "Sentences fall towards you. Tap the ones that are wrong. Let the right ones pass.",
-                  '{"items": [{"text": "a short sentence or statement, under 90 characters", "fake": true}]}  Exactly 8 items: 4 with the mistake (fake true) and 4 correct (fake false), mixed.'),
+                  '{"items": [{"text": "a short sentence or statement, under 90 characters", "fake": true}]}  Exactly 10 items: 5 with the mistake (fake true) and 5 correct (fake false), mixed. The correct ones must use the same words and look just as suspicious, so only knowing the rule tells them apart.'),
     "duel": ("Card duel", "Play the two moves that beat the attack, in the right order. Trap cards are in your hand too.",
              '{"rounds": [{"attack": "the problem", "right": ["first correct step", "second correct step"], "wrong": ["tempting wrong step", "another wrong step"]}]}  Exactly 3 rounds. Each step under 45 characters. All four cards in a round must be different.'),
     "escape": ("Escape the lair", "Tap each thing until it is in the right group, then open the door.",
                '{"rule": "one sentence: what to decide, with any fact needed", "bins": ["GROUP A", "GROUP B"], "items": [{"label": "under 30 characters", "detail": "the data needed to decide, under 40 characters, may be empty", "bin": 0}]}  Exactly 6 items, bin is 0 or 1, both groups used. Group names under 14 characters.'),
     "interrogation": ("Interrogation", "One of the three statements is a lie. Catch it, then pick the evidence that proves it.",
-                      '{"rounds": [{"says": ["statement", "statement", "statement"], "lie": 1, "evidence": ["option", "option", "option"], "proof": 0}]}  Exactly 2 rounds. lie is the 0-based index of the one false statement. proof is the 0-based index of the evidence that disproves it.'),
+                      '{"rounds": [{"says": ["statement", "statement", "statement"], "lie": 1, "evidence": ["option", "option", "option"], "proof": 0}]}  Exactly 3 rounds. lie is the 0-based index of the one false statement. proof is the 0-based index of the evidence that disproves it.'),
     "trap": ("Turn the trap", "This time you set the trap. Pick what would fool them, plant the bait, make the key.",
              '{"rounds": [{"steps": [{"ask": "the instruction or question", "options": ["a", "b", "c"], "answer": 0}]}]}  Exactly 2 rounds of exactly 3 steps: step 1 choose the question that would fool someone, step 2 choose the wrong answer they would most likely give (the bait), step 3 choose the right answer (the key). answer is the 0-based index.'),
     "boss": ("Boss fight", "Build the answer out of the pieces, in order, and cast it. Three hits and the villain falls.",
@@ -285,7 +285,7 @@ Topic: {villain.get('topic') or villain.get('lurks')}
 The mistake: {villain.get('trap')}
 How examiners explain it: {villain.get('note')}
 
-The game must make the student meet this exact mistake and beat it. New wording and numbers every time. {extras} British English. Plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. Check every answer is right before you reply. Never say what the trick is in the questions.
+The game must make the student meet this exact mistake and beat it. New wording and numbers every time. {extras} British English. Plain text, no LaTeX or markdown; write powers like 5² and use × and ÷. Check every answer is right before you reply. Never say what the trick is in the questions. A student who doesn't know the topic must not be able to win: wrong options are as long, as detailed and as confident as the right one, and nothing about length, wording or position gives the answer away.
 
 {what}"""}]
 
@@ -390,7 +390,7 @@ def read_game(text: str, wanted: str = "") -> tuple[str, dict]:
                 raise BadContent("items")
             out = {"rule": _text(d["rule"]), "bins": _texts(d["bins"], 2), "items": items}
         elif game == "interrogation":
-            out = {"rounds": [{"says": _texts(r["says"], 3), "lie": _index(r["lie"], 3), "evidence": _texts(r["evidence"], 3), "proof": _index(r["proof"], 3)} for r in d["rounds"][:2]]}
+            out = {"rounds": [{"says": _texts(r["says"], 3), "lie": _index(r["lie"], 3), "evidence": _texts(r["evidence"], 3), "proof": _index(r["proof"], 3)} for r in d["rounds"][:3]]}
         elif game == "trap":
             rounds = []
             for r in d["rounds"][:2]:

@@ -444,6 +444,9 @@ class Bridge(QObject):
             import threading
             self._villain_art_busy = True
             threading.Thread(target=self._villain_work, args=(v, False), daemon=True).start()
+        elif v:
+            from app.core import villain3d
+            villain3d.prepare(self.ctx.db.paths, v, log_error)
         if out:
             out["dot"] = out["state"] == "ready" and not (out["tried"] and self._remedial_done())
         return out
@@ -484,11 +487,12 @@ class Bridge(QObject):
         return {"id": v["id"], "ready": None}
 
     def _battle_payload(self, v, battle, rematch):
-        from app.core import villains
+        from app.core import villain3d, villains
+        villain3d.prepare(self.ctx.db.paths, v, log_error)      # his cut-out and depth, in the background
         name, how, _ = villains.GAMES[battle["game"]]
         return {"id": v["id"], "name": v["name"], "note": v.get("note") or "", "game": battle["game"], "game_name": name, "how": how,
                 "content": battle["content"], "lives": battle.get("lives", villains.LIVES), "rematch": rematch,
-                "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v)}
+                "xp": villains.xp_for(v, rematch), "art": villains.art(self.ctx.db.paths, v), "art3d": villain3d.art(self.ctx.db.paths, v)}
 
     def _villain_work(self, v, battle, rematch=False):
         """Background thread: network and the villains' own files only."""
@@ -500,6 +504,8 @@ class Bridge(QObject):
             client = client_for(self.ctx)
             try:
                 villains.fetch_art(client, paths, v)
+                from app.core import villain3d
+                villain3d.prepare(paths, v, log_error)
             except PremiumError:
                 if not battle:
                     raise

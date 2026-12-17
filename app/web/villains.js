@@ -3,6 +3,26 @@
 const Villains = (() => {
   let card = null, B = null, run = 0, lives = 3, box = null, want = null;
   let coll = { subject: "", kind: "", rows: null };
+  let loading3d = null, three = false;
+  /** 0.54.0: the 3D world behind the games. A computer that can't draw it plays the games as they were. */
+  function load3d() {
+    loading3d = loading3d || new Promise((ok) => {
+      const s = document.createElement("script"); s.src = "villains3d.js";
+      s.onload = () => ok(!!window.Villains3D && window.Villains3D.supported()); s.onerror = () => ok(false);
+      document.head.appendChild(s);
+    });
+    return loading3d;
+  }
+  const fx = (name, data) => { if (three) window.Villains3D.event(name, data); };
+  function stop3d() { if (three) window.Villains3D.stop(); three = false; if (box) box.classList.remove("three"); }
+  async function start3d() {
+    if (three || !(await load3d()) || !box || !B) return;
+    try {
+      const w = window.Villains3D.start(box, { game: B.game, art: B.art, art3d: B.art3d || {} });
+      w.lost(() => stop3d());
+      three = true; box.classList.add("three");
+    } catch (err) { console.error("3D", err); stop3d(); }
+  }
   const e = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const q = (s) => box.querySelector(s);
   const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((p, r) => p[0] - r[0]).map((x) => x[1]);
@@ -93,7 +113,7 @@ const Villains = (() => {
       <div id="vl-how"></div><div class="vl-stage"><div id="vl-body"><div class="vl-wait">The villain is getting ready…</div></div><div id="vl-big"></div></div></div>`;
     document.body.appendChild(box);
   }
-  function close() { run++; if (box) box.remove(); box = null; B = null; want = null; refresh(); }
+  function close() { run++; stop3d(); if (box) box.remove(); box = null; B = null; want = null; refresh(); }
   async function tackle(vid) {
     closeSheet();
     open(vid ? "" : card && card.villain ? card.villain.name : "");
@@ -110,7 +130,7 @@ const Villains = (() => {
     if (out.ready) begin(out.ready);
   }
   function begin(battle) {
-    B = battle; run++; lives = B.lives == null ? 3 : B.lives;
+    B = battle; run++; load3d(); lives = B.lives == null ? 3 : B.lives;
     q("#vl-name").textContent = B.name; q("#vl-game").textContent = B.game_name; q("#vl-how").textContent = B.how;
     q('[data-vl="wrong"]').hidden = false;
     hearts();
@@ -119,17 +139,23 @@ const Villains = (() => {
   }
   function hearts() { q("#vl-lives").textContent = "❤".repeat(Math.max(0, lives)) + "♡".repeat(3 - Math.max(0, lives)); }
   function big(t, c) { const b = q("#vl-big"); b.textContent = t; b.style.color = c; b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
-  const hit = (t) => big(t || "YES", "#7ee8fa");
+  const hit = (t, data) => { big(t || "YES", "#7ee8fa"); fx(t === "LIAR" ? "liar" : "good", data); };
   /** A miss costs a life. Returns false when that was the last one, and ends the battle. */
   function miss() {
-    lives--; hearts(); big("MISSED", "#e4405f");
+    lives--; hearts(); big("MISSED", "#e4405f"); fx("bad");
     api("villain_miss", { vid: B.id, rematch: !!B.rematch });
     const s = q(".vl-stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake");
     if (lives <= 0) { later(1400, () => end(false)); return false; }
     return true;
   }
   async function end(won) {
-    run++;
+    const mine = ++run;
+    if (three) {      // let the ending play out in the world before the words come up
+      fx(won ? "win" : "lose"); box.classList.add("finale");
+      await new Promise((ok) => setTimeout(ok, won ? 3400 : 2200));
+      if (mine !== run || !box) return;
+      box.classList.remove("finale");
+    }
     const b = B, art = won ? b.art.defeated || b.art.hurt || b.art.taunting : b.art.taunting;
     q('[data-vl="wrong"]').hidden = true; q("#vl-how").textContent = "";
     q("#vl-body").innerHTML = `<div class="vl-q vl-end">${art ? `<img src="${art}" alt="">` : ""}
@@ -267,7 +293,7 @@ const Villains = (() => {
       if (lock) return;
       if (!mine.lines.length) { big("Draw it first", "#ffd166"); return; }
       const why = samePicture(t, mine);
-      if (!why) { lock = true; hit("THAT'S IT"); later(1400, solved); return; }
+      if (!why) { lock = true; hit("THAT'S IT", { drawn: true }); later(1400, solved); return; }
       if (!miss()) { lock = true; return; }
       later(1300, () => big(why, "#ffd166"));
     };
@@ -278,6 +304,31 @@ const Villains = (() => {
     imposters() {
       const list = shuffle(B.content.items); let i = 0;
       const body = q("#vl-body"); body.innerHTML = "";
+      function bomb() {
+        if (i >= list.length) { end(true); return; }
+        const it = list[i], secs = Math.round(12 + it.text.length * 0.07);
+        body.innerHTML = `<div class="vl-bomb"><small>Bomb ${i + 1} of ${list.length}</small><p>${e(it.text)}</p>
+          <div class="vl-fuse"><i></i></div><b class="vl-secs">${secs}</b>
+          <button class="vl-btn" data-say="1">There's a mistake. Cut the wire.</button>
+          <button class="vl-btn" data-say="0">It's correct. Leave it.</button></div>`;
+        const r = run, t0 = performance.now(), bar = body.querySelector(".vl-fuse i"), num = body.querySelector(".vl-secs"); let over = false;
+        function done(said) {
+          over = true; i++;
+          body.querySelectorAll("button").forEach((b) => (b.disabled = true));
+          let alive = true;
+          if (said === it.fake) { big(said ? "DEFUSED" : "SAFE", "#7ee8fa"); fx("good"); } else alive = miss();
+          later(1500, () => { if (alive) bomb(); });
+        }
+        body.querySelectorAll("[data-say]").forEach((b) => (b.onclick = () => { if (!over) done(b.dataset.say === "1"); }));
+        (function tick(now) {
+          if (over || r !== run || !bar.isConnected) return;
+          const left = 1 - (now - t0) / (secs * 1000);
+          bar.style.width = Math.max(0, left) * 100 + "%"; num.textContent = Math.max(0, Math.ceil(left * secs));
+          if (left <= 0) { done(null); return; }
+          requestAnimationFrame(tick);
+        })(t0);
+      }
+      if (three) { q("#vl-how").textContent = "Each bomb carries a statement. Cut the wire if it has a mistake in it. Leave it if it's correct."; bomb(); return; }
       function spawn() {
         if (i >= list.length) { end(true); return; }
         const it = list[i], el = document.createElement("button");
@@ -334,7 +385,7 @@ const Villains = (() => {
         const wrong = O.filter((o, k) => o.bin !== pick[k]).length;
         if (!wrong) { lock = true; hit("CLICK"); later(1400, () => end(true)); return; }
         if (!miss()) { lock = true; return; }
-        later(1300, () => big(`${wrong} in the wrong place`, "#ffd166"));
+        later(1300, () => big("Not all right yet", "#ffd166"));
       };
     },
     interrogation() {
@@ -376,10 +427,10 @@ const Villains = (() => {
           const b = document.createElement("button"); b.className = "vl-btn vl-ev"; b.textContent = t;
           b.onclick = () => {
             if (lock) return; lock = true;
-            if (k !== d.answer) { if (miss()) later(1400, show); return; }
-            if (s < 2) { s++; show(); return; }
+            if (k !== d.answer) { s = 0; if (miss()) later(1400, show); return; }
+            if (s < 2) { s++; fx("step", { at: s, of: 3 }); show(); return; }
             q("#vl-rival").style.left = "calc(100% - 92px)";
-            later(1900, () => { q("#vl-jaw").classList.add("snap"); q("#vl-rival").textContent = "😵"; hit("SNAP"); s = 0; n++; later(1800, () => (n < R.length ? show() : end(true))); });
+            later(1900, () => { q("#vl-jaw").classList.add("snap"); q("#vl-rival").textContent = "😵"; hit("SNAP", { last: n + 1 >= R.length }); s = 0; n++; later(1800, () => (n < R.length ? show() : end(true))); });
           };
           q("#vl-opts").appendChild(b);
         });
@@ -406,7 +457,7 @@ const Villains = (() => {
           if (lock || !spell.length) return;
           const made = JSON.stringify(spell.map((k) => d.tiles[k]));
           if (!d.answers.some((a) => JSON.stringify(a) === made)) { if (miss()) { spell = []; draw(); } else lock = true; return; }
-          lock = true; hit("CRACK"); n++; hurt();
+          lock = true; hit("CRACK", { of: R.length }); n++; hurt();
           box.querySelectorAll(".vl-hp i")[n - 1].classList.add("off");
           later(1700, () => (n < R.length ? round(false) : end(true)));
         };
@@ -436,11 +487,11 @@ const Villains = (() => {
     else if (what === "open-card") bigCard(coll.rows[+t.dataset.row].cards[+t.dataset.n]);
     else if (what === "flip") t.closest(".vl-inner").classList.toggle("turned");
     else if (what === "retry") { const vid = want && want.vid; q("#vl-body").innerHTML = `<div class="vl-wait">The villain is getting ready…</div>`; const r = await api("villain_tackle", vid ? { vid } : {}); if (r && r.ready) begin(r.ready); }
-    else if (what === "start") games[B.game]();
+    else if (what === "start") { t.disabled = true; const r = run; await start3d(); if (r === run && box && B) games[B.game](); }
     else if (what === "wrong") reportPanel();
     else if (what === "cancel") q(".vl-report").remove();
     else if (what === "reason") { api("villain_report", { vid: B.id, reason: t.textContent }); q(".vl-report").remove(); toast("Thank you. That's been sent."); }
-    else if (what === "done") { const again = !B.rematch && card && card.state === "ready"; run++; box.remove(); box = null; B = null; want = null; await refresh(); if (again) tackle(); }
+    else if (what === "done") { const again = !B.rematch && card && card.state === "ready"; run++; stop3d(); box.remove(); box = null; B = null; want = null; await refresh(); if (again) tackle(); }
   });
 
   const css = document.createElement("style");
@@ -554,6 +605,20 @@ const Villains = (() => {
 .vl-report{position:fixed;inset:0;background:#040208d9;display:grid;place-items:center;z-index:10;padding:20px}
 .vl-report>div{width:100%;max-width:380px;background:#120d1e;border:1px solid #2d2740;border-radius:16px;padding:16px;text-align:center}
 @media (prefers-reduced-motion:reduce){#vl-battle *{animation-duration:.01s!important}}
+#vl-battle.three{overflow:hidden;justify-content:flex-end}
+#vl-battle .vl-3d{position:absolute;inset:0;width:100%;height:100%;display:block}
+#vl-battle.three .vl-wrap{position:relative;z-index:2;box-sizing:border-box;width:min(440px,42%);max-width:none;margin:14px;padding:12px 16px 18px;border-radius:20px;background:rgba(10,8,22,.78);border:1px solid rgba(170,130,255,.35);backdrop-filter:blur(10px);overflow-y:auto;align-self:center;max-height:calc(100% - 28px);min-height:0;height:auto;transition:opacity .4s}
+#vl-battle.three.finale .vl-wrap{opacity:0;pointer-events:none}
+#vl-battle.three .vl-stage{min-height:0}
+#vl-battle.three .vl-who,#vl-battle.three .vl-lane,#vl-battle.three #vl-face{display:none}
+#vl-battle.three .vl-end img{max-height:26vh;width:auto}
+@media (max-width:899px){#vl-battle.three{align-items:flex-end;justify-content:center}#vl-battle.three .vl-wrap{width:calc(100% - 16px);margin:8px;align-self:flex-end;max-height:56%}}
+.vl-bomb{text-align:center}
+.vl-bomb small{opacity:.7;letter-spacing:.14em;text-transform:uppercase;font-size:11px}
+.vl-bomb p{background:#f3eefc;color:#17101f;border-radius:14px;padding:16px;font-size:17px;font-weight:600;margin:10px 0 14px;text-align:left}
+.vl-fuse{height:10px;border-radius:99px;background:#ffffff14;overflow:hidden}
+.vl-fuse i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#e4405f,#ffb020)}
+.vl-secs{display:block;margin-top:6px;font:700 26px ui-monospace,Consolas,monospace;color:#ff6b5e}
 `;
   document.head.appendChild(css);
   return { cardHtml, collHtml, refresh, arrived, dot, badgeHtml };

@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 os.environ.setdefault("CAMJR_CLASSIC_UI", "1")   # the web screens have their own test (tests/test_web.py)
+os.environ.setdefault("CAMJR_NO_VILLAIN_3D", "1")   # no model downloads from tests
 
 import pytest
 
