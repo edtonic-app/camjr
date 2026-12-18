@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from app import edition, support
 from app.config import APP_NAME, APP_VERSION, SUBJECTS, WHATS_NEW
-from app.core import chapters, curriculum, lesson_tools, mistakes, powerplan, pathway, planner, preparation, scoring, session_plan, sessions
+from app.core import chapters, curriculum, lesson_tools, mistakes, powerplan, pathway, planner, preparation, progress_view, scoring, session_plan, sessions
 from app.core.prompts import SESSION_TYPES
 from app.premium import notebook, progress
 from app.premium.ending import _for_student
@@ -204,6 +204,119 @@ def preparation_map(ctx) -> dict:
     return {"subjects": subjects, "words": preparation.WORD, "names": preparation.NAMES,
             "meaning": {k: v.format(min=rules["level_min"]) for k, v in preparation.MEANING.items()},
             "need": rules["level_min"], "update": pending(ctx), "lesson": lesson_mode()}
+
+
+# ------------------------------------------------------------------ 0.62.0 My progress, the four cards
+SHORT = {"MATH": "Maths", "ENG": "English", "SCI": "Science"}
+
+
+def remember_steps(ctx) -> None:
+    """Before an update counts new answers, keep where every topic stands, so My progress can say what moved."""
+    cells = preparation.cells(ctx.db, rules=progress.rules(ctx.settings))
+    ctx.settings.set("steps_before", progress_view.steps_of(cells))
+
+
+def _games(ctx) -> dict:
+    """What was played and finished, by subject code. Villains caught and got away; Mark Hunter rounds; papers."""
+    from app.core import markhunter, papers, villains
+    paths = ctx.db.paths
+    out = {c: {"villains": 0, "caught": 0, "rounds": 0, "won": 0, "papers": 0} for c in SHORT}
+    rank = ""
+    try:
+        card = villains.card(paths) or {}
+        for d in card.get("decks", []):
+            if d["code"] in out:
+                out[d["code"]]["villains"] = d["captured"] + d["uncaptured"]
+                out[d["code"]]["caught"] = d["captured"]
+        rank = (card.get("rank") or {}).get("rank", "")
+    except Exception:  # noqa: BLE001 - a missing games folder must never stop My progress
+        pass
+    try:
+        for code, p in markhunter.played(paths).items():
+            if code in out:
+                out[code]["rounds"], out[code]["won"] = p["rounds"], p["won"]
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for r in papers.results(paths):
+            code = str(r.get("key") or "").split("-")[0]
+            if code in out:
+                out[code]["papers"] += 1
+    except Exception:  # noqa: BLE001
+        pass
+    return {"by": out, "rank": rank}
+
+
+def _block(label: str, total: int, topics: list[dict], rows: list[dict], items: list[dict], dates: list, group_of,
+           why: dict, games: dict) -> dict:
+    steps = progress_view.STEPS
+    loss = progress_view.loss_tables(rows, group_of)
+    kd = progress_view.kinds(items)
+    revise = progress_view.revise_rows(topics, why)
+    go = next((t for t in topics if t["flag"] == "revise"), None)
+    verb = "Revise"
+    if go is None:
+        go = next(iter(sorted((t for t in topics if t["step"] < 4 and t["flag"] != "early"), key=lambda t: t["step"])), None)
+        verb = "Carry on with"
+    act = progress_view.activity(dates)
+    return {"label": label, "total": total, "started": len(topics), "stages": progress_view.stage_counts(topics),
+            "solve": sum(1 for t in topics if t["step"] >= 3), "moved": sum(1 for t in topics if t["flag"] == "up"),
+            "topics": [{"title": t["title"], "tag": t["tag"], "word": steps[t["step"]], "step": t["step"], "flag": t["flag"]} for t in topics],
+            "revise": revise, "revise_count": sum(1 for r in revise if r["flag"] == "revise"),
+            "next": (revise[0]["title"] if revise and revise[0]["flag"] == "revise" else ""),
+            "kinds": kd["kinds"], "slip_head": kd["head"], "lengths": loss["lengths"], "where": loss["where"],
+            "act": act | {"villains": games["villains"], "caught": games["caught"], "rounds": games["rounds"],
+                          "won": games["won"], "papers": games["papers"]},
+            "go": ({"lo_id": go["lo_id"], "subject": go["subject"], "label": f"{verb} {go['title']}",
+                    "session_type": "retrieval" if verb == "Revise" else "tutoring"} if go else None)}
+
+
+def progress_view_data(ctx) -> dict:
+    """My progress: for every subject and for all together, the four cards in words. No marks, no percentages."""
+    db = ctx.db
+    cells = preparation.cells(db, rules=progress.rules(ctx.settings))
+    before = ctx.settings.get("steps_before")
+    before = before if isinstance(before, dict) and before else None
+    every = [m for m in mistakes.every(db) if m["stage"] != "cracked"]
+    why: dict[int, str] = {}
+    for m in every:
+        why.setdefault(m["lo_id"], mistakes.KINDS[m["kind"]]["line"])
+    games = _games(ctx)
+    parts = {}
+    for code, _, _ in SUBJECTS:
+        objs = curriculum.objectives(db, code)
+        titles = {o["lo_id"]: short_title(o) for o in objs}
+        topics = []
+        for o in objs:
+            c = cells.get(o["lo_id"])
+            if not c or not c.get("tried"):
+                continue
+            step = progress_view.topic_step(c)
+            was = None if before is None else before.get(str(o["lo_id"]), 0)
+            topics.append({"lo_id": o["lo_id"], "title": titles[o["lo_id"]], "subject": code, "tag": SHORT[code],
+                           "step": step, "flag": progress_view.topic_flag(c, step, was)})
+        rows = [r for r in scoring.evidence_rows(db, code) if r["review_status"] == "accepted" and r.get("lo_id") is not None]
+        mine = [{"kind": m["kind"], "times": m.get("recurrence_count") or 1} for m in every if _subject_of(db, m["lo_id"]) == code]
+        dates = [d for d in (preparation._day(r) for r in rows) if d]
+        parts[code] = {"total": len(objs), "topics": topics, "rows": rows, "items": mine, "dates": dates, "titles": titles}
+    blocks = {}
+    for code, p in parts.items():
+        blocks[code] = _block(SHORT[code], p["total"], p["topics"], p["rows"], p["items"], p["dates"],
+                              lambda r, t=p["titles"]: (r["lo_id"], t.get(r["lo_id"], "")), why, games["by"][code])
+    total = {k: sum(games["by"][c][k] for c in SHORT) for k in ("villains", "caught", "rounds", "won", "papers")}
+    allrows = [r for p in parts.values() for r in p["rows"]]
+    code_of = {r["lo_id"]: c for c, p in parts.items() for r in p["rows"]}
+    blocks["all"] = _block("All subjects", sum(p["total"] for p in parts.values()),
+                           [t for p in parts.values() for t in p["topics"]], allrows,
+                           [i for p in parts.values() for i in p["items"]],
+                           [d for p in parts.values() for d in p["dates"]],
+                           lambda r: (code_of.get(r["lo_id"], ""), SHORT.get(code_of.get(r["lo_id"], ""), "")), why, total)
+    blocks["all"]["by_subject"] = [{"label": SHORT[c], "started": blocks[c]["started"], "total": blocks[c]["total"],
+                                    "solve": blocks[c]["solve"], "moved": blocks[c]["moved"]} for c in SHORT]
+    blocks["all"]["too_early"] = sum(1 for p in parts.values() for t in p["topics"] if t["flag"] == "early")
+    return {"order": ["all"] + list(SHORT), "names": {"all": "All subjects", **SHORT}, "blocks": blocks,
+            "rank": games["rank"], "has": any(b["started"] for b in blocks.values()),
+            "update": pending(ctx), "lesson": lesson_mode()}
 
 
 def _status_label(r: dict) -> str:

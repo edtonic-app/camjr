@@ -165,3 +165,17 @@ def test_answers_that_break_the_rules_are_dropped():
     assert B.clean_answer({"who": "x", "lines": ok["lines"][:2]}, labels) is None
     odd = {"who": "x", "lines": [ok["lines"][0], {**ok["lines"][2], "reason": "Because"}]}
     assert B.clean_answer(odd, labels) is None
+
+
+def test_rounds_played_and_won_are_counted_by_subject(paths):
+    """0.62.0: My progress shows rounds played and won; counting starts with this version."""
+    assert M.played(paths) == {}
+    open_round(paths, 2)
+    for _ in range(5):
+        M.mark(paths, RIGHT[2], DAY)
+        M.next_answer(paths, DAY)
+    open_round(paths, 2)
+    for _ in range(3):
+        M.mark(paths, WRONG[2], DAY)
+        M.next_answer(paths, DAY)
+    assert M.played(paths) == {"MATH": {"rounds": 2, "won": 1}}

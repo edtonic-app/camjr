@@ -152,6 +152,10 @@ class Bridge(QObject):
         from app.ui import web_pages
         return web_pages.preparation_map(self.ctx)
 
+    def api_progress_view(self):
+        from app.ui import web_pages
+        return web_pages.progress_view_data(self.ctx)
+
     # ------------------------------------------------- 0.39.0 Update my progress
     def api_update_progress(self, quiet=False):
         """Counts the new answers of every open lesson. Runs after this call returns; the screen hears how it went."""
@@ -167,6 +171,11 @@ class Bridge(QObject):
         if not ids:
             raise Notice("Nothing new to check yet. Answer a question first.")
         self.window.updating_progress = True
+        try:
+            from app.ui import web_pages
+            web_pages.remember_steps(self.ctx)          # so My progress can say what moved forward
+        except Exception as exc:  # noqa: BLE001 - never stop an update for this
+            log_error("Could not keep the steps before an update", exc)
         self.send("progress", {"state": "busy"})
         QTimer.singleShot(0, lambda: self._update_progress(ids, quiet, then))
         return True

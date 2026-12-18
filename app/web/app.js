@@ -188,8 +188,8 @@ async function load(screen) {
     const d = await api("today"), o = d && d.curriculum ? await api("overview") : null;
     if (d && !stale()) { S.today = d; S.over = o; renderTop(); put(renderToday(d, o)); }
   } else if (screen === "preparation") {
-    const d = await api("preparation"), t = d ? await api("today") : null, o = t && t.curriculum ? await api("overview") : null;
-    if (d && !stale()) { S.prep = d; S.today = t; S.over = o; renderPreparation(); }
+    const d = await api("progress_view");
+    if (d && !stale()) { S.prep = d; renderPreparation(); }
   } else if (screen === "curriculum") {
     const d = await api("curriculum_map");
     if (d && !stale()) { S.map.data = d; renderMap(); }
@@ -282,71 +282,72 @@ function renderToday(d, o) {
   return creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
 }
 
-// ------------------------------------------------------------------ 0.40.0 My progress
-const stateWord = (d, t) => d.words[t.state] + (t.early ? " (early)" : "");
-const square = (d, t) => `<span class="sq s-${t.state}${t.early ? " early" : ""}" role="img" aria-label="${esc(t.title)}: ${stateWord(d, t)}" title="${esc(t.title)}: ${stateWord(d, t)}. ${esc(d.meaning[t.state])}"></span>`;
-function levelCell(d, t, key) {
-  const v = t.levels[key];
-  const word = { new: "Not tried", begun: `${v.answers} of ${d.need}`, working: "Not yet", early: "Yes, early", reached: "Yes", again: "Check again" }[v.state];
-  const tone = v.state === "reached" || v.state === "early" ? { recall: "basic", explain: "basic", use: "use", work: "strong", make: "strong" }[key] + (v.state === "early" ? " early" : "") : v.state;
-  const why = v.answers ? `${v.good} of ${v.answers} right on your own. This is your practice here, not an exam grade.` : d.meaning.new;
-  return `<span class="prep-cell s-${tone}" role="cell" title="${why}" aria-label="${esc(t.title)}, ${d.names[key]}: ${word}">${word}</span>`;
+// ------------------------------------------------------------------ 0.62.0 My progress: four cards, one go-to button
+const STEP_WORDS = ["Just started", "Know the facts", "Explain why", "Solve questions", "Handle tricky ones"];
+const STEP_HELP = ["You have tried it, but have not shown you know the facts yet.", "You can remember the facts and methods.",
+  "You can say why it works.", "You can solve new questions with it.", "You can handle the tricky, longer questions."];
+const FLAG_WORD = { up: "Moved forward", revise: "Needs revising", early: "Too early to say", steady: "Steady" };
+const dots = (n) => `<span class="pv-dots" role="img" aria-label="${["Not seen lately", "Rarely", "Sometimes", "Often", "Most often"][n]}">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const pvRow = (label, n, word) => `<div class="pv-row"><span>${esc(label)}</span>${dots(n)}<span class="subtle">${word}</span></div>`;
+const FREQ = ["Not seen lately", "Rarely", "Sometimes", "Often", "Most often"];
+function pvCards(b, all, d) {
+  const tiny = (title, headline, lines, body, key) => {
+    const open = S.pCard === key;
+    return `<article class="card pv-card ${open ? "open" : ""}"><button class="pv-head" data-pcard="${key}" aria-expanded="${open}"><span class="eyebrow">${title}</span>` +
+      `<strong class="pv-headline">${headline}</strong>${open ? "" : lines}<span class="pv-more">${open ? "Close" : "See more"}</span></button>${open ? `<div class="pv-body">${body}</div>` : ""}</article>`;
+  };
+  // 1 How far I have got
+  const stages = b.stages.map((n, i) => `<div class="pv-stage"><b>${n}</b><span>${STEP_WORDS[i]}</span></div>`).join("");
+  const head1 = b.started ? `You have started ${b.started} of ${b.total} topics.` : "You have not started a topic yet.";
+  const sub1 = b.started ? `<span class="subtle block">${b.solve ? `You can already solve new questions in ${b.solve} of them.` : "Keep going. Solving new questions comes after knowing the facts and why."}</span>` : "";
+  const moved = b.moved ? `<span class="subtle block">${plural(b.moved, "topic has", "topics have")} moved forward since your last update.</span>` : "";
+  const key = STEP_WORDS.map((w, i) => `<div class="pv-key"><b>${w}</b><span class="subtle">${STEP_HELP[i]}</span></div>`).join("");
+  const grid = all
+    ? table(["Subject", "Started", "Solve questions"], b.by_subject.map((s) => `<tr><td>${esc(s.label)}</td><td>${s.started} of ${s.total}</td><td>${s.solve}</td></tr>`).join(""), "")
+    : table(["Topic", "Where you are", "Since last update"], b.topics.map((t) => `<tr><td>${esc(t.title)}</td><td>${esc(t.word)}</td><td><span class="pv-chip f-${t.flag}">${FLAG_WORD[t.flag]}</span></td></tr>`).join(""), "No topics started yet.");
+  const body1 = `<div class="pv-stages">${stages}</div><p class="subtle">Topics move from left to right as you learn them. Exam questions can be tricky, so the aim is the last step.</p>${grid}<h3>What each step means</h3>${key}`;
+  const c1 = tiny("How far I have got", head1, `<div class="pv-stages small">${stages}</div>${sub1}${moved}`, body1, "far");
+  // 2 Topics to revise
+  const head2 = b.revise_count ? `${plural(b.revise_count, "topic needs", "topics need")} revising.` : "Nothing needs revising right now.";
+  const rv = (n) => b.revise.slice(0, n).map((r) => `<div class="pv-line"><span>${esc(r.title)}${all ? ` <span class="subtle">${esc(r.tag)}</span>` : ""}</span><span class="pv-chip f-${r.flag}">${FLAG_WORD[r.flag]}</span></div>`).join("");
+  const rest = Math.max(0, b.revise.length - 2);
+  const best = b.next ? `<span class="subtle block">Best next step: revise ${esc(b.next)}.</span>` : "";
+  const body2 = (b.revise.map((r) => `<div class="pv-line stack"><b>${esc(r.title)}${all ? ` <span class="subtle">${esc(r.tag)}</span>` : ""}</b><span class="subtle">${esc(r.text)}</span></div>`).join("") || `<p class="subtle">When a topic you reached starts to slip, it shows here.</p>`) + best;
+  const c2 = tiny("Topics to revise", head2, rv(2) + (rest ? `<span class="subtle block">and ${rest} more</span>` : "") + best, body2, "revise");
+  // 3 Where I lose marks
+  const head3 = b.slip_head || "Not enough answers yet to see a pattern.";
+  const kinds = b.kinds.slice(0, 3).map((k) => pvRow(k.label, k.n, k.word)).join("");
+  const body3 = `<h3>What goes wrong</h3>${b.kinds.map((k) => pvRow(k.label, k.n, k.word)).join("") || `<p class="subtle">Nothing on record yet.</p>`}` +
+    `<h3>In which questions</h3>${b.lengths.map((k) => pvRow(k.label, k.n, k.word)).join("") || `<p class="subtle">Not enough answers yet.</p>`}` +
+    `<h3>${all ? "In which subjects" : "In which topics"}</h3>${b.where.map((k) => pvRow(k.label, k.n, k.word)).join("") || `<p class="subtle">Not enough answers yet.</p>`}` +
+    `<p class="subtle">The dots show how often it happens. They are not marks.</p>`;
+  const c3 = tiny("Where I lose marks", esc(head3), kinds, body3, "marks");
+  // 4 My activity
+  const a = b.act;
+  const head4 = a.days ? `You studied on ${plural(a.days, "day", "days")} in the last four weeks.` : "You have not studied in the last four weeks.";
+  const line4 = `<div class="pv-row"><span>Study</span><span class="subtle">${plural(a.answers, "answer", "answers")}</span></div>` +
+    `<div class="pv-row"><span>Villain battles</span><span class="subtle">${a.villains} tried · ${a.caught} caught</span></div>` +
+    `<div class="pv-row"><span>Mark Hunter</span><span class="subtle">${a.rounds ? `${plural(a.rounds, "round", "rounds")} · ${a.won} won` : "no rounds counted yet"}</span></div>` +
+    `<div class="pv-row"><span>Practice papers</span><span class="subtle">${a.papers} done</span></div>` + (a.last ? `<span class="subtle block">Last studied ${a.last}.</span>` : "");
+  const mx = Math.max(1, ...a.weeks.map((w) => w.answers));
+  const bars = `<div class="pv-weeks">${a.weeks.map((w, i) => `<div title="${plural(w.answers, "answer", "answers")}"><i style="height:${(70 * w.answers / mx).toFixed(0)}px"></i><span>${i === a.weeks.length - 1 ? "This week" : `${a.weeks.length - 1 - i} wk ago`}</span></div>`).join("")}</div>`;
+  const body4 = `<h3>Answers each week</h3>${bars}<h3>Games and papers</h3>` +
+    `<div class="pv-tiles"><div><b>${a.caught} of ${a.villains}</b><span>villains caught</span></div><div><b>${esc(d.rank || "None yet")}</b><span>Hunter rank</span></div><div><b>${a.won}</b><span>Mark Hunter rounds won</span></div><div><b>${a.papers}</b><span>practice papers</span></div></div>` +
+    `<p class="subtle">Games and papers are kept apart from the steps. They do not change where you are. Mark Hunter rounds are counted from this version on.</p>`;
+  const c4 = tiny("My activity", head4, line4, body4, "activity");
+  return `<div class="pv-grid ${S.pCard ? "has-open" : ""}">${[["far", c1], ["revise", c2], ["marks", c3], ["activity", c4]].sort((x, y) => (y[0] === S.pCard) - (x[0] === S.pCard)).map((x) => x[1]).join("")}</div>`;
 }
-function meanings() {
-  const d = S.prep; if (!d) return;
-  closeModal();
-  const m = document.createElement("div"); m.className = "modal-backdrop";
-  m.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="modal-head"><h2 id="mTitle">What do these mean?</h2><button class="icon-btn" data-act="close" aria-label="Close">×</button></div>` +
-    Object.entries(d.words).map(([k, w]) => `<div class="meaning-row"><span class="sq s-${k}" aria-hidden="true"></span><strong>${w}</strong><span>${esc(d.meaning[k])}</span></div>`).join("") +
-    `<p class="subtle"><b>Recall:</b> remember a fact or method. <b>Explain:</b> say what it means. <b>Use:</b> solve a problem with it. <b>Work it out:</b> handle new or harder problems.<br>A paler square is an early result: good on one day so far.<br>This is your practice here, not an exam grade.</p></div>`;
-  document.body.appendChild(m);
-  m.querySelector("button").focus();
-}
-const WEAK = ["working", "again", "begun", "new", "basic", "use"];       // weakest first
 function renderPreparation() {
-  const d = S.prep, t = S.today, o = S.over, head = `<div class="home-head"><h1>My progress</h1></div>`;
-  if (!d.subjects.length) return put(head + noCurriculum());
-  const subject = d.subjects.find((s) => s.code === S.pSubject) || d.subjects[0];
-  const unit = subject.units.find((u) => u.name === S.pUnit) || subject.units.find((u) => u.topics.some((x) => x.tried)) || subject.units[0];
-  const cards = d.subjects.map((s) => {
-    const topics = s.units.flatMap((u) => u.topics), total = topics.length;
-    const seg = Object.keys(d.words).reverse().filter((k) => k !== "new").map((k) => {
-      const n = topics.filter((x) => x.state === k).length;
-      return n ? `<i class="s-${k}" style="width:${(100 * n / total).toFixed(2)}%" title="${d.words[k]}: ${n}"></i>` : "";
-    }).join("");
-    return `<button class="card subject-card ${s.code === subject.code ? "on" : ""}" data-psubject="${s.code}" aria-pressed="${s.code === subject.code}"><span class="row-between"><strong>${esc(s.name)}</strong><span class="subtle">${topics.filter((x) => x.tried).length} of ${total} tried</span></span><span class="seg-bar">${seg}</span></button>`;
-  }).join("");
-  const key = `<div class="prep-key">${Object.entries(d.words).map(([k, w]) => `<span class="key-item" title="${esc(d.meaning[k])}"><span class="sq s-${k}" aria-hidden="true"></span>${w}</span>`).join("")}<button class="link-btn" data-act="meanings">What do these mean?</button></div>`;
-  const units = `<article class="card units"><div class="eyebrow">${esc(subject.name)} by unit · one square is one topic</div>` + subject.units.map((u) =>
-    `<button class="unit-row ${u === unit ? "on" : ""}" data-punit="${esc(u.name)}" aria-pressed="${u === unit}"><span>${esc(u.name)}</span><span class="squares">${u.topics.map((x) => square(d, x)).join("")}</span></button>`).join("") + `</article>`;
-  const levels = ["recall", "explain", "use", "work"].concat(unit.topics.some((x) => x.levels.make.answers) ? ["make"] : []);
-  const rows = unit.topics.map((x) => `<span class="prep-name" title="${esc(x.text)}">${esc(x.title)}</span>` +
-    levels.map((k) => levelCell(d, x, k)).join("")).join("");
-  const detail = `<article class="card gap-bottom"><h2>${esc(unit.name)}</h2><div class="prep-grid" style="grid-template-columns: minmax(130px, 1.5fr) repeat(${levels.length}, minmax(64px, 1fr))" role="table" aria-label="${esc(unit.name)}"><span></span>` +
-    levels.map((k) => `<span class="prep-col">${d.names[k]}</span>`).join("") + `${rows}</div>${unit.try_next ? `<p class="prep-next"><b>Try next:</b> ${esc(unit.try_next)}</p>` : ""}</article>`;
-  const nextUp = unit.topics.filter((x) => WEAK.includes(x.state)).sort((a, b) => WEAK.indexOf(a.state) - WEAK.indexOf(b.state)).slice(0, 2);
-  const next = nextUp.length ? `<article class="card gap-bottom"><div class="eyebrow">Next in this unit</div>` + nextUp.map((x) =>
-    `<div class="lesson-row"><div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${d.words[x.state]}</span></div></div>`).join("") + `</article>` : "";
-  const every = d.subjects.flatMap((s) => s.units.flatMap((u) => u.topics.map((x) => ({ ...x, subject: s.code, subjectName: s.name }))));
-  const list = (title, rows, empty) => `<div><div class="eyebrow">${title} (${rows.length})</div>` + (rows.map((x) =>
-    `<div class="lesson-row">${subjectIcon(x.subject)}<div class="grow"><strong>${esc(x.title)}</strong><span class="subtle block">${esc(x.subjectName)} · ${stateWord(d, x)}</span></div></div>`).join("") || `<p class="subtle">${empty}</p>`) + `</div>`;
-  const under = every.filter((x) => ["begun", "working", "again"].includes(x.state) || (x.session_id && x.state === "new"));
-  const well = every.filter((x) => ["basic", "use", "strong"].includes(x.state));
-  let more = moreView("lists", "In progress and going well", `${under.length} in progress · ${well.length} going well`,
-    `<div class="grid two-col">${list("In progress", under, "Nothing in progress yet.")}${list("Going well", well, "Nothing here yet.")}</div>`);
-  if (t && t.curriculum && o) {
-    const mins = t.week_days.reduce((a, w) => a + w.minutes, 0), mx = Math.max(30, ...t.week_days.map((w) => w.minutes));
-    const week = `<div class="rhythm-bars">${t.week_days.map((w) => `<div class="rhythm-day" title="${w.minutes} min" data-rhythm="${w.minutes}" tabindex="0"><div class="rhythm-bar ${w.today ? "today" : ""}" style="height:${(80 * w.minutes / mx).toFixed(0)}%"></div><span>${w.label}</span></div>`).join("")}</div>`;
-    const chips = `<div class="tab-group">${[["started", "Started"], ["mastered", "Can work it out"], ["due", "Revision due"], ["gap", "Mistakes"]].map(([k, n]) => `<button class="tab-btn" data-route="${k}" aria-pressed="false">${n}</button>`).join("")}</div>`;
-    more += (o.planner && t.plan.length ? moreView("plan", "Today's plan", `${t.plan.filter((p) => p.done).length} of ${t.plan.length} done`, planList(t, false)) : "") +
-      moreView("week", "This week", `${Math.floor(mins / 60)} h ${mins % 60} m in the last seven days · ${t.streak ? t.streak + "-day streak" : "start a streak today"}`, week) +
-      moreView("route", "My route", "Your topics on a road you can drag.", chips + Explore.routeSlot());
-  }
-  const power = `<article class="card gap-bottom line-card"><div class="grow"><strong>Power Up</strong><span class="subtle block">${o && o.mistakes ? `${o.mistakes} to crack. Your records are there.` : "Your records of cracked and spotted mistakes."}</span></div><button class="btn secondary" data-nav="practice">Open Power Up</button></article>`;
-  put(head + updateLine(d.update, d.lesson) + power + `<div class="grid subject-cards gap-bottom">${cards}</div>` + key +
-    `<div class="progress-cols">${units}<div>${detail}${next}</div></div>` + more +
-    `<button class="btn secondary" data-nav="history">Past lessons</button>`);
-  if (o) Explore.route(o);
+  const d = S.prep, head = `<div class="home-head"><h1>My progress</h1><p class="subtle">A look at how you are getting on.</p></div>`;
+  if (!d || !d.has) return put(head + `<article class="card"><strong>Nothing to show yet.</strong><span class="subtle block">Study a topic and your progress will appear here.</span></article>` + updateLine(d && d.update, d && d.lesson));
+  const code = d.order.includes(S.pSubject) ? S.pSubject : "all", b = d.blocks[code];
+  const tabs = `<div class="tab-group pv-tabs" role="group" aria-label="Subject">${d.order.map((k) => `<button class="tab-btn" data-psubject="${k}" aria-pressed="${k === code}">${esc(d.names[k])}</button>`).join("")}</div>`;
+  const u = d.update, bar = u && u.auto ? `<span class="pv-bar" aria-hidden="true"><i style="width:${Math.min(100, 100 * u.answers / u.auto).toFixed(0)}%"></i></span>` : "";
+  const line = d.lesson ? `<article class="card gap-bottom line-card pv-update"><div class="grow"><strong>${u && u.auto ? `Your progress updates by itself after ${u.auto} answers` : "Your progress updates by itself"}</strong>` +
+    `<span class="subtle block">${u ? u.answers : 0} so far</span>${bar}</div><button class="btn secondary" data-act="update-progress" title="Your tutor marks your new answers, then your steps are worked out. Uses a little credit.">Update now</button></article>` : "";
+  const goBtn = b.go && d.lesson ? `<button class="btn lg pv-go" data-start="${esc(JSON.stringify({ subject: b.go.subject, lo_id: b.go.lo_id, session_type: b.go.session_type }))}">${esc(b.go.label)} →</button>` : "";
+  put(head + tabs + pvCards(b, code === "all", d) + line + goBtn);
 }
 function showProgress(p) {
   document.querySelectorAll(".progress-busy").forEach((m) => m.remove());
@@ -701,7 +702,7 @@ function renderHelp() {
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-punit],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-pcard],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
@@ -727,8 +728,8 @@ document.addEventListener("click", async (e) => {
   }
   if (ds.route) { openMore("route", true); Explore.routeFilter(ds.route); return; }
   if (ds.more) { openMore(ds.more, !opened[ds.more]); return; }
-  if (ds.psubject) { S.pSubject = ds.psubject; S.pUnit = ""; keepScroll(renderPreparation); return; }
-  if (ds.punit !== undefined) { S.pUnit = ds.punit; keepScroll(renderPreparation); return; }
+  if (ds.psubject) { S.pSubject = ds.psubject; keepScroll(renderPreparation); return; }
+  if (ds.pcard) { S.pCard = S.pCard === ds.pcard ? "" : ds.pcard; keepScroll(renderPreparation); return; }
   if (ds.mapUnit !== undefined) { S.map.unit = ds.mapUnit; S.map.query = ""; keepScroll(renderMap); return; }
   if (ds.mapView) { S.map.view = ds.mapView; keepScroll(renderMap); return; }
   if (ds.session) { toggleSession(Number(ds.session)); return; }
@@ -757,7 +758,6 @@ document.addEventListener("click", async (e) => {
     case "sharing": closeMenus(); S.active = "settings"; renderSide(); api("open_legacy", { page: "settings", card: "content" }); break;
     case "resume": api("resume", { session_id: Number(ds.id) }); break;
     case "update-progress": await api("update_progress"); break;
-    case "meanings": meanings(); break;
     case "home-all": S.homeAll = !S.homeAll; put(renderToday(S.today, S.over)); break;
     case "end-later": closeMenus(); await api("end_later", { session_id: Number(ds.id) }); break;
     case "abandon": closeMenus(); await api("abandon", { session_id: Number(ds.id) }); break;
