@@ -1,14 +1,14 @@
 """0.64.0: the learner's own school tests, entered on the Home calendar.
 
 Kept in this computer's settings only: nothing goes to the server and no AI is used. A test stays until the
-day after its date. Up to three at a time, one a day.
+day after its date. Up to six at a time, one date each. A date can cover several subjects, each with its own units.
 """
 from __future__ import annotations
 
 from datetime import date
 
 KEY = "school_tests"
-MAX = 3
+MAX = 6
 SUBJECTS = ("MATH", "ENG", "SCI")
 REMIND = ("before", "morning", "both", "none")
 
@@ -20,11 +20,25 @@ def _one(item, today: date) -> dict | None:
         day = date.fromisoformat(str(item.get("date")))
     except ValueError:
         return None
-    if day < today or item.get("subject") not in SUBJECTS:
+    if day < today:
         return None
-    units = [str(u)[:60] for u in (item.get("units") or []) if str(u).strip()][:12]
+    raw = item.get("subjects")
+    if not isinstance(raw, list):
+        raw = [item.get("subject")]                     # the 0.64.0 shape: one subject
+    subjects = [c for c in SUBJECTS if c in raw]
+    if not subjects:
+        return None
+    units_in = item.get("units")
+    if isinstance(units_in, list):                      # the 0.64.0 shape: one list of units
+        units_in = {subjects[0]: units_in}
+    if not isinstance(units_in, dict):
+        units_in = {}
+    units = {}
+    for c in subjects:
+        got = units_in.get(c)
+        units[c] = [str(u)[:60] for u in (got if isinstance(got, list) else []) if str(u).strip()][:12]
     remind = item.get("remind") if item.get("remind") in REMIND else "before"
-    return {"date": day.isoformat(), "subject": item["subject"], "units": units, "remind": remind}
+    return {"date": day.isoformat(), "subjects": subjects, "units": units, "remind": remind}
 
 
 def clean(items, today: date | None = None) -> list[dict]:

@@ -5,8 +5,10 @@ const Home = (() => {
   const e = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NAMES = { MATH: "Maths", ENG: "English", SCI: "Science" };
   const REMIND = [["before", "Day before"], ["morning", "Morning of"], ["both", "Both"], ["none", "None"]];
+  const joinNames = (codes) => { const n = codes.map((c) => NAMES[c]); return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]; };
   const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const RANK = { again: 0, working: 2, begun: 3, new: 4 };      // lower is looked at first; the rest come last
+  const MAXT = 6;
   let tests = [], rows = [], strands = [], pickAt = 0;
   let view = null, sel = null, draft = null;                    // month on show, the day chosen, the test being typed
 
@@ -30,12 +32,12 @@ const Home = (() => {
   function candidates(o) {
     const soon = tests[0] || null;
     let pool = rows.filter((r) => r.state !== "strong");
-    if (soon) pool = pool.filter((r) => r.subject_code === soon.subject && (!soon.units.length || soon.units.includes(r.strand)));
+    if (soon) pool = pool.filter((r) => soon.subjects.includes(r.subject_code) && (!(soon.units[r.subject_code] || []).length || soon.units[r.subject_code].includes(r.strand)));
     const rank = (r) => (r.state in RANK ? RANK[r.state] : 5);
     const topics = pool.slice().sort((a, b) => rank(a) - rank(b) || a.lo_id - b.lo_id).slice(0, 6);
-    const why = (r) => (soon ? `For your ${NAMES[soon.subject]} test. ` : "") + (r.state === "again" ? "It is time to check this again." : r.state === "new" ? "You have not tried this yet." : "A topic that needs another look.");
+    const why = (r) => (soon ? `For your ${NAMES[r.subject_code]} test. ` : "") + (r.state === "again" ? "It is time to check this again." : r.state === "new" ? "You have not tried this yet." : "A topic that needs another look.");
     const list = topics.map((r) => ({ kind: r.state === "again" ? "Check again" : "Study", title: r.title, why: why(r), start: { subject: r.subject_code, lo_id: r.lo_id, session_type: r.state === "again" ? "retrieval" : "tutoring" } }));
-    if (o && o.mistakes) list.splice(Math.min(1, list.length), 0, { kind: "Power Up", title: "Crack a mistake", why: (soon ? `For your ${NAMES[soon.subject]} test. ` : "") + "A mix-up to crack next.", nav: "practice" });
+    if (o && o.mistakes) list.splice(Math.min(1, list.length), 0, { kind: "Power Up", title: "Crack a mistake", why: (soon ? `For your ${joinNames(soon.subjects)} test. ` : "") + "A mix-up to crack next.", nav: "practice" });
     return list;
   }
   function pickHtml(o) {
@@ -52,7 +54,7 @@ const Home = (() => {
   function reminderHtml() {
     const out = [];
     for (const t of tests) {
-      const n = daysTo(t.date), name = NAMES[t.subject];
+      const n = daysTo(t.date), name = joinNames(t.subjects);
       if (n === 1 && (t.remind === "before" || t.remind === "both")) out.push(`Reminder: your ${name} test is tomorrow.`);
       if (n === 0 && (t.remind === "morning" || t.remind === "both")) out.push(`Your ${name} test is today.`);
     }
@@ -60,6 +62,7 @@ const Home = (() => {
   }
 
   // ------------------------------------------------------------------ calendar
+  const unitLine = (t) => t.subjects.map((c) => { const u = t.units[c] || []; return (t.subjects.length > 1 ? NAMES[c] + ": " : "") + (u.length ? u.join(", ") : "units not chosen"); }).join(" · ");
   const unitsOf = (code) => strands.filter((s) => s.subject_code === code).map((s) => s.name);
   const testOn = (day) => tests.find((t) => t.date === day);
   function gridHtml() {
@@ -76,16 +79,18 @@ const Home = (() => {
   const chip = (act, v, label, on) => `<button type="button" class="qp-pick" data-home="${act}" data-v="${e(v)}" aria-pressed="${on}">${e(label)}</button>`;
   function panelHtml() {
     if (sel && draft) {
-      const mine = !!testOn(sel), full = !mine && tests.length >= 3, us = unitsOf(draft.subject);
+      const mine = !!testOn(sel), full = !mine && tests.length >= MAXT, none = !draft.subjects.length;
+      const unitBlocks = draft.subjects.map((c) => { const got = draft.units[c] || [];
+        return `<div class="widget-label">${e(NAMES[c])} units</div><div class="cal-chips">${unitsOf(c).map((u) => chip("unit", c + "|" + u, u, got.includes(u))).join("")}${chip("unit", c + "|", "Not sure", !got.length)}</div>`; }).join("");
       return `<div class="cal-panel"><strong>${e(pretty(sel))}${mine ? " · your test" : " · add a test"}</strong>
-        <div class="widget-label">Subject</div><div class="cal-chips">${Object.entries(NAMES).map(([c, n]) => chip("subject", c, n, draft.subject === c)).join("")}</div>
-        <div class="widget-label">Units</div><div class="cal-chips">${us.map((u) => chip("unit", u, u, draft.units.includes(u))).join("")}${chip("unit", "", "Not sure", !draft.units.length)}</div>
+        <div class="widget-label">Subjects · pick one or more</div><div class="cal-chips">${Object.entries(NAMES).map(([c, n]) => chip("subject", c, n, draft.subjects.includes(c))).join("")}</div>
+        ${unitBlocks}
         <div class="widget-label">Remind me</div><div class="cal-chips">${REMIND.map(([v, l]) => chip("remind", v, l, draft.remind === v)).join("")}</div>
-        ${full ? `<p class="subtle">You can add up to 3 tests. Remove one first.</p>` : ""}
-        <div class="cal-row"><button class="btn" data-home="save" ${full ? "disabled" : ""}>Save</button><button class="link-btn" data-home="cancel">Cancel</button>${mine ? `<button class="link-btn" data-home="remove">Remove</button>` : ""}</div></div>`;
+        ${full ? `<p class="subtle">You can add up to ${MAXT} tests. Remove one first.</p>` : none ? `<p class="subtle">Pick at least one subject.</p>` : ""}
+        <div class="cal-row"><button class="btn" data-home="save" ${full || none ? "disabled" : ""}>Save</button><button class="link-btn" data-home="cancel">Cancel</button>${mine ? `<button class="link-btn" data-home="remove">Remove</button>` : ""}</div></div>`;
     }
-    return `<div class="cal-panel"><div class="widget-label">Coming up</div>${tests.length ? tests.map((t) => `<button type="button" class="cal-up" data-home="open" data-v="${t.date}"><b>${e(pretty(t.date))} · ${e(NAMES[t.subject])} test</b>` +
-      `<span class="subtle">${e(t.units.length ? t.units.join(", ") : "Units not chosen")}</span></button>`).join("") : `<p class="subtle">No tests yet. Tap a day to add one.</p>`}</div>`;
+    return `<div class="cal-panel"><div class="widget-label">Coming up</div>${tests.length ? tests.map((t) => `<button type="button" class="cal-up" data-home="open" data-v="${t.date}"><b>${e(pretty(t.date))} · ${e(joinNames(t.subjects))} test</b>` +
+      `<span class="subtle">${e(unitLine(t))}</span></button>`).join("") : `<p class="subtle">No tests yet. Tap a day to add one.</p>`}</div>`;
   }
   function calendarHtml() {
     if (!view) return "";
@@ -106,9 +111,16 @@ const Home = (() => {
     else if (act === "day" || act === "open") {
       const mine = testOn(v);
       if (act === "open") { const d = fromIso(v); view = { y: d.getFullYear(), m: d.getMonth() }; }
-      sel = v; draft = mine ? { ...mine, units: mine.units.slice() } : { date: v, subject: "MATH", units: [], remind: "before" };
-    } else if (act === "subject") draft = { ...draft, subject: v, units: [] };
-    else if (act === "unit") draft = { ...draft, units: !v ? [] : draft.units.includes(v) ? draft.units.filter((u) => u !== v) : draft.units.concat([v]) };
+      sel = v; draft = mine ? JSON.parse(JSON.stringify(mine)) : { date: v, subjects: ["MATH"], units: { MATH: [] }, remind: "before" };
+    } else if (act === "subject") {
+      const on = draft.subjects.includes(v), subjects = Object.keys(NAMES).filter((c) => (c === v ? !on : draft.subjects.includes(c)));
+      const units = {}; subjects.forEach((c) => { units[c] = draft.units[c] || []; });
+      draft = { ...draft, subjects, units };
+    }
+    else if (act === "unit") {
+      const i = v.indexOf("|"), c = v.slice(0, i), u = v.slice(i + 1), got = draft.units[c] || [];
+      draft = { ...draft, units: { ...draft.units, [c]: !u ? [] : got.includes(u) ? got.filter((x) => x !== u) : got.concat([u]) } };
+    }
     else if (act === "remind") draft = { ...draft, remind: v };
     else if (act === "cancel") { sel = null; draft = null; }
     else if (act === "save") { await save(tests.filter((x) => x.date !== draft.date).concat([draft])); sel = null; draft = null; pickAt = 0; }
