@@ -205,13 +205,13 @@ for screen, ready, name in (
         ("curriculum", "document.querySelectorAll('#mapTable tbody tr').length > 0", "02-curriculum"),
         ("practice", "!!document.querySelector('.pu-next') && !!document.querySelector('.pu-meter')", "03-power-up"),
         ("history", "!!document.querySelector('#histList')", "04-history"),
-        ("family", "document.querySelector('#page').textContent.includes('Readiness to move on')", "05-family")):
+        ("family", "document.querySelector('#page').textContent.includes('What your credit bought')", "05-family")):
     js(f"go('{screen}')" if screen == "history" else f"document.querySelector('#side [data-nav={screen}]').click()")
     check(until(lambda: js(ready)), f"{screen} is shown")
     check(not win._right.isVisible(), f"{screen} is drawn by the new screens")
     moves = {"curriculum": "document.querySelectorAll('[data-map-unit]').length > 3",
              "practice": "!!document.querySelector('[data-pu-start]') && !!document.querySelector('[data-pu-manage]')", "history": "!!document.getElementById('timeRoad')",
-             "family": "document.querySelectorAll('#zoomTiles button').length === 3"}
+             "family": "!!document.querySelector('#famShowLevel') && !document.querySelector('#page [data-start], #page [data-preview]')"}
     check(until(lambda: js(moves[screen])), f"{screen} can be explored")
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
