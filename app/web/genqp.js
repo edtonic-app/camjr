@@ -1,11 +1,11 @@
-/* Generate QP (0.57.0): a full practice paper, written live. The paper itself lives in app/core/papers.py; this draws it,
+/* Practice papers, first called Generate QP (0.57.0): a full practice paper, written live. The paper itself lives in app/core/papers.py; this draws it,
    runs the clock and saves what she types. Answers and mark schemes only arrive here once the paper is marked. */
 const GenQP = (() => {
   const e = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const SUBJECTS = ["Maths", "Science", "English"];
   const KEYS = ["²", "³", "√", "π", "×", "÷", "−", "°", "≤", "≥", "≠", "/", "(", ")", "%"];
   const TYPING_FOR = 2000;          // the clock runs again this long after the last key that changed something
-  let home = null, pick = { subject: "Maths", paper: "2" };
+  let home = null, pick = { subject: "Maths", paper: "2" }, only = "";      // only: the subject filter on "Your papers"
   let P = null;                     // the paper on screen, as papers.public() gives it
   let page = "home", cur = 0, err = "", lastKey = 0, lastTick = 0, typing = 0, left = 0, timer = null, saveIn = null, sinceSave = 0;
   let hide = false, calc = null, field = null, ask = "", rv = 0, marking = {}, why = {}, handing = false;
@@ -321,7 +321,7 @@ const GenQP = (() => {
   const marksWord = (n) => `${n} mark${n === 1 ? "" : "s"}`;
 
   function homeHtml() {
-    if (!home) return `<div class="card qp-card"><p>Generate QP couldn't open just now.</p></div>`;
+    if (!home) return `<div class="card qp-card"><p>Practice papers couldn't open just now.</p></div>`;
     const it = chosen(), s = it && it.saved;
     let action;
     if (!it || !it.ready) action = `<p class="subtle">This paper isn't ready yet. It appears here by itself when it is.</p>`;
@@ -333,23 +333,32 @@ const GenQP = (() => {
     else action = `<button class="btn lg qp-main" data-qp="generate">Generate my paper · needs ${it.credits} credits</button>
       <p class="subtle">You're only charged for what the paper actually uses, marking included.</p>
       ${s && s.status === "done" ? `<button class="link-btn" data-qp="continue">See my last result</button>` : ""}`;
-    return `${header("Exam practice", "Generate QP", "A new paper in the shape of the real one. Written for you, timed, and marked at the end.")}
-      <div class="card qp-card"><div class="widget-label">Subject</div>
+    const setup = `<div class="card qp-card qp-setup"><h2>Make a new paper</h2><div class="widget-label">Subject</div>
         <div class="qp-picks">${SUBJECTS.map((n) => `<button type="button" class="qp-pick" data-qp="subject" data-v="${n}" aria-pressed="${n === pick.subject}">${n}</button>`).join("")}</div>
         <div class="widget-label">Paper</div>
         <div class="qp-picks">${["1", "2"].map((n) => `<button type="button" class="qp-pick" data-qp="paper" data-v="${n}" aria-pressed="${n === pick.paper}">Paper ${n}</button>`).join("")}</div>
         ${it && it.ready ? `<div class="qp-facts"><span>50 marks</span><span>${it.minutes} minutes</span><span>${it.calculator ? "Calculator allowed" : "No calculator"}</span><span>Typed answers</span></div>` : ""}
-        <div class="qp-action">${action}</div></div>${pastHtml(it)}`;
+        <div class="qp-action">${action}</div></div>`;
+    return `${header("Exam practice", "Practice papers", "Exam-style papers written for you, timed, and marked at the end.")}
+      <div class="qp-cols">${setup}<div>${yoursHtml()}</div></div>`;
+  }
+  // "Your papers": the ones being sat or marked, then the ones finished (with their marks). Nothing here is a choice to make.
+  function yoursHtml() {
+    const name = (k) => { const x = home.papers.find((p) => p.key === k); return x ? `${x.subject} · Paper ${x.paper}` : k; };
+    const subjectOf = (k) => { const x = home.papers.find((p) => p.key === k); return x ? x.subject : ""; };
+    const show = (sub) => !only || sub === only;
+    const going = home.papers.filter((x) => x.saved && x.saved.status !== "done" && show(x.subject));
+    const done = (home.results || []).filter((r) => show(subjectOf(r.key)));
+    const filter = `<div class="qp-filter" role="group" aria-label="Subject">${["", ...SUBJECTS].map((n) => `<button type="button" class="qp-pick" data-qp="only" data-v="${n}" aria-pressed="${n === only}">${n || "All"}</button>`).join("")}</div>`;
+    const rowGoing = (x) => `<button type="button" class="qp-row-item" data-qp="open" data-v="${x.key}"><span><b>${x.subject} · Paper ${x.paper}</b><span class="subtle block">${x.saved.status === "marking" ? "Handed in. See the marking." : `Question ${x.saved.question} · ${mins(x.saved.left)} min left`}</span></span><span class="btn sm">Continue</span></button>`;
+    const rowDone = (r) => `<button type="button" class="qp-row-item" data-qp="past" data-v="${e(r.id)}" data-k="${e(r.key)}"><span><b>${name(r.key)}</b><span class="subtle block">${day(r.at)} · ${r.minutes} min</span></span><span class="big">${r.score} out of ${r.total}</span></button>`;
+    return `<div class="qp-head"><h2>Your papers</h2>${filter}</div>
+      ${going.length ? `<div class="qp-group"><div class="widget-label">In progress · ${going.length}</div>${going.map(rowGoing).join("")}</div>` : ""}
+      ${done.length ? `<div class="qp-group"><div class="widget-label">Done · ${done.length}</div>${done.map(rowDone).join("")}</div>` : ""}
+      ${going.length || done.length ? "" : `<div class="card qp-card"><p class="subtle">No papers yet. Make one on the left.</p></div>`}`;
   }
   const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  function pastHtml(it) {
-    const rows = it ? (home.results || []).filter((r) => r.key === it.key) : [];
-    if (!rows.length) return "";
-    return `<div class="card qp-card"><div class="widget-label">Papers you've done</div>
-      <div class="qp-past">${rows.map((r) => `<button type="button" data-qp="past" data-v="${e(r.id)}"><span>${day(r.at)}</span><b>${r.score} out of ${r.total}</b><span class="subtle">${r.minutes} min</span></button>`).join("")}</div></div>`;
-  }
-  async function openPast(id) {
-    const key = chosen().key;
+  async function openPast(id, key) {
     let p = await api("qp_peek", { key });
     if (!p || p.id !== id) p = await api("qp_past", { key, id });
     if (p) show(p);
@@ -412,7 +421,7 @@ const GenQP = (() => {
   function markingHtml() {
     return `${header("CamJr practice paper", P.name)}
       <div class="card qp-card">${errBox()}<h2>${P.timed_out ? "Time's up. Your paper is handed in." : "Handed in."}</h2>
-        ${err ? "" : `<p>Marking it now, question by question. This takes a few minutes.</p><p class="subtle">You can leave this page. Come back to Generate QP to see your score.</p>`}
+        ${err ? "" : `<p>Marking it now, question by question. This takes a few minutes.</p><p class="subtle">You can leave this page. Come back to Practice papers to see your score.</p>`}
         <div class="qp-row"><button class="btn" data-qp="home">Back</button></div></div>`;
   }
   const dropped = () => P.questions.map((q, i) => [q, i]).filter(([q]) => q && q.awarded < q.marks || (q && q.remark)).map(([, i]) => i);
@@ -487,7 +496,9 @@ const GenQP = (() => {
       case "paper": pick.paper = v; ask = ""; draw(); break;
       case "generate": t.disabled = true; generate().finally(() => { t.disabled = false; }); break;
       case "continue": enter(chosen().key); break;
-      case "past": openPast(v); break;
+      case "past": openPast(v, t.dataset.k); break;
+      case "open": enter(v); break;
+      case "only": only = v; draw(); break;
       case "ask-new": ask = "new"; draw(); break;
       case "discard-start": discard(chosen().key); break;
       case "cancel": ask = ""; lastTick = Date.now(); draw(); break;

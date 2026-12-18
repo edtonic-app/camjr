@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.63.1"
+APP_VERSION = "0.64.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.64.0": [
+        "Home has a calendar. Tap a day to add a school test: the subject, the units and when to be reminded. Today's pick then stays inside those units.",
+        "Home now suggests one thing to do, with a Swap button for the next best.",
+        "Generate QP is now Practice papers. Making a new paper is on the left; your papers in progress and finished ones, with their marks, are on the right.",
+    ],
     "0.63.1": [
         "The end of a lesson and the list of past lessons no longer show marks. They show what went well and what to practise next.",
     ],

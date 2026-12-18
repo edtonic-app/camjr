@@ -51,7 +51,7 @@ const credits = (paise) => (Math.abs(paise || 0) / 100).toLocaleString("en-IN", 
 
 // ------------------------------------------------------------------ frame
 const SCREENS = {
-  today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", genqp: "Generate QP", history: "Session history",
+  today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", genqp: "Practice papers", history: "Session history",
   family: "For parents", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
 // Sidebar icons: the same line-icon set as the rest of the app (icons.js), not text symbols.
@@ -188,6 +188,7 @@ async function load(screen) {
   const token = ++S.token, stale = () => token !== S.token || S.active !== screen;
   if (screen === "today") {
     const d = await api("today"), o = d && d.curriculum ? await api("overview") : null;
+    if (d && o) await Home.load();
     if (d && !stale()) { S.today = d; S.over = o; renderTop(); put(renderToday(d, o)); }
   } else if (screen === "preparation") {
     const d = await api("progress_view");
@@ -265,23 +266,18 @@ function renderToday(d, o) {
   if (!d.curriculum || !o) return noCurriculum();
   const missing = d.missing_reports ? `<button class="card notice gap-bottom" data-nav="history"><b>${d.missing_reports}</b> session report${d.missing_reports === 1 ? "" : "s"} missing</button>` : "";
   if (!o.started) {
-    return creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
+    const first = creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
       Object.entries(SUBJECT_NAME).map(([code, n]) => `<button class="btn secondary" data-subject="${code}">${subjectIcon(code)} ${n}</button>`).join("") + `</div></article>`;
+    return `<div class="home-cols"><div class="home-main">${first}</div>${Home.calendarHtml()}</div>`;
   }
   const all = o.lessons, shown = S.homeAll ? all : all.slice(0, 3);
-  const next = d.plan.find((p) => !p.done);
   const carry = all.length
     ? `<article class="card gap-bottom"><div class="eyebrow">Carry on</div>${shown.map((u, i) => lessonRow(u, !i)).join("")}` +
       (all.length > 3 ? `<button class="link-btn" data-act="home-all">${S.homeAll ? "Show less" : `All ${all.length} lessons`}</button>` : "") + `</article>`
-    : next
-      ? `<article class="card gap-bottom"><div class="eyebrow">Try this next</div><div class="lesson-row first"><div class="grow"><strong title="${esc(next.code)}">${esc(next.title)}</strong>` +
-        `<span class="subtle block">${esc(SUBJECT_NAME[next.subject_code] || "")} · ${esc(next.kind)}</span></div><button class="btn" data-start="${startData(next)}">Start</button></div></article>`
-      : "";
-  const again = o.mistakes || o.due;
-  const two = `<div class="grid ${again ? "two-col" : ""} gap-bottom"><article class="card line-card"><strong class="grow">Want to study something else?</strong>` +
-    `<button class="btn secondary" data-nav="curriculum">Choose a topic</button></article>` +
-    (again ? `<article class="card line-card"><strong class="grow">${o.mistakes ? "Crack a mistake" : "Go over an old topic"}</strong><button class="btn secondary" data-nav="${o.mistakes ? "practice" : "curriculum"}">${o.mistakes ? "Open Power Up" : "Choose it"}</button></article>` : "") + `</div>`;
-  return creditBanner() + missing + carry + two + updateLine(o.update, o.lesson);
+    : "";
+  // 0.64.0: Today's pick (one thing, with Swap) and the calendar of school tests. "Choose a topic" is the Study menu item.
+  const left = creditBanner() + missing + Home.reminderHtml() + carry + Home.pickHtml(o) + updateLine(o.update, o.lesson);
+  return `<div class="home-cols"><div class="home-main">${left}</div>${Home.calendarHtml()}</div>`;
 }
 
 // ------------------------------------------------------------------ 0.62.0 My progress: four cards, one go-to button
@@ -572,7 +568,7 @@ function weekLine(w) {
 function papersCard(rows) {
   const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const body = rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${day(r.at)}</td><td>${r.score} out of ${r.total}</td><td>${r.minutes} minutes</td></tr>`).join("");
-  return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Generate QP. Marked by the app: practice marks, not Cambridge marks.")}` +
+  return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Practice papers. Marked by the app: practice marks, not Cambridge marks.")}` +
     table(["Paper", "Date", "Score", "Time taken"], body, "No practice paper finished yet.") + `</article>`;
 }
 function renderFamily() {
