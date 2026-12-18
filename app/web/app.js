@@ -262,17 +262,17 @@ function renderToday(d, o) {
   if (!o.started) {
     const first = creditBanner() + missing + `<article class="card pick-subject"><h2>What are you working on?</h2><p class="subtle">Pick a subject. You can change any time.</p><div class="subject-picks">` +
       Object.entries(SUBJECT_NAME).map(([code, n]) => `<button class="btn secondary" data-subject="${code}">${subjectIcon(code)} ${n}</button>`).join("") + `</div></article>`;
-    return `<div class="home-cols"><div class="home-main">${first}</div>${Home.calendarHtml()}</div>`;
+    return first;
   }
   const all = o.lessons, shown = S.homeAll ? all : all.slice(0, 3);
   const carry = all.length
     ? `<article class="card gap-bottom"><div class="eyebrow">Carry on</div>${shown.map((u, i) => lessonRow(u, !i)).join("")}` +
       (all.length > 3 ? `<button class="link-btn" data-act="home-all">${S.homeAll ? "Show less" : `All ${all.length} lessons`}</button>` : "") + `</article>`
     : "";
-  // 0.64.0: Today's pick (one thing, with Swap) and the calendar of school tests. "Choose a topic" is the Study menu item;
+  // 0.64.0: Today's pick (one thing, with Swap). "Choose a topic" is the Study menu item.
   // 0.64.1: the "Your progress updates by itself after 15 answers" line lives on My progress only.
-  const left = creditBanner() + missing + Home.reminderHtml() + carry + Home.pickHtml(o);
-  return `<div class="home-cols"><div class="home-main">${left}</div>${Home.calendarHtml()}</div>`;
+  // 0.64.3: no calendar of school tests on Home.
+  return creditBanner() + missing + carry + Home.pickHtml(o);
 }
 
 // ------------------------------------------------------------------ 0.62.0 My progress: four cards, one go-to button

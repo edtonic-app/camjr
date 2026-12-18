@@ -233,3 +233,11 @@ def test_earlier_questions_go_with_the_request_so_they_are_not_asked_again(env):
     second = power_up_session(db, settings, eid)
     used = lesson_body(db, second, "standard", [])["power_up"]["used"]
     assert used == ["What is 3 squared?"]
+
+
+def test_an_unfinished_power_up_session_is_listed_under_carry_on(env):
+    db, paths, settings = env
+    m, _ = _spot(db)
+    sid = power_up_session(db, settings, m["error_id"])
+    got = web_pages.overview(SimpleNamespace(db=db, settings=settings))
+    assert sid in [x["session_id"] for x in got["lessons"]]

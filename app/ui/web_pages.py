@@ -57,8 +57,6 @@ def overview(ctx) -> dict:
     lessons_ = []
     for u in sessions.unfinished_sessions(db):
         s = sessions.get_session(db, u["session_id"])
-        if s.get("power_error_id"):                   # Power Up is never shown as unfinished: its work comes round again
-            continue
         lessons_.append({"session_id": u["session_id"], "title": lesson_title(db, s)[0],
                          "subject_name": s["subject_name"], "subject_code": s["subject_code"]})
     due = set()

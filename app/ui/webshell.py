@@ -126,14 +126,6 @@ class Bridge(QObject):
         from app.ui import web_api
         return web_api.today(self.ctx)
 
-    def api_school_tests(self):
-        from app.core import school_tests
-        return school_tests.load(self.ctx.settings)
-
-    def api_save_school_tests(self, items):
-        from app.core import school_tests
-        return school_tests.save(self.ctx.settings, items)
-
     def api_learn(self, subject=None):
         from app.ui import web_api
         return web_api.learn(self.ctx, subject)

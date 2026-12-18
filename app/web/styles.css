@@ -955,34 +955,12 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
   --btn: #49331f; --btn-edge: #34230f; --btn-text: #f6ebd0; --go-text: #f6ebd0; --ck: #e9dcbe; --ck-text: #3a2818; --up: #e2d3b2; }
 
 /* ---- Home (0.64.0): Today's pick and the calendar of school tests */
-.home-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-.home-main { min-width: 0; }
-@media (max-width: 1000px) { .home-cols { grid-template-columns: minmax(0, 1fr); } }
 .hm-pick { border: 2px solid var(--accent); }
 .hm-pick-row { display: flex; align-items: center; gap: 20px; }
 .hm-pick h2 { margin: 6px 0 4px; font-size: 26px; }
 .hm-pick p { margin: 0; }
 .hm-kind { background: var(--bg-surface-subtle); color: var(--text-primary); }
 .hm-pick-go { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.cal { padding: 16px; position: sticky; top: 0; max-height: calc(100vh - 96px); overflow-y: auto; }
-.cal .qp-pick { padding: 6px 12px; font-size: 13px; }
-.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.cal-head h2 { margin: 0; font-size: 20px; }
-.cal-nav { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--border-default); background: transparent; color: var(--accent); font-size: 20px; line-height: 1; cursor: pointer; }
-.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
-.cal-week { font-size: 12px; color: var(--text-muted); margin-bottom: 3px; }
-.cal-day { height: 38px; padding: 0; border-radius: 9px; border: 2px solid transparent; background: transparent; color: var(--text-primary); font-size: 14px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
-.cal-day i { font-style: normal; font-size: 8px; height: 8px; }
-.cal-day:hover:not(:disabled) { background: var(--bg-hover); }
-.cal-day:disabled { color: var(--text-muted); opacity: .55; cursor: not-allowed; }
-.cal-day.has { background: var(--bg-surface-subtle); }
-.cal-day.today { border-color: var(--accent); }
-.cal-day.on { background: var(--accent); color: var(--text-inverse); }
-.cal-note { font-size: 12px; margin: 8px 0 0; }
-.cal-panel { border-top: 1px solid var(--border-subtle); margin-top: 12px; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.cal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.cal-row { display: flex; align-items: center; gap: 12px; }
-.cal-up { text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
 /* Practice papers: the setup on the left, the papers on the right */
 .qp-cols { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 1000px) { .qp-cols { grid-template-columns: minmax(0, 1fr); } }
