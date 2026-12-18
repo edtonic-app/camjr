@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.64.1** - Practice papers: making a paper only makes a new one; a paper in progress is continued under Your papers. Home no longer repeats the progress update line; the calendar scrolls so Save stays in reach.
 - **0.64.0** - Home: a calendar for school tests (subject, units, reminder) and one Today's pick with Swap. Generate QP is now Practice papers, with making a paper apart from your papers. Learner app only; no server deploy.
 - **0.63.1** - The end of a lesson and the past-lesson list no longer show marks (Power Up never did).
 - **0.63.0** - New look, colours and type only: two-tone sepia (dark brown side menu, paper pages), serif screen titles, line icons in the side menu, a flat dot on Power Up, a clear answer box in lessons. No wording, items or behaviour changed.

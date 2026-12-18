@@ -327,12 +327,11 @@ const GenQP = (() => {
     if (!it || !it.ready) action = `<p class="subtle">This paper isn't ready yet. It appears here by itself when it is.</p>`;
     else if (ask === "new") action = `<p><strong>Start a new one?</strong> The paper you were doing, and everything you typed in it, will be gone.</p>
       <div class="qp-row"><button class="btn" data-qp="discard-start">Yes, start a new one</button><button class="btn" data-qp="cancel">Keep my paper</button></div>`;
-    else if (s && s.status === "sitting") action = `<button class="btn lg qp-main" data-qp="continue">Continue your paper · Q${s.question}, ${mins(s.left)} min left</button>
-      <button class="link-btn" data-qp="ask-new">Start a new one instead</button>`;
-    else if (s && s.status === "marking") action = `<button class="btn lg qp-main" data-qp="continue">Your paper is handed in · See the marking</button>`;
-    else action = `<button class="btn lg qp-main" data-qp="generate">Generate my paper · needs ${it.credits} credits</button>
-      <p class="subtle">You're only charged for what the paper actually uses, marking included.</p>
-      ${s && s.status === "done" ? `<button class="link-btn" data-qp="continue">See my last result</button>` : ""}`;
+    // Making a paper only ever makes a new one. A paper in progress is continued from "Your papers" on the right.
+    else if (s && s.status === "marking") action = `<p class="subtle">${e(it.subject)} · Paper ${e(it.paper)} is handed in. See the marking under Your papers.</p>`;
+    else action = `${s && s.status === "sitting" ? `<p class="subtle">${e(it.subject)} · Paper ${e(it.paper)} is in progress. Continue it under Your papers. Making a new one replaces it.</p>` : ""}
+      <button class="btn lg qp-main" data-qp="${s && s.status === "sitting" ? "ask-new" : "generate"}">Make my paper · needs ${it.credits} credits</button>
+      <p class="subtle">You're only charged for what the paper actually uses, marking included.</p>`;
     const setup = `<div class="card qp-card qp-setup"><h2>Make a new paper</h2><div class="widget-label">Subject</div>
         <div class="qp-picks">${SUBJECTS.map((n) => `<button type="button" class="qp-pick" data-qp="subject" data-v="${n}" aria-pressed="${n === pick.subject}">${n}</button>`).join("")}</div>
         <div class="widget-label">Paper</div>

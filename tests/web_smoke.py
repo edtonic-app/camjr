@@ -145,7 +145,7 @@ shot("01-home-dark")
 
 # 0.40.0: the one update line, then My progress
 js("S.over.started=true; S.over.update={answers:7,auto:15}; S.over.lesson=true; put(renderToday(S.today,S.over))")
-check(js("document.querySelectorAll('[data-act=update-progress]').length === 1"), "Home offers one Update now")
+check(js("document.querySelectorAll('[data-act=update-progress]').length === 0"), "Home does not repeat Update now: it lives on My progress")
 js("applyTheme('light', false)"); shot("01-home-light")
 # 0.64.0: Today's pick (one thing, with Swap) and the calendar of school tests
 check(js("!!document.querySelector('.hm-pick [data-start], .hm-pick [data-nav]')"), "Today's pick offers one thing to begin")

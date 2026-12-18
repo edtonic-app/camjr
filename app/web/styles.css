@@ -964,7 +964,8 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
 .hm-pick p { margin: 0; }
 .hm-kind { background: var(--bg-surface-subtle); color: var(--text-primary); }
 .hm-pick-go { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.cal { padding: 16px; }
+.cal { padding: 16px; position: sticky; top: 0; max-height: calc(100vh - 96px); overflow-y: auto; }
+.cal .qp-pick { padding: 6px 12px; font-size: 13px; }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .cal-head h2 { margin: 0; font-size: 20px; }
 .cal-nav { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--border-default); background: transparent; color: var(--accent); font-size: 20px; line-height: 1; cursor: pointer; }

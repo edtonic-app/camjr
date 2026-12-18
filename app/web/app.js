@@ -247,12 +247,6 @@ function planList(d, links = true) {
 }
 // ------------------------------------------------------------------ 0.40.0 Home
 const answersWord = (n) => `${n} new answer${n === 1 ? "" : "s"}`;
-/* the line for answers no update has counted yet; nothing to say when there are none */
-function updateLine(u, lesson) {
-  if (!lesson || !u || !u.answers) return "";
-  return `<article class="card gap-bottom line-card"><div class="grow"><strong>${u.auto ? `Your progress updates by itself after ${u.auto} answers` : answersWord(u.answers)}</strong>` +
-    `<span class="subtle block">${u.answers} so far</span></div><button class="btn secondary" data-act="update-progress" title="Your tutor marks your new answers, then your levels are worked out. Uses a little credit.">Update now</button></article>`;
-}
 function creditBanner() {
   const w = S.wallet || {};
   if (!isLow(w)) return "";
@@ -275,8 +269,9 @@ function renderToday(d, o) {
     ? `<article class="card gap-bottom"><div class="eyebrow">Carry on</div>${shown.map((u, i) => lessonRow(u, !i)).join("")}` +
       (all.length > 3 ? `<button class="link-btn" data-act="home-all">${S.homeAll ? "Show less" : `All ${all.length} lessons`}</button>` : "") + `</article>`
     : "";
-  // 0.64.0: Today's pick (one thing, with Swap) and the calendar of school tests. "Choose a topic" is the Study menu item.
-  const left = creditBanner() + missing + Home.reminderHtml() + carry + Home.pickHtml(o) + updateLine(o.update, o.lesson);
+  // 0.64.0: Today's pick (one thing, with Swap) and the calendar of school tests. "Choose a topic" is the Study menu item;
+  // 0.64.1: the "Your progress updates by itself after 15 answers" line lives on My progress only.
+  const left = creditBanner() + missing + Home.reminderHtml() + carry + Home.pickHtml(o);
   return `<div class="home-cols"><div class="home-main">${left}</div>${Home.calendarHtml()}</div>`;
 }
 
