@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.65.0** - For parents is credits and account: recharge amounts, tutor level with a parent switch to hide it, what each top-up bought, links to every charge and Session history.
 - **0.64.3** - Home: the school-test calendar is removed. Carry on lists an unfinished Power Up session.
 - **0.64.2** - Calendar: a test date can cover several subjects, each with its own units (tick as many as you like). Up to six tests.
 - **0.64.1** - Practice papers: making a paper only makes a new one; a paper in progress is continued under Your papers. Home no longer repeats the progress update line; the calendar scrolls so Save stays in reach.

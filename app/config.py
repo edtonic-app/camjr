@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.64.3"
+APP_VERSION = "0.65.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.65.0": [
+        "For parents is now about credit and account. It shows your credit, a Recharge button with amounts, and what each top-up bought: credit used, answers practised and topics she can use.",
+        "You choose the AI tutor level there too, and can hide it from Asha's menu. Hidden, she cannot change it.",
+        "See every charge opens the full Credit usage page, and Session history is one button away. Progress is in My progress.",
+    ],
     "0.64.3": [
         "Home: the calendar of school tests is gone.",
         "Carry on now lists a Power Up session you left unfinished, marked Power Up, with Continue.",

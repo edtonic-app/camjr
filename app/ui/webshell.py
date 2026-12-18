@@ -336,6 +336,8 @@ class Bridge(QObject):
             p._open(self.ctx.paths.root)
         elif name == "log_folder":
             p._open(self.ctx.paths.logs)
+        elif name == "terms":
+            QDesktopServices.openUrl(QUrl("https://edtonic.com/terms"))
         elif name == "account" and p.learner_premium_card is not None:
             p.learner_premium_card.open_account()
         else:
@@ -371,6 +373,7 @@ class Bridge(QObject):
             a = client.account()
             out = {"state": "ok", "balance_paise": a.balance_paise, "blocked": a.blocked,
                    "topup": bool(a.topup.enabled and not a.blocked),
+                   "amounts": [int(x) for x in a.topup.amounts_paise], "min": int(a.topup.min_paise), "max": int(a.topup.max_paise),
                    "recent": [{"at": r.get("at"), "kind": r.get("kind"), "amount": r.get("amount"),
                                "level": r.get("level"), "lesson": r.get("lesson") or r.get("progress"),
                                "progress": bool(r.get("progress"))} for r in a.recent]}
@@ -410,8 +413,11 @@ class Bridge(QObject):
             except Exception as exc:  # noqa: BLE001 - the line is still shown without a name
                 log_error("A lesson's name could not be read", exc)
 
-    def api_topup(self):
+    def api_topup(self, amount_paise=None):
+        """The payment window. With an amount (chosen on For parents) it goes straight to that payment link.
+        The number of topics she can use is noted first, so For parents can show it before and after this top-up."""
         from app.premium.client import PremiumError, client_for
+        from app.ui import web_pages
         from app.ui.premium_learner_ui import TopupDialog
         from app.ui.widgets import run_responsive
         client = client_for(self.ctx)
@@ -421,8 +427,40 @@ class Bridge(QObject):
             raise Notice(str(exc)) from None
         if not account.topup.enabled or account.blocked:
             raise Notice("Topping up isn't available for this account right now.")
-        TopupDialog(self.window, client, account).exec()
+        amount = None
+        if amount_paise is not None:
+            amount = int(amount_paise)
+            if not account.topup.min_paise <= amount <= account.topup.max_paise:
+                raise Notice("That amount can't be topped up.")
+        self._note_topics()
+        dlg = TopupDialog(self.window, client, account)
+        if amount:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: dlg.start(amount))
+        dlg.exec()
         self.api_wallet()
+        return True
+
+    def _note_topics(self):
+        """Remember how many topics she can use now, with the time, for the cost-benefit table (last 20 kept)."""
+        import time
+        from app.ui import web_pages
+        try:
+            n = web_pages.topics_usable(self.ctx.db, __import__("app.premium.progress", fromlist=["x"]).rules(self.ctx.settings))
+        except Exception as exc:  # noqa: BLE001 - the table then shows "not recorded then"
+            log_error("Topics she can use could not be counted", exc)
+            return
+        notes = (self.ctx.settings.get("topup_marks") or [])[-19:]
+        self.ctx.settings.set("topup_marks", notes + [{"t": int(time.time()), "topics": n}])
+
+    def api_topup_view(self, ats):
+        from app.ui import web_pages
+        return web_pages.topup_view(self.ctx, ats if isinstance(ats, list) else [])
+
+    def api_set_show_level(self, show):
+        """A parent's choice: whether the AI tutor level shows in the learner's menu. Hidden, she can't change it."""
+        self.ctx.settings.set("show_tutor_level", bool(show))
+        self.send("shell", self.api_shell())
         return True
 
     def api_set_level(self, level):

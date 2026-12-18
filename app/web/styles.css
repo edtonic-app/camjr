@@ -971,3 +971,8 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
 .qp-filter { display: flex; gap: 6px; flex-wrap: wrap; }
 .qp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .qp-head h2 { margin: 0; }
+
+/* 0.65.0: For parents is credits and account */
+.fam-balance { font-family: "Instrument Serif", Georgia, serif; font-size: 48px; line-height: 1; margin: 6px 0 4px; }
+.usebar { height: 6px; border-radius: 3px; background: var(--bg-subtle, #e9dcbe); margin: 6px 0 4px; }
+.usebar i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }

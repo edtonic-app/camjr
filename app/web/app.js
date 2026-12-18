@@ -99,7 +99,7 @@ function renderSide() {
 }
 function sideTutor() {
   const sh = S.shell || {};
-  if (sh.role === "studio") return "";
+  if (sh.role === "studio" || sh.show_level === false) return "";      // 0.65.0: a parent can hide it under For parents
   const level = sh.tutor_level || "lite";
   return `<div class="tutor-pick"><div class="widget-label">AI tutor</div><div class="seg" role="group" aria-label="Tutor level">` +
     TIERS.map(([id, n]) => `<button type="button" data-level="${id}" aria-pressed="${id === level}">${n}</button>`).join("") + `</div></div>`;
@@ -168,6 +168,7 @@ function showWallet(w) {
   S.wallet = w; renderSide();
   if (S.active === "today" && S.over && was !== isLow(w)) put(renderToday(S.today, S.over));
   if (S.active === "credits") keepScroll(renderCredits);
+  if (S.active === "family") { api("topup_view", { ats: topupRows(w).map((r) => r.at) }).then((v) => { if (v && S.active === "family") { S.fam = Object.assign({}, S.fam, { view: v }); keepScroll(renderFamily); } }); }
 }
 function keepScroll(draw) { const top = $("#view").scrollTop; draw(); $("#view").scrollTop = top; }
 
@@ -205,9 +206,11 @@ async function load(screen) {
     const d = await api("history");
     if (d && !stale()) { S.hist.data = d; renderHistory(); }
   } else if (screen === "family") {
-    const d = await api("family"), tree = d ? await api("curriculum_map") : null;
-    const done = d ? await api("qp_results") : null;
-    if (d && !stale()) { S.family = d; S.tree = tree; S.qpDone = done || []; renderFamily(); }
+    S.famPick = S.famPick || 1000;
+    renderFamily(); loadWallet();
+    const set = await api("settings"), ats = topupRows(S.wallet || {}).map((r) => r.at);
+    const view = await api("topup_view", { ats });
+    if (!stale()) { S.fam = { consent: set ? set.consent : null, view: view || null }; renderFamily(); }
   } else if (screen === "credits") {
     renderCredits(); loadWallet();
   } else if (screen === "help") {
@@ -566,24 +569,72 @@ function papersCard(rows) {
   return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Practice papers. Marked by the app: practice marks, not Cambridge marks.")}` +
     table(["Paper", "Date", "Score", "Time taken"], body, "No practice paper finished yet.") + `</article>`;
 }
+// 0.65.0: For parents is credits and account. No progress here (that is My progress), nothing links into a lesson.
+const rupees = (paise) => "₹" + credits(paise);
+// Oldest credit is spent first, so each top-up shows what was taken from its own credit. Only the latest lines are known:
+// credit that was there before the oldest line is worked out from the balance and counted as carried over.
+function topupRows(w) {
+  const every = (w.recent || []).slice().sort((a, b) => a.at - b.at);
+  const lots = [], carry = (w.balance_paise || 0) - every.reduce((a, r) => a + (r.amount || 0), 0);
+  if (carry > 0) lots.push({ kind: "carry", paise: carry, used: 0 });
+  for (const r of every) {
+    if (r.amount > 0) lots.push({ at: r.at, kind: r.kind, paise: r.amount, used: 0 });
+    else if (r.amount < 0) {
+      let need = -r.amount;
+      for (const l of lots) { const take = Math.min(need, l.paise - l.used); l.used += take; need -= take; if (!need) break; }
+    }
+  }
+  return lots.filter((l) => l.kind === "topup").reverse();
+}
+const FAM_AMOUNTS = [50000, 100000, 200000, 300000];
 function renderFamily() {
-  const d = S.family;
-  const li = (items, empty) => items.length ? `<ul class="bullets">${items.join("")}</ul>` : `<p class="subtle">${empty}</p>`;
-  const rows = (S.familyAll ? d.readiness : d.readiness.slice(0, 12)).map((r) => `<tr><td><button class="link-btn code-tag" data-act="objective-open" data-id="${r.lo_id}" title="${esc(r.title)}">${esc(r.code)}</button></td>` +
-    `<td>${chipS(r.status, r.tone)}</td><td>${esc(r.evidence)}</td><td>${esc(r.independent)}</td><td>${r.gaps}</td><td>${esc(r.next)}</td></tr>`).join("");
-  put(header("A shared view of progress", "For parents", "Practice here, from the same records the learner sees. It is not an exam grade.") +
-    `<article class="card gap-bottom"><h2>The last seven days</h2><p>${weekLine(d.week)}</p><div class="row wrap"><button class="btn secondary sm" data-nav="credits">Credit usage</button><button class="btn secondary sm" data-nav="history">Session history</button></div></article>` +
-    `<article class="card">${cardHead(`Learning overview · Last ${d.days} days`, "", chipS(`${d.sessions} completed or partial session${d.sessions === 1 ? "" : "s"}`))}<p class="subtle">` +
-    `${Object.entries(d.minutes).map(([k, v]) => `${esc(k)}: ${v} minutes`).join(" · ")}. <b>Time spent is descriptive only and is not a measure of achievement.</b></p></article>` +
-    `<div class="grid three-col gap-top"><article class="card">${cardHead("Strengths")}${li(d.strengths.map((s) => `<li><b>${esc(s.subject_name)} · ${esc(s.code)}:</b> ${esc(s.title)} (${esc(s.status)})</li>`), "No topic has a level yet.")}</article>` +
-    `<article class="card">${cardHead("Priority learning gaps")}${li(d.gaps.map((g) => `<li><b>${esc(g.subject_name)} · ${esc(g.code)}:</b> ${esc(g.text)}</li>`), "No evidence-supported gaps recorded.")}</article>` +
-    `<article class="card">${cardHead("Recommended support")}${li(d.support.map((s) => `<li><b>${esc(s.subject_name)}:</b> ${esc(s.text)}</li>`), "Nothing to suggest yet.")}</article></div>` +
-    papersCard(S.qpDone || []) +
-    (S.tree ? Explore.familySlot() : "") +
-    `<article class="card gap-top">${cardHead("Readiness to move on", "Objectives worked on, and the next one in each subject")}` +
-    table(["Objective", "Status", "Evidence", "Independent", "Open gaps", "Next step"], rows, "No evidence yet.") +
-    (d.readiness.length > 12 ? `<button class="btn secondary sm gap-top" data-act="family-all">${S.familyAll ? "Show less" : `Show all ${d.readiness.length}`}</button>` : "") + `</article>`);
-  if (S.tree) Explore.family(S.tree);
+  const w = S.wallet || {}, f = S.fam || {}, v = f.view || null, sh = S.shell || {};
+  const level = sh.tutor_level || "lite", show = sh.show_level !== false;
+  const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const idle = v && v.idle_days !== null && v.idle_days >= 5
+    ? `<div class="card gap-bottom" role="status"><b>No study for ${v.idle_days} days.</b> Your credit is safe and does not expire.</div>` : "";
+  let credit;
+  if (w.state === "off") credit = `<div class="card empty">This computer is not linked to an account.</div>`;
+  else if (w.state === "error") credit = `<div class="card empty">${esc(w.message)}<button class="btn secondary" data-act="wallet">Try again</button></div>`;
+  else if (w.state !== "ok") credit = `<div class="card empty">Checking your credits…</div>`;
+  else {
+    const amounts = (w.amounts && w.amounts.length ? w.amounts : FAM_AMOUNTS);
+    const pick = amounts.includes(S.famPick) ? S.famPick : amounts[Math.min(1, amounts.length - 1)];
+    credit = `<article class="card"><div class="row">${cardHead("Credit", "", isLow(w) ? chipS("Low balance", "warning") : "")}</div>` +
+      `<div class="fam-balance">${rupees(w.balance_paise)}</div><p class="subtle">${w.blocked ? "This account is paused." :
+        isLow(w) ? "Under ₹50, so Asha's menu asks her to tell a parent. Credit never expires." : "Credit never expires."}</p>` +
+      `<div class="filter-bar">${amounts.map((a) => `<button class="tab-btn ${a === pick ? "active" : ""}" data-fam-amt="${a}" aria-pressed="${a === pick}">${rupees(a).replace(".00", "")}</button>`).join("")}</div>` +
+      `<div class="row wrap"><button class="btn" data-act="topup-amt" data-v="${pick}" ${w.topup ? "" : "disabled"}>Recharge ${rupees(pick).replace(".00", "")}</button>` +
+      `<span class="subtle">${w.topup ? "Pay with UPI." : "Top-ups are not switched on just now."}</span></div></article>`;
+  }
+  const level_card = `<article class="card">${cardHead("AI tutor level")}<div class="seg" role="group" aria-label="Tutor level">` +
+    TIERS.map(([id, n]) => `<button type="button" data-level="${id}" aria-pressed="${id === level}">${n}</button>`).join("") + `</div>` +
+    `<p class="subtle">${{ lite: "The lightest tutor. Uses credit slowest.", standard: "In between. Uses credit at a middle rate.", premium: "The strongest tutor. Uses credit fastest." }[level]}</p>` +
+    `<label class="toggle-card"><span><strong>Show the AI tutor level in Asha's menu</strong><small>${show ? "Asha can change the level herself from her menu." : "Asha cannot change the level. It stays on " + esc(tierName(level)) + "."}</small></span>` +
+    `<input type="checkbox" id="famShowLevel" ${show ? "checked" : ""}></label></article>`;
+  const rows = topupRows(w), nowT = v ? v.topics_now : null;
+  const body = rows.map((r, i) => {
+    const key = String(r.at), left = r.paise - r.used, whole = left <= 0;
+    const then = v ? v.topics_then[key] : null;
+    const next = rows[i - 1] ? (v ? v.topics_then[String(rows[i - 1].at)] : null) : nowT;      // rows run newest first
+    const topics = then === null || then === undefined || next === null || next === undefined ? `<b>–</b><div class="subtle">not recorded then</div>`
+      : `<b>${then} → ${next}</b>${i === 0 ? `<div class="subtle">so far</div>` : ""}`;
+    return `<tr><th scope="row"><b>${day(r.at)}</b><div class="subtle">${rupees(r.paise).replace(".00", "")}</div></th>` +
+      `<td>${rupees(r.used).replace(".00", "")} used${whole ? "" : `<div class="usebar"><i style="width:${Math.round(100 * r.used / r.paise)}%"></i></div><div class="subtle">${rupees(left).replace(".00", "")} left</div>`}</td>` +
+      `<td><b>${v ? v.answers[key] : "…"}</b></td><td>${topics}</td></tr>`;
+  }).join("");
+  const bought = `<article class="card">${cardHead("What your credit bought", "Each top-up, newest first. Oldest credit is spent first.")}` +
+    table(["Top-up", "Credit used", "Answers practised", "Topics she can use"], body, w.state === "ok" ? "No top-up in the latest records yet." : "Waiting for your credits.") +
+    `<p class="subtle">Topics she can use: topics where she can use what she knows, before the top-up and now. A top-up made before this version shows “not recorded then”. Only the latest charges are kept, so an old top-up may be missing.</p>` +
+    `<div class="row wrap"><button class="btn secondary sm" data-nav="credits">See every charge</button><button class="btn secondary sm" data-nav="history">Session history</button></div></article>`;
+  const account = `<article class="card">${cardHead("Account")}` +
+    `<p>${f.consent ? `Consent given for <b>${esc(f.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google."}</p>` +
+    `<p class="subtle">Computers linked (up to 3), the parent sign-in and removing a computer are in the account window.</p>` +
+    `<div class="row wrap"><button class="btn secondary sm" data-setting="account">Computers and sign-in… ↗</button></div>` +
+    `<div class="row wrap gap-top"><button class="link-btn" data-setting="privacy">Privacy notice</button><button class="link-btn" data-setting="terms">Terms</button>` +
+    `<button class="link-btn" data-setting="account">Take back consent…</button></div></article>`;
+  put(header("Credits and account", "For parents", "Credit, tutor level and account.") + idle +
+    `<div class="grid two-col">${credit}${level_card}</div><div class="grid two-col gap-top">${bought}${account}</div>`);
 }
 
 // ------------------------------------------------------------------ credit usage
@@ -699,14 +750,14 @@ function renderHelp() {
     helpCard("Student video", "A short tour of your tutor. You can pause or skip it.", "student") +
     helpCard("Parent video", "What your child gets, what you can see and what it costs.", "parent") +
     helpCard("How a lesson works", "Read the question and answer in your own words or with maths. Press <b>Hint</b> for a small clue, <b>I don't know this</b> to be shown how, or <b>New question</b> for a different one. <b>Exit</b> saves your work, and you can carry on later. Your new answers are counted by themselves, or when you press <b>Update now</b>. See how you are doing in <b>My progress</b>.") +
-    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account. <b>For parents</b> shows the last seven days.") +
+    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account. <b>For parents</b> is where you add credit, choose the tutor level and see what each top-up bought.") +
     helpCard("Credits and payments", "Lessons use credit. A stronger tutor uses more for each answer. Credits never expire and cannot be cashed out.") +
     helpCard("Privacy and complaints", "Write to privacy@edtonic.com.") + `</div>`);
 }
 
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-pcard],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-theme-pick],[data-video]");
+  const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-pcard],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-fam-amt],[data-theme-pick],[data-video]");
   if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
@@ -720,7 +771,8 @@ document.addEventListener("click", async (e) => {
     puShow(S.pu.record ? { record: null } : S.pu.kind ? { kind: "" } : { page: "", subject: "" });
     return;
   }
-  if (ds.level) { await api("set_level", { level: ds.level }); return; }
+  if (ds.famAmt) { S.famPick = Number(ds.famAmt); keepScroll(renderFamily); return; }
+  if (ds.level) { await api("set_level", { level: ds.level }); if (S.active === "family") keepScroll(renderFamily); return; }
   if (ds.video) { api("play_video", { kind: ds.video }); return; }
   if (ds.themePick) {
     if ((ds.themePick === "light") !== isLight()) {
@@ -769,6 +821,7 @@ document.addEventListener("click", async (e) => {
     case "session-delete": await api("session_delete", { session_id: Number(ds.id) }); break;
     case "objective-open": await api("objective_open", { lo_id: Number(ds.id) }); break;
     case "family-all": S.familyAll = !S.familyAll; keepScroll(renderFamily); break;
+    case "topup-amt": t.disabled = true; await api("topup", { amount_paise: Number(ds.v) }); t.disabled = false; break;
     case "update": go("settings"); break;
     case "update-install": S.updating = { text: "Starting...", pct: null, busy: true, error: false }; showUpdateBox(); api("install_update"); break;
     case "content": api("open_content"); break;
@@ -808,6 +861,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", async (e) => {
   const ds = e.target.dataset, v = e.target.value;
+  if (e.target.id === "famShowLevel") { await api("set_show_level", { show: e.target.checked }); return; }
   if (ds.range) { S.range = Object.assign({}, S.range || rangeOf("all"), { key: "", [ds.range]: v }); S.ledgerAll = false; keepScroll(renderCredits); }
   else if (ds.change === "hist-subject") { S.hist.subject = v; drawHistory(); }
   else if (ds.change === "hist-status") { S.hist.status = v; drawHistory(); }
@@ -819,6 +873,7 @@ function onEvent(name, payload) {
   let p = null; try { p = payload ? JSON.parse(payload) : null; } catch (e) { p = payload; }
   if (name === "shell") {
     S.shell = p; applyTheme(p.theme, p.high_contrast); renderSide(); renderTop(); showUpdateBox();
+    if (S.active === "family") keepScroll(renderFamily);
     if (S.active === "practice") load("practice"); else Villains.refresh();
   } else if (name === "progress") {
     showProgress(p);

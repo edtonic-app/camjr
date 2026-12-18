@@ -439,6 +439,42 @@ def family(ctx, days: int = 30) -> dict:
             "support": support_, "readiness": readiness}
 
 
+# ------------------------------------------------------------------ credits and account (0.65.0)
+def topics_usable(db, rules=None) -> int:
+    """How many topics she can use now: the topic's reached step is Use or higher (the same states My progress uses)."""
+    cells = preparation.cells(db, rules=rules)
+    return sum(1 for c in cells.values() if c.get("state") in ("use", "strong"))
+
+
+def topup_view(ctx, ats: list) -> dict:
+    """For the parent's cost-benefit table. `ats`: the times (seconds) of the top-ups, in any order.
+    Returns {"answers": {at: n}, "topics_now": n, "topics_then": {at: n or None}}.
+    Answers practised: accepted answers dated from the top-up's day up to the next top-up's day (the latest one runs to today).
+    Topics she can use then: only where this computer noted it when the top-up was made; older ones are None."""
+    from datetime import datetime
+    db = ctx.db
+    ats = sorted({int(a) for a in ats if a})
+    day = lambda at: datetime.fromtimestamp(at).date().isoformat()
+    rows = []
+    for code, _, _ in SUBJECTS:
+        rows += [str(r.get("session_date") or "")[:10] for r in scoring.evidence_rows(db, code)
+                 if r["review_status"] == "accepted" and r.get("lo_id")]
+    answers = {}
+    for i, at in enumerate(ats):
+        lo = day(at)
+        hi = day(ats[i + 1]) if i + 1 < len(ats) else None
+        answers[str(at)] = sum(1 for d in rows if d >= lo and (hi is None or d < hi))
+    snaps = ctx.settings.get("topup_marks") or []
+    then = {}
+    for at in ats:
+        near = [m for m in snaps if 0 <= at - int(m.get("t", 0)) <= 7200]      # noted when Recharge was pressed
+        then[str(at)] = int(near[-1]["topics"]) if near else None
+    last = max((d for d in rows if d), default="")
+    idle = (date.today() - date.fromisoformat(last)).days if last else None
+    return {"answers": answers, "topics_now": topics_usable(db, progress.rules(ctx.settings)), "topics_then": then,
+            "idle_days": idle}
+
+
 # ------------------------------------------------------------------ settings
 def settings_page(ctx) -> dict:
     s = ctx.settings

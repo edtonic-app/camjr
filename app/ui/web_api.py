@@ -119,7 +119,8 @@ def shell(ctx, pending_update=None, pending_content=None) -> dict:
             "role": content.role(ctx.settings), "role_fixed": bool(__import__("app.edition", fromlist=["x"]).fixed_role()),
             "app_name": __import__("app.config", fromlist=["x"]).APP_NAME, "name": _learner_name(ctx), "content_version": c.get("installed_version") or 0,
             "review": review, "show_review": show_review, "update": pending_update, "content": pending_content,
-            "tutor_level": tutor_level(ctx.settings), "learner": lesson_mode(),
+            "tutor_level": tutor_level(ctx.settings), "show_level": ctx.settings.get("show_tutor_level") is not False,
+            "learner": lesson_mode(),
             "backup": (ctx.settings.get("backup") or {}).get("last_success")}
 
 
