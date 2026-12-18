@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.62.1"
+APP_VERSION = "0.63.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.63.0": [
+        "A new look: one warm two-tone style on every screen, with a dark brown side menu, paper-coloured pages, and the same type and buttons everywhere.",
+        "The side menu uses the same line icons as the rest of the app, and the dot on Power Up is now a small flat dot instead of a glowing one.",
+        "In a lesson, the box where you type has a clear border, and the Exit button no longer competes with it. Nothing else has moved.",
+    ],
     "0.62.1": [
         "My progress now looks as designed: serif headings, thin step bars with the counts under them, and a Details arrow on each card.",
     ],

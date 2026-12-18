@@ -191,7 +191,7 @@ const Villains = (() => {
 
   const css = document.createElement("style");
   css.textContent = `
-.nav .vl-dot{margin-left:auto;width:9px;height:9px;border-radius:50%;background:#e4405f;box-shadow:0 0 8px #e4405f}
+.nav .vl-dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--accent-warm,var(--accent));flex:none}
 .vl-badge{display:flex;align-items:center;gap:8px;width:100%;margin-top:10px;padding:8px 12px;border-radius:999px;border:1px solid #b0815066;background:#b0815014;font:inherit;color:inherit;cursor:pointer}
 .vl-badge small{margin-left:auto;opacity:.7}
 #vl-sheet{position:fixed;inset:0;z-index:900;background:#0008;display:grid;place-items:center;padding:20px}

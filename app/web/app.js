@@ -54,7 +54,9 @@ const SCREENS = {
   today: "Home", preparation: "My progress", curriculum: "Study", practice: "Power Up", genqp: "Generate QP", history: "Session history",
   family: "For parents", credits: "Credit usage", help: "Help", settings: "Settings", review: "Review", library: "Library",
 };
-const GLYPH = { genqp: "▣", today: "◫", preparation: "▦", curriculum: "⌘", practice: "◈", history: "◷", family: "◉", credits: "◎", help: "?", settings: "⚙", review: "✓", library: "▤" };
+// Sidebar icons: the same line-icon set as the rest of the app (icons.js), not text symbols.
+const NAV_ICON = { genqp: "doc", today: "home", preparation: "progress", curriculum: "learn", practice: "bolt", history: "clock", family: "users", credits: "wallet", help: "help", settings: "gear", review: "review", library: "library" };
+const GLYPH = new Proxy({}, { get: (_, k) => ic(NAV_ICON[k] || "hash", 18, 1.7) });
 const SUBJECT_GLYPH = { MATH: "Σ", ENG: "Aa", SCI: "⚗" };
 const LEGACY = ["review", "library"];
 // "Ed" bold, "tonic" light, so the d and t stay apart; addresses are left as typed

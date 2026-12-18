@@ -1,3 +1,4 @@
+@font-face { font-family: "Instrument Serif"; src: url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
 /* The lesson screen: light or dark as the learner chose (0.23.0); the tutor's words sit on the open
    canvas, everything to study sits in the notebook. */
 :root {
@@ -8,8 +9,8 @@
   --mono: "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
 }
 :root { --panel: #111a2c; --side: #111a2c; --good: #7ae2b8; --tint: rgba(99,164,255,.14); --soft: #dbe6f8; --passage: #dbe6f8; --ink: #ffb4a2; --mark: rgba(255,214,64,.34); }
-body.light { --bg: #f0e4cc; --panel: #f9f1de; --side: #f9f1de; --line: #e0cfa9; --line2: #a98f60; --text: #3a2b18; --text2: #55432a; --muted: #6f5b3e;
-  --cyan: #8a4b12; --amber: #744a04; --good: #3f5a1e; --tint: rgba(138,75,18,.12); --soft: #3a2b18; --passage: #3a2b18; --ink: #8f2a1c; --mark: rgba(214,150,0,.36); }
+body.light { --bg: #dfcfb1; --panel: #f3ead5; --side: #f3ead5; --line: #cdb992; --line2: #8f764f; --text: #3a2818; --text2: #4f3a24; --muted: #5a4129;
+  --cyan: #49331f; --amber: #8a4b12; --good: #3f5a1e; --tint: rgba(73,51,31,.10); --soft: #3a2818; --passage: #3a2818; --ink: #8f2a1c; --mark: rgba(214,150,0,.36); }
 body.light::before { display: none; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
@@ -429,7 +430,7 @@ body.light .notebook::before { display: none; }
 .composer-row .box-btn { height: 46px; padding: 0 14px; }
 .composer-row .icon-btn { height: 40px; }
 .composer-row .divider { display: block; width: 2px; height: 34px; background: var(--line2); margin: 0 2px; }
-.composer-row .box-btn.exit { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 96px; border: 2px solid var(--cyan); color: var(--cyan); font-weight: 700; }
+.composer-row .box-btn.exit { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 96px; border: 1px solid var(--line2); color: var(--text2); font-weight: 600; }
 .box-btn.exit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .box-btn.exit.done { box-shadow: 0 0 0 4px var(--tint); }
 .box-btn.exit[data-tip]::after { left: auto; right: 0; transform: none; }
@@ -474,3 +475,11 @@ body.light .notebook::before { display: none; }
 .with-work { display: flex; align-items: center; gap: 6px; padding: 0 12px; color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .with-work[hidden] { display: none; }
 .with-work input { width: 15px; height: 15px; margin: 0; accent-color: var(--bg); }
+
+/* 0.62.0: the tutor's words in the serif; the answer box is the one clear place to type */
+.voice-text { font-family: "Instrument Serif", Georgia, serif; }
+body.light .composer { border: 2px solid var(--cyan); background: var(--panel); box-shadow: 0 8px 22px rgba(60,40,20,.14); }
+body.light .box-btn.send { color: #f6ebd0; }
+body.light .box-btn.send:hover:not(:disabled) { color: #f6ebd0; }
+body.light .tools button[aria-pressed="true"] { background: var(--cyan); color: #f6ebd0; border-color: var(--cyan); }
+#endTitle { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 2.6rem; letter-spacing: -.012em; }

@@ -1,5 +1,7 @@
 // Line icons (24px, stroke). Generated from the design source; keep in step with app/ui/icons.py.
 window.ICONS = {
+"users": "<circle cx=\"9\" cy=\"9\" r=\"3.2\"/><path d=\"M3.5 19c.4-3.2 2.6-5 5.5-5s5.1 1.8 5.5 5\"/><path d=\"M15.5 6.2a3 3 0 0 1 0 5.6\"/><path d=\"M17 14.3c2 .5 3.2 2.2 3.5 4.7\"/>",
+"help": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M9.6 9.6a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.8\"/><path d=\"M12 16.6h.01\"/>",
 "wallet": "<rect x=\"4\" y=\"6\" width=\"16\" height=\"13\" rx=\"2.5\"/><path d=\"M4 10h16\"/><path d=\"M15.5 14.5h1\"/>",
 "home": "<path d=\"M4 11.5 12 5l8 6.5\"/><path d=\"M6.5 10v9h11v-9\"/>",
 "learn": "<path d=\"M4 6.5c2.6-1.2 5.3-1.2 8 0v12c-2.7-1.2-5.4-1.2-8 0z\"/><path d=\"M12 6.5c2.7-1.2 5.4-1.2 8 0v12c-2.6-1.2-5.3-1.2-8 0\"/>",
