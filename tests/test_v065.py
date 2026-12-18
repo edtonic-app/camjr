@@ -43,3 +43,9 @@ def test_shell_says_whether_the_level_shows(env):
     assert settings.get("show_tutor_level") is not False
     settings.set("show_tutor_level", False)
     assert settings.get("show_tutor_level") is False
+
+
+def test_the_app_reads_every_top_up_from_the_server():
+    from app.premium.client import Account
+    assert Account("S", 100).topups is None
+    assert "Array.isArray(w.topups)" in web("app.js")

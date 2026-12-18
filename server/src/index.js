@@ -342,6 +342,23 @@ async function hello(request, env) {
 
 const HISTORY_LINES = 500;       // lines of credit history the app can filter by date (0.26.0)
 
+// 0.65.0: every top-up the account ever made, newest first, with how much of it is spent. The oldest credit is spent
+// first, so a top-up's spend is what the total spent reaches into it. This does not depend on the 500 history lines above.
+async function topupLots(db, accountId) {
+  const spent = (await db.prepare("SELECT COALESCE(SUM(-amount), 0) AS n FROM ledger WHERE account_id = ? AND amount < 0 AND status != 'released'")
+    .bind(accountId).first()).n;
+  const credits = (await db.prepare("SELECT at, kind, amount FROM ledger WHERE account_id = ? AND amount > 0 AND status != 'released' ORDER BY id")
+    .bind(accountId).all()).results;
+  let before = 0;
+  const out = [];
+  for (const c of credits) {
+    const used = Math.max(0, Math.min(c.amount, spent - before));
+    before += c.amount;
+    if (c.kind === 'topup') out.push({ at: c.at, amount: c.amount, used });
+  }
+  return out.reverse();
+}
+
 async function me(request, env) {
   const watch = stopwatch();
   const acc = await accountFromRequest(request, env);
@@ -357,13 +374,14 @@ async function me(request, env) {
     + "ELSE 'r' || id END ORDER BY MAX(id) DESC LIMIT " + HISTORY_LINES)
     .bind(acc.id).all();
   watch.mark('history');
+  const topups = await topupLots(env.DB, acc.id);
   const st = await studentState(env.DB, acc.id);
   // 0.26.0: which model answers each subject, for the app's "About the tutor" note
   const levels = publicLevels(settings).map((p) => ({ ...p, models: Object.fromEntries(
     p.subjects.map((s) => [s, modelFor(settings.levels.find((l) => l.id === p.id), s)])) }));
   const blocked = await isBlocked(env.DB, acc.id);
   watch.mark('state');
-  return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results,
+  return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results, topups,
     blocked, topup: topupInfo(settings, env),
     progress: { suggest: settings.progress_suggest, auto: settings.progress_auto, level_min: settings.level_min,
       level_pass: settings.level_pass, level_keep: settings.level_keep, level_half_days: settings.level_half_days },

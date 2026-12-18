@@ -73,6 +73,7 @@ class Account:
     student: str = ""          # the child's first name
     consent: str = "active"    # none, agreed, active, withdrawn
     progress: dict = field(default_factory=dict)      # 0.39.0: {suggest, auto} answers for Update my progress
+    topups: list | None = None     # 0.65.0: every top-up, newest first: {at, amount, used}. None from a server that does not send it
 
     @property
     def premium(self) -> bool:
@@ -279,7 +280,7 @@ class PremiumClient:
         return Account(d["account"], int(d.get("balance_paise") or 0), _levels(d.get("levels")), False,
                        list(d.get("recent") or []), topup, bool(d.get("blocked")), bool(d.get("linked", True)),
                        str((d.get("student") or {}).get("first_name") or ""), str(d.get("consent") or "active"),
-                       dict(d.get("progress") or {}))
+                       dict(d.get("progress") or {}), list(d["topups"]) if isinstance(d.get("topups"), list) else None)
 
     def menu(self, have: int = 0) -> dict:
         """0.32.0: {version, menu} - the published topic list; {version, unchanged: True} when `have` is current."""

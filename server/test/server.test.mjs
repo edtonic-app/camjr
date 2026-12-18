@@ -944,6 +944,24 @@ test('lessons: the learner sees one charge for each lesson; a progress update is
   assert.ok(me.recent.some((x) => x.lesson === 'S9-MATH-ONE' && x.amount === -12));
 });
 
+test('me: every top-up with how much of it is spent, oldest credit first, past the history lines (0.65.0)', async () => {
+  const a = await enroll(hex('win-TOPLOT'), hex('board-TOPLOT'));
+  const db = await mf.getD1Database('DB');
+  const acct = a.data.account;
+  const have = (await db.prepare('SELECT COALESCE(SUM(amount), 0) AS n FROM ledger WHERE account_id = ? AND amount > 0').bind(acct).first()).n;
+  const add = (at, kind, amount) => db.prepare("INSERT INTO ledger (account_id, at, kind, amount, status) VALUES (?, ?, ?, ?, 'done')").bind(acct, at, kind, amount).run();
+  await add(1000, 'topup', 10000);
+  for (let i = 0; i < 600; i++) await add(2000 + i, 'chat', -10);          // more lines than the history keeps
+  await add(5000, 'topup', 20000);
+  await add(6000, 'chat', -7000);
+  const spent = 600 * 10 + 7000;
+  const me = (await call('/v1/me', { token: a.data.token })).data;
+  assert.ok(me.recent.length <= 500);
+  const first = Math.max(0, Math.min(10000, spent - have));
+  const second = Math.max(0, Math.min(20000, spent - have - 10000));
+  assert.deepEqual(me.topups, [{ at: 5000, amount: 20000, used: second }, { at: 1000, amount: 10000, used: first }]);
+});
+
 const studio = (path, { method = 'GET', body, token, admin } = {}) => call(`/v1/studio/${path}`, { method, body, token, admin });
 async function studioSignIn(email) {
   const pollKey = 'k' + randomBytes(24).toString('hex');

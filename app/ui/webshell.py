@@ -378,6 +378,7 @@ class Bridge(QObject):
                                "level": r.get("level"), "lesson": r.get("lesson") or r.get("progress"),
                                "progress": bool(r.get("progress"))} for r in a.recent]}
             out["rules"] = a.progress
+            out["topups"] = a.topups
             out["recent"] = by_session(out["recent"])
         except PremiumError as exc:
             out = {"state": "error", "message": str(exc)}

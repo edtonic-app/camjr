@@ -571,9 +571,11 @@ function papersCard(rows) {
 }
 // 0.65.0: For parents is credits and account. No progress here (that is My progress), nothing links into a lesson.
 const rupees = (paise) => "₹" + credits(paise);
-// Oldest credit is spent first, so each top-up shows what was taken from its own credit. Only the latest lines are known:
-// credit that was there before the oldest line is worked out from the balance and counted as carried over.
+// Oldest credit is spent first, so each top-up shows what was taken from its own credit. The server works this out from the whole
+// ledger. From an older server only the latest lines are known, and credit before the oldest line is counted as carried over.
 function topupRows(w) {
+  // 0.65.0: the server sends every top-up with what is spent of it; an older server does not, so the latest lines are used
+  if (Array.isArray(w.topups)) return w.topups.map((t) => ({ at: t.at, paise: t.amount, used: t.used }));
   const every = (w.recent || []).slice().sort((a, b) => a.at - b.at);
   const lots = [], carry = (w.balance_paise || 0) - every.reduce((a, r) => a + (r.amount || 0), 0);
   if (carry > 0) lots.push({ kind: "carry", paise: carry, used: 0 });
@@ -625,7 +627,7 @@ function renderFamily() {
   }).join("");
   const bought = `<article class="card">${cardHead("What your credit bought", "Each top-up, newest first. Oldest credit is spent first.")}` +
     table(["Top-up", "Credit used", "Answers practised", "Topics she can use"], body, w.state === "ok" ? "No top-up in the latest records yet." : "Waiting for your credits.") +
-    `<p class="subtle">Topics she can use: topics where she can use what she knows, before the top-up and now. A top-up made before this version shows “not recorded then”. Only the latest charges are kept, so an old top-up may be missing.</p>` +
+    `<p class="subtle">Topics she can use: topics where she can use what she knows, before the top-up and now. A top-up made before this version shows “not recorded then”. </p>` +
     `<div class="row wrap"><button class="btn secondary sm" data-nav="credits">See every charge</button><button class="btn secondary sm" data-nav="history">Session history</button></div></article>`;
   const account = `<article class="card">${cardHead("Account")}` +
     `<p>${f.consent ? `Consent given for <b>${esc(f.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google."}</p>` +
