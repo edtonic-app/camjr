@@ -52,6 +52,12 @@ def test_an_update_counts_the_answers_and_the_lesson_carries_on(env, qapp, monke
     assert cells and any(c["tried"] for c in cells.values())
     mine = [t for s in web_pages.preparation_map(ctx)["subjects"] for u in s["units"] for t in u["topics"] if t["session_id"]]
     assert mine and mine[0]["session_id"] == new
+    view = web_pages.progress_view_data(ctx)                      # 0.62.0: the four cards, for all subjects and for each
+    assert view["order"] == ["all", "MATH", "ENG", "SCI"] and view["has"] and view["blocks"]["all"]["started"] >= 1
+    assert sum(view["blocks"]["all"]["stages"]) == view["blocks"]["all"]["started"]
+    assert set(view["blocks"]["all"]["act"]) >= {"answers", "days", "weeks", "villains", "caught", "rounds", "won", "papers"}
+    web_pages.remember_steps(ctx)                                 # an update keeps the steps, so the next one can say what moved
+    assert ctx.settings.get("steps_before")
     home = web_pages.overview(ctx)
     assert home["update"] == {"answers": 2, "auto": 15} and home["lessons"][0]["session_id"] == new
 

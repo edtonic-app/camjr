@@ -148,15 +148,44 @@ js("S.over.started=true; S.over.update={answers:7,auto:15}; S.over.lesson=true; 
 check(js("document.querySelectorAll('[data-act=update-progress]').length === 1"), "Home offers one Update now")
 js("applyTheme('light', false)"); shot("01-home-light"); js("applyTheme('dark', false)")
 js("go('preparation')")
-check(until(lambda: js("document.querySelectorAll('.subject-card').length === 3 && document.querySelectorAll('.sq').length > 10")),
-      "My progress shows three subjects and a square for each topic")
-check(js("document.querySelectorAll('.prep-cell').length >= 4"), "the opened unit shows its levels")
+check(until(lambda: js("!!document.querySelector('.pv-card') || !!document.querySelector('#page .card')")), "My progress is shown")
 check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), "My progress does not scroll sideways")
 shot("01b-progress-dark")
 js("applyTheme('light', false)"); shot("01c-progress-light")
-js("document.querySelector('[data-act=meanings]').click()")
-check(until(lambda: js("document.querySelectorAll('.meaning-row').length === 7")), "the colours are explained")
-shot("01e-meanings"); js("closeModal()")
+SAMPLE = """(function(){
+  const blk = (label, go) => ({label, total: 41, started: 21, stages: [3, 6, 5, 4, 3], solve: 7, moved: 2,
+    topics: [{title: "Pythagoras' theorem", tag: "Maths", word: "Solve questions", step: 3, flag: "revise"}, {title: "Fractions", tag: "Maths", word: "Know the facts", step: 1, flag: "up"}],
+    revise: [{lo_id: 1, title: "Pythagoras' theorem", tag: "Maths", flag: "revise", text: "You reached this step before."}, {lo_id: 2, title: "Fractions", tag: "Maths", flag: "early", text: "Too few answers so far to say."}],
+    revise_count: 1, next: "Pythagoras' theorem",
+    kinds: [{kind: "method", label: "Missing method steps", n: 4, word: "Most often"}, {kind: "calculation", label: "Small calculation slips", n: 2, word: "Sometimes"}],
+    slip_head: "Missing method steps cost you the most marks.",
+    lengths: [{label: "Short questions", n: 1, word: "Rarely"}, {label: "Longer questions", n: 4, word: "Most often"}],
+    where: [{label: "Fractions", n: 3, word: "Often"}],
+    act: {answers: 62, days: 9, weeks: [{answers: 10, days: 2}, {answers: 20, days: 3}, {answers: 12, days: 2}, {answers: 20, days: 2}], last: "yesterday", villains: 6, caught: 4, rounds: 0, won: 0, papers: 1},
+    by_subject: [{label: "Maths", started: 9, total: 15, solve: 3, moved: 1}, {label: "English", started: 6, total: 13, solve: 2, moved: 1}, {label: "Science", started: 6, total: 13, solve: 2, moved: 0}],
+    go: go ? {lo_id: 1, subject: "MATH", label: "Revise Pythagoras' theorem", session_type: "retrieval"} : null});
+  S.prep = {order: ["all", "MATH", "ENG", "SCI"], names: {all: "All subjects", MATH: "Maths", ENG: "English", SCI: "Science"},
+    blocks: {all: blk("All subjects", true), MATH: blk("Maths", true), ENG: blk("English", true), SCI: blk("Science", false)},
+    rank: "Rookie", has: true, update: {answers: 7, auto: 15}, lesson: true};
+  S.pSubject = "all"; S.pCard = ""; renderPreparation();
+})()"""
+js(SAMPLE)
+check(js("document.querySelectorAll('.pv-card').length === 4"), "My progress draws four cards")
+check(js("document.querySelectorAll('[data-psubject]').length === 4"), "My progress has All subjects, Maths, English, Science")
+check(js("!document.querySelector('#page [data-nav], #page [data-preview], #page [data-act=resume]')"), "My progress links to no other screen")
+check(js("document.querySelectorAll('#page [data-start]').length === 1 && !!document.querySelector('.pv-go')"), "one go-to button")
+check(js("var l=document.querySelector('#page').lastElementChild; l.classList.contains('pv-go')"), "the go-to button is the last thing on the page")
+check(js("document.querySelector('.pv-update [data-act=update-progress]') !== null && !/[%]|!/.test(document.querySelector('#page').textContent)"), "an Update now line, and no percentages or exclamation marks")
+check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), "My progress does not scroll sideways")
+shot("01b-progress-dark"); js("applyTheme('light', false)"); shot("01c-progress-light")
+for k in ("far", "revise", "marks", "activity"):
+    js(f"document.querySelector('[data-pcard={k}]').click()")
+    check(until(lambda: js("document.querySelectorAll('.pv-card.open').length === 1 && !!document.querySelector('.pv-card.open .pv-body')")), f"the {k} card opens in place")
+    check(js("!document.querySelector('.pv-body [data-nav], .pv-body [data-start]')"), f"the {k} card has no links out")
+    shot(f"01e-progress-{k}")
+js("document.querySelector('[data-psubject=SCI]').click()")
+check(until(lambda: js("document.querySelector('[data-psubject=SCI]').getAttribute('aria-pressed') === 'true' && !document.querySelector('.pv-go')")), "a subject tab changes the cards")
+js("applyTheme('dark', false)")
 js("showProgress({state:'busy'})"); shot("01d-updating"); js("showProgress({state:'failed',message:'x'}); applyTheme('dark', false)")
 
 for screen, ready, name in (
@@ -174,13 +203,6 @@ for screen, ready, name in (
     check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), f"{screen} does not scroll sideways")
     shot(name)
 
-js("go('preparation')")
-until(lambda: js("!!document.querySelector('[data-psubject=SCI]')"))
-check(js("!document.querySelector('#page [data-preview], #page [data-start], #page [data-act=resume], #page [data-act=start-again]')"),
-      "My progress has no lesson links")
-check(js("!!document.querySelector('#page [data-nav=practice]') && !document.querySelector('[data-act=suggested]')"),
-      "My progress leads to Power Up, and no screen offers Open learning session")
-
 js("document.querySelector('#side [data-nav=practice]').click()")
 until(lambda: js("!!document.querySelector('[data-pu-start]')"))
 js("document.querySelector('[data-pu-manage]').click()")
@@ -196,22 +218,6 @@ shot("03c-power-up-record")
 js("applyTheme('light', false)"); shot("03d-power-up-record-light")
 js("document.querySelector('#side [data-nav=practice]').click()")
 until(lambda: js("!!document.querySelector('.pu-next')")); shot("03e-power-up-light"); js("applyTheme('dark', false)")
-js("go('preparation')")
-until(lambda: js("!!document.querySelector('[data-psubject=SCI]')"))
-js("document.querySelector('[data-psubject=SCI]').click()")
-check(until(lambda: js("document.querySelector('[data-psubject=SCI]').getAttribute('aria-pressed') === 'true'")), "a subject card opens that subject")
-js("document.querySelectorAll('[data-punit]')[1].click()")
-check(until(lambda: js("document.querySelectorAll('[data-punit]')[1].getAttribute('aria-pressed') === 'true'")), "a unit opens its topics")
-
-# 0.40.0: the second views of My progress
-js("go('preparation')")
-until(lambda: js("!!document.querySelector('#more-route')"))
-check(js("document.querySelector('#more-route .more-body').hidden"), "the route waits until asked for")
-js("document.querySelector('#more-route [data-more]').click()")
-check(until(lambda: js("!document.querySelector('#more-route .more-body').hidden && !!document.getElementById('routeRoad').textContent")),
-      "the route opens")
-check(js("!!document.querySelector('#more-week') && !!document.querySelector('#more-lists') && !!document.querySelector('[data-nav=history]')"),
-      "this week, the topic lists and past lessons are there")
 from test_recount import _lesson  # noqa: E402 - a finished lesson, so there is a session to open
 
 _lesson(db, settings)

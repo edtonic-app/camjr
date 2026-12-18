@@ -224,9 +224,23 @@ def next_answer(paths, today: str | None = None) -> dict | None:
             s["done"] += 1
             if won:
                 s["xp"] += r["xp"]
+            played = s.setdefault("played", {}).setdefault(str(r.get("subject") or ""), {"rounds": 0, "won": 0})
+            played["rounds"] += 1                      # 0.62.0: My progress counts rounds played and won from here on
+            played["won"] += 1 if won else 0
             _write(_path(paths), s)
             return {"over": {"won": won, "pens": r["pens"], "xp": r["xp"] if won else 0, "more": s["done"] < PER_DAY}}
         r["i"] += 1
         r["marked"] = None
         _write(_path(paths), s)
         return _screen(r)
+
+
+def played(paths) -> dict[str, dict]:
+    """Rounds played and won, by subject code, since 0.62.0. Earlier rounds were not counted."""
+    out = {}
+    for code, v in ((_read(_path(paths)).get("played")) or {}).items():
+        try:
+            out[str(code)] = {"rounds": max(0, int(v.get("rounds") or 0)), "won": max(0, int(v.get("won") or 0))}
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return out
