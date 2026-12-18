@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.63.1** - The end of a lesson and the past-lesson list no longer show marks (Power Up never did).
 - **0.63.0** - New look, colours and type only: two-tone sepia (dark brown side menu, paper pages), serif screen titles, line icons in the side menu, a flat dot on Power Up, a clear answer box in lessons. No wording, items or behaviour changed.
 - **0.62.1** - My progress now matches the approved mock (look only; same data). Learner app only; no server deploy.
 - **0.62.0** - My progress rebuilt: four cards (How far I have got, Topics to revise, Where I lose marks, My activity), All subjects or one subject, each opens in place, plain words and no marks. One go-to button at the end. Update line kept. Mark Hunter now counts rounds played and won (from this version). `app/core/progress_view.py`, `web_pages.progress_view_data`. Learner app only; no server deploy.

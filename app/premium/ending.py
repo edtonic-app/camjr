@@ -40,8 +40,8 @@ def done(summary: dict, topic: str) -> dict:
         note = ("One answer couldn't be marked, so it doesn't count." if waiting == 1 else
                 f"{waiting} answers couldn't be marked, so they don't count.")
     return {"kind": "done", "title": ("Nice work." if out_of and got / out_of >= 0.6 else "Lesson done."),
-            "topic": topic, "score": f"{got:g} / {out_of:g}" if out_of else "",
-            "meta": " \u00b7 ".join((["marks"] if out_of else []) + parts),
+            "topic": topic, "score": "",   # no marks on the student's end screen (owner, 18 Dec)
+            "meta": " \u00b7 ".join(parts),
             "good": _for_student(summary.get("student_well")), "practise": _for_student(summary.get("student_next")),
             "note": note,   # never "strengths"/"gaps": those are notes about the student, for the adult
             "buttons": [{"id": "again", "label": "Start another lesson", "primary": True},

@@ -568,8 +568,8 @@ lesson_shot("13-end-saving")
 view.ending(ending.done({"objectives": [{"awarded": 6, "available": 8}], "minutes": 20,
                          "student_well": "You spotted the longest side and squared correctly. <b>x</b>",
                          "student_next": "Next, find a shorter side, where you subtract."}, "Maths · Pythagoras"))
-check(until(lambda: run_js("document.querySelector('#endScore b').textContent === '6 / 8' && !document.querySelector('#endCards b')")),
-      "the summary shows the marks, and the tutor's words stay text")
+check(until(lambda: run_js("document.querySelector('#endScore b').textContent === '' && !/\\d+ ?\\/ ?\\d+/.test(document.querySelector('#ending').innerText) && !/marks/i.test(document.querySelector('#ending').innerText) && !document.querySelector('#endCards b')")),
+      "the summary shows no marks, and the tutor's words stay text")
 lesson_shot("14-end-summary")
 run_js("document.querySelector('#endButtons .primary').click()")
 check(until(lambda: picked == ["again"]), "a button on the summary reaches the app")

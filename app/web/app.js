@@ -521,7 +521,7 @@ function recap(s) {
   const chat = d.chat.length ? `<details class="codes"><summary>Chat transcript</summary><div class="chat">${d.chat.map((m) => `<p class="${m.who}"><b>${m.who === "you" ? "You" : "Tutor"}</b><span>${esc(m.text)}</span></p>`).join("")}</div></details>`
     : `<p class="subtle">No chat is saved for this session.</p>`;
   return `<div class="recap">${parts || `<p class="subtle">No summary is saved for this session.</p>`}` +
-    `${d.available ? `<p class="subtle">Marks counted: ${+d.awarded.toFixed(1)} of ${+d.available.toFixed(1)}</p>` : ""}${chat}` +
+    `${chat}` +
     `<details class="codes"><summary>Curriculum details</summary>${d.objectives.map((o) => `<p><span class="code-tag">${esc(o.code)}</span> ${esc(o.text)}</p>`).join("")}<p>Session reference <span class="code-tag">${esc(d.ref)}</span></p></details>` +
     `<div class="row wrap"><button class="btn secondary sm" data-act="session-open" data-id="${s.session_id}">Open</button>` +
     `<button class="btn secondary sm" data-act="session-delete" data-id="${s.session_id}" aria-label="Delete session ${esc(s.ref)}">Delete</button></div></div>`;
