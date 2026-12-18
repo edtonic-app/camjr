@@ -174,7 +174,7 @@ check(js("document.querySelectorAll('.pv-card').length === 4"), "My progress dra
 check(js("document.querySelectorAll('[data-psubject]').length === 4"), "My progress has All subjects, Maths, English, Science")
 check(js("!document.querySelector('#page [data-nav], #page [data-preview], #page [data-act=resume]')"), "My progress links to no other screen")
 check(js("document.querySelectorAll('#page [data-start]').length === 1 && !!document.querySelector('.pv-go')"), "one go-to button")
-check(js("var l=document.querySelector('#page').lastElementChild; l.classList.contains('pv-go')"), "the go-to button is the last thing on the page")
+check(js("var l=document.querySelector('.pv').lastElementChild; l.classList.contains('pv-go')"), "the go-to button is the last thing on the page")
 check(js("document.querySelector('.pv-update [data-act=update-progress]') !== null && !/[%]|!/.test(document.querySelector('#page').textContent)"), "an Update now line, and no percentages or exclamation marks")
 check(js("var v=document.querySelector('#view'); v.scrollWidth <= v.clientWidth + 1"), "My progress does not scroll sideways")
 shot("01b-progress-dark"); js("applyTheme('light', false)"); shot("01c-progress-light")
