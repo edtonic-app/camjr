@@ -17,7 +17,7 @@ let mf, fake, fakeUrl;
 const ai = { cost: 0.0004, fail: false, calls: [] };
 const WEBHOOK = 'razorpay-webhook-secret-for-tests';
 // Fake Razorpay payment links and OpenRouter's /key and /credits.
-const rzp = { links: {}, n: 0, auth: [] };
+const rzp = { links: {}, n: 0, auth: [], qrs: {}, qrOn: false };
 const orInfo = { key: { usage: 1.5, usage_daily: 0.1, usage_weekly: 0.7, usage_monthly: 1.2, limit: null, limit_remaining: null },
   credits: { total_credits: 10, total_usage: 1.5 } };
 
@@ -103,6 +103,15 @@ before(async () => {
             payments: null, body: b };
           return json(200, rzp.links[id]);
         }
+        if (rzp.qrOn && req.method === 'POST' && req.url === '/rzp/payments/qr_codes') {
+          const b = JSON.parse(raw);
+          const id = `qr_test${++rzp.n}`;
+          rzp.qrs[id] = { id, status: 'active', payments_amount_received: 0, payment_amount: b.payment_amount, body: b, payments: [],
+            image_url: `https://rzp.io/i/${id}`, image_content: `upi://pay?pa=test@hdfcbank&pn=Edtonic&tr=${id}&am=${b.payment_amount / 100}&cu=INR` };
+          return json(200, rzp.qrs[id]);
+        }
+        const qm = req.url.match(/^\/rzp\/payments\/qr_codes\/(\w+)(\/payments)?$/);
+        if (qm && rzp.qrs[qm[1]]) return json(200, qm[2] ? { items: rzp.qrs[qm[1]].payments } : rzp.qrs[qm[1]]);
         const m = req.url.match(/^\/rzp\/payment_links\/(\w+)$/);
         if (m && rzp.links[m[1]]) return json(200, rzp.links[m[1]]);
         const pm = req.url.match(/^\/rzp\/payments\/(\w+)$/);
@@ -449,6 +458,58 @@ test('the webhook needs the right signature; an underpaid or expired link adds n
   st = await call(`/v1/topup/${r2.data.id}`, { token: a.data.token });
   assert.equal(st.data.status, 'expired');
   assert.equal(st.data.balance_paise, a.data.balance_paise);
+});
+
+async function qrWebhook(qr, paymentId, amount) {
+  const raw = JSON.stringify({ event: 'qr_code.credited', payload: { qr_code: { entity: { id: qr.id, status: qr.status } },
+    payment: { entity: { id: paymentId, amount, currency: 'INR' } } } });
+  const res = await mf.dispatchFetch('http://localhost/v1/razorpay/webhook', { method: 'POST', body: raw,
+    headers: { 'content-type': 'application/json', 'x-razorpay-signature': createHmac('sha256', WEBHOOK).update(raw).digest('hex') } });
+  return res.status;
+}
+
+test('a UPI QR top-up returns a upi:// string and is credited once (app check and webhook together)', async () => {
+  const a = await enroll(hex('win-Q1'), hex('board-Q1'));
+  const before = a.data.balance_paise;
+  rzp.qrOn = true;
+  try {
+    const r = await call('/v1/topup', { method: 'POST', token: a.data.token, body: { amount_paise: 20000 } });
+    assert.equal(r.status, 200);
+    assert.match(r.data.id, /^qr_/);
+    assert.match(r.data.upi, /^upi:\/\/pay\?/);
+    const qr = rzp.qrs[r.data.id];
+    assert.equal(qr.body.usage, 'single_use');
+    assert.equal(qr.body.fixed_amount, true);
+    assert.equal(qr.body.payment_amount, 20000);
+    let st = await call(`/v1/topup/${r.data.id}`, { token: a.data.token });
+    assert.equal(st.data.status, 'created');
+    qr.payments_amount_received = 20000;
+    qr.payments = [{ id: 'pay_Q1' }];
+    const [w, c] = await Promise.all([qrWebhook(qr, 'pay_Q1', 20000), call(`/v1/topup/${r.data.id}`, { token: a.data.token })]);
+    assert.equal(w, 200);
+    assert.equal(c.status, 200);
+    assert.equal(await qrWebhook(qr, 'pay_Q1', 20000), 200);
+    st = await call(`/v1/topup/${r.data.id}`, { token: a.data.token });
+    assert.equal(st.data.status, 'paid');
+    assert.equal(st.data.balance_paise, before + 20000);
+    const led = await call(`/v1/admin/ledger?account=${a.data.account}`, { admin: ADMIN });
+    assert.equal(led.data.rows.filter((x) => x.kind === 'topup').length, 1);
+    // An underpaid QR payment adds nothing; a closed unpaid QR expires.
+    const r2 = await call('/v1/topup', { method: 'POST', token: a.data.token, body: { amount_paise: 10000 } });
+    assert.equal(await qrWebhook(rzp.qrs[r2.data.id], 'pay_Q2', 5000), 200);
+    rzp.qrs[r2.data.id].status = 'closed';
+    st = await call(`/v1/topup/${r2.data.id}`, { token: a.data.token });
+    assert.equal(st.data.status, 'expired');
+    assert.equal(st.data.balance_paise, before + 20000);
+  } finally { rzp.qrOn = false; }
+});
+
+test('when Razorpay refuses the QR code, the top-up falls back to a payment link', async () => {
+  const a = await enroll(hex('win-Q2'), hex('board-Q2'));
+  const r = await call('/v1/topup', { method: 'POST', token: a.data.token, body: { amount_paise: 10000 } });
+  assert.equal(r.status, 200);
+  assert.match(r.data.id, /^plink_/);
+  assert.equal(r.data.upi, undefined);
 });
 
 test('a paused account cannot chat or top up; unpausing restores it', async () => {

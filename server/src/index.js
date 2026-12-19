@@ -37,6 +37,7 @@ const DEFAULTS = {
   topup_amounts_paise: [10000, 20000, 50000],   // the buttons the learner sees (₹100, ₹200, ₹500)
   topup_min_paise: 5000,
   topup_max_paise: 500000,
+  topup_upi_qr: true,      // 0.65.1: the app's QR code is a real UPI QR (Razorpay QR Codes API); falls back to the payment link if Razorpay refuses
   topup_upi_only: false,   // true = Razorpay "UPI Payment Link" (live keys only); false = standard link (UPI, cards...)
   // 0.17.0 (owner, 6 Dec 2026): the parent pays this once to give consent; it becomes the child's credit.
   consent_paise: 1000,     // ₹10
@@ -207,7 +208,7 @@ function checkSettings(s) {
   if (!Number.isInteger(s.starter_paise) || !num(s.starter_paise, 0, 100000)) return 'starter_paise must be 0 to 100000';
   if (!Number.isInteger(s.test_price_paise) || !num(s.test_price_paise, 0, 10000)) return 'test_price_paise must be 0 to 10000';
   if (!Number.isInteger(s.rate_per_minute) || !num(s.rate_per_minute, 1, 120)) return 'rate_per_minute must be 1 to 120';
-  if (typeof s.topup_enabled !== 'boolean' || typeof s.topup_upi_only !== 'boolean') return 'topup_enabled and topup_upi_only must be true or false';
+  if (typeof s.topup_enabled !== 'boolean' || typeof s.topup_upi_only !== 'boolean' || typeof s.topup_upi_qr !== 'boolean') return 'topup_enabled, topup_upi_only and topup_upi_qr must be true or false';
   if (!Number.isInteger(s.topup_min_paise) || !num(s.topup_min_paise, 100, 1000000)) return 'topup_min_paise must be 100 to 1000000';
   if (!Number.isInteger(s.topup_max_paise) || !num(s.topup_max_paise, s.topup_min_paise, 1000000)) return 'topup_max_paise must be at least the minimum, at most 1000000';
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
@@ -475,6 +476,38 @@ async function makePaymentLink(env, settings, accountId, amount, what, notes = {
   return { id: link.id, url: link.short_url, amount_paise: amount, status: 'created', expires_at: t + 3600 };
 }
 
+// 0.65.1: a real UPI QR code (Razorpay QR Codes API, single use, fixed amount). The app draws `upi` (a upi://pay string),
+// so GPay / PhonePe open straight on the payment. The row id is the QR id ("qr_...").
+async function makeUpiQr(env, accountId, amount) {
+  const t = now();
+  const qr = await razorpay(env, 'POST', '/payments/qr_codes', {
+    type: 'upi_qr', name: `CamJr ${accountId}`, usage: 'single_use', fixed_amount: true, payment_amount: amount,
+    description: 'CamJr credits', close_by: t + 60 * 60, notes: { account: accountId, app: 'CamJr' },
+  });
+  if (typeof qr.id !== 'string' || typeof qr.image_content !== 'string' || !qr.image_content.startsWith('upi://')) {
+    throw new HttpError(502, 'payment_unavailable', 'Payments are not available right now.');
+  }
+  const url = typeof qr.image_url === 'string' ? qr.image_url : '';
+  await env.DB.prepare('INSERT INTO topups (id, account_id, amount, status, created_at, url) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(qr.id, accountId, amount, 'created', t, url).run();
+  return { id: qr.id, url, upi: qr.image_content, amount_paise: amount, status: 'created', expires_at: t + 3600 };
+}
+
+// Razorpay's view of a QR code -> our row (credit once the full amount has arrived).
+async function applyQr(db, qr, paymentId, paidPaise) {
+  const row = await db.prepare('SELECT * FROM topups WHERE id = ?').bind(qr.id).first();
+  if (!row || row.status !== 'created') return row;
+  const paid = paidPaise !== undefined && paidPaise !== null ? Number(paidPaise) : Number(qr.payments_amount_received || 0);
+  if (paid >= row.amount) {
+    await creditTopup(db, row.id, paymentId || null);
+  } else if (paid > 0) {
+    console.error('stage9-credits QR top-up amount mismatch', qr.id, paid, row.amount);
+  } else if (qr.status === 'closed') {
+    await db.prepare("UPDATE topups SET status = 'expired' WHERE id = ? AND status = 'created'").bind(row.id).run();
+  }
+  return db.prepare('SELECT * FROM topups WHERE id = ?').bind(qr.id).first();
+}
+
 async function topupCreate(request, env) {
   const acc = await accountFromRequest(request, env);
   const settings = await loadSettings(env.DB);
@@ -489,6 +522,14 @@ async function topupCreate(request, env) {
   const t = now();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM topups WHERE account_id = ? AND created_at > ?').bind(acc.id, t - 3600).first();
   if (recent.n >= 10) throw new HttpError(429, 'slow_down', 'Too many payment links in an hour. Try again later.');
+  if (settings.topup_upi_qr) {
+    try {
+      return reply(await makeUpiQr(env, acc.id, amount));
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      console.error('stage9-credits UPI QR refused, using a payment link instead:', e.message);    // QR Codes not enabled yet, etc.
+    }
+  }
   return reply(await makePaymentLink(env, settings, acc.id, amount, 'credits'));
 }
 
@@ -498,7 +539,18 @@ async function topupStatus(request, env, id) {
   if (!row) throw new HttpError(404, 'no_topup', 'No such payment.');
   if (row.status === 'created' && razorpayReady(env)) {
     try {
-      row = await applyLink(env.DB, await razorpay(env, 'GET', `/payment_links/${encodeURIComponent(id)}`), null) || row;
+      if (id.startsWith('qr_')) {
+        const qr = await razorpay(env, 'GET', `/payments/qr_codes/${encodeURIComponent(id)}`);
+        let payId = null;
+        if (Number(qr.payments_amount_received || 0) >= row.amount) {
+          const list = await razorpay(env, 'GET', `/payments/qr_codes/${encodeURIComponent(id)}/payments`).catch(() => null);
+          const first = list && Array.isArray(list.items) ? list.items.find((p) => p && typeof p.id === 'string') : null;
+          payId = first ? first.id : null;
+        }
+        row = await applyQr(env.DB, qr, payId) || row;
+      } else {
+        row = await applyLink(env.DB, await razorpay(env, 'GET', `/payment_links/${encodeURIComponent(id)}`), null) || row;
+      }
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;          // Razorpay busy: say "not yet" and let the app ask again
     }
@@ -524,6 +576,11 @@ async function razorpayWebhook(request, env) {
   const pay = ev && ev.payload && ev.payload.payment && ev.payload.payment.entity;
   if (link && typeof link.id === 'string' && ['payment_link.paid', 'payment_link.expired', 'payment_link.cancelled'].includes(ev.event)) {
     await applyLink(env.DB, link, pay && typeof pay.id === 'string' ? pay.id : null);
+  }
+  const qrEntity = ev && ev.payload && ev.payload.qr_code && ev.payload.qr_code.entity;
+  if (qrEntity && typeof qrEntity.id === 'string' && ev.event === 'qr_code.credited' && pay && typeof pay.id === 'string'
+      && pay.currency === 'INR' && Number.isInteger(pay.amount)) {
+    await applyQr(env.DB, qrEntity, pay.id, pay.amount);
   }
   if (ev.event === 'refund.processed' && pay && typeof pay.id === 'string') await removeWelcomeOffer(env.DB, pay.id);
   return reply({ ok: true });       // anything else (or an unknown link) is acknowledged so Razorpay stops retrying

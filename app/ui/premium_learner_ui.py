@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QLabel, QLayout, QVBoxLayout
 
 from app.premium import rupees
 from app.premium.client import PremiumError, client_for
@@ -71,6 +71,22 @@ def qr_pixmap(text: str, scale: int = 6) -> QPixmap | None:
     return pm
 
 
+def show_qr(lab: QLabel, url: str) -> None:
+    """Put the QR code of url in lab, sized exactly to the picture so it can never spill onto the text below."""
+    pm = qr_pixmap(url)
+    if pm is not None:
+        lab.setText("")
+        lab.setPixmap(pm)
+        lab.setFixedSize(pm.size() + QSize(8, 8))
+    else:
+        lab.setPixmap(QPixmap())
+        lab.setMinimumSize(0, 0)
+        lab.setMaximumSize(16777215, 16777215)
+        lab.setWordWrap(True)
+        lab.setText(f"<a href='{url}'>{url}</a>")
+        lab.setOpenExternalLinks(True)
+
+
 class TopupDialog(QDialog):
     POLL_MS = 5000
     GIVE_UP_TICKS = 12 * 60          # one hour of 5-second checks (the link expires after an hour)
@@ -86,6 +102,7 @@ class TopupDialog(QDialog):
         self.setWindowTitle("Top up with UPI")
         self.resize(460, 600)
         v = QVBoxLayout(self)
+        v.setSizeConstraint(QLayout.SetMinimumSize)      # the window grows to fit the QR code and the text
         v.addWidget(label(f"Account <b>{account.account}</b> · balance now <b>{rupees(account.balance_paise)}</b>"))
         v.addWidget(label("Choose an amount:", "Small"))
         row = []
@@ -101,8 +118,7 @@ class TopupDialog(QDialog):
         v.addLayout(hrow(label("Other amount"), self.other, button("Pay this", None, lambda: self.start(round(self.other.value() * 100))), None))
         self.qr = QLabel()
         self.qr.setAlignment(Qt.AlignCenter)
-        self.qr.setMinimumHeight(260)
-        v.addWidget(self.qr)
+        v.addWidget(self.qr, 0, Qt.AlignHCenter)
         self.howto = label("", "Small")
         self.howto.setWordWrap(True)
         v.addWidget(self.howto)
@@ -129,20 +145,23 @@ class TopupDialog(QDialog):
         except PremiumError as exc:
             warn(self, "Top up", str(exc))
             return
-        pm = qr_pixmap(self.link["url"])
-        if pm is not None:
-            self.qr.setPixmap(pm)
+        upi = self.link.get("upi")
+        show_qr(self.qr, upi or self.link["url"])
+        if upi:        # a real UPI QR: any UPI app opens straight on the payment
+            self.howto.setText(f"Pay <b>{rupees(self.link['amount_paise'])}</b>: open GPay, PhonePe, Paytm or BHIM on your phone, "
+                               "choose <b>Scan any QR code</b> and scan this one. "
+                               "The credit is added as soon as the payment goes through. The code works for one hour.")
         else:
-            self.qr.setText(f"<a href='{self.link['url']}'>{self.link['url']}</a>")
-            self.qr.setOpenExternalLinks(True)
-        self.howto.setText(f"Pay <b>{rupees(self.link['amount_paise'])}</b>: scan this code with your phone's camera, or "
-                           "click <b>Open payment page</b> - it shows a UPI QR code for GPay, PhonePe, Paytm or BHIM. "
-                           "The credit is added as soon as the payment goes through. The link works for one hour.")
+            self.howto.setText(f"Pay <b>{rupees(self.link['amount_paise'])}</b>: scan this code with your phone's camera, or "
+                               "click <b>Open payment page</b> - it shows a UPI QR code for GPay, PhonePe, Paytm or BHIM. "
+                               "The credit is added as soon as the payment goes through. The link works for one hour.")
         self.status.setText("Waiting for the payment...")
-        self.open_btn.setVisible(True)
+        self.open_btn.setVisible(bool(self.link.get("url")))
         self.check_btn.setVisible(True)
         self.ticks = 0
         self.timer.start()
+        self.layout().activate()
+        self.resize(self.width(), max(self.height(), self.layout().totalMinimumSize().height()))
 
     def open_page(self):
         if self.link:

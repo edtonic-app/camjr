@@ -29,7 +29,7 @@ from app.config import resource_path
 from app.premium import rupees
 from app.premium.client import PremiumError, client_for
 from app.ui import intro_ui, webshell
-from app.ui.premium_learner_ui import qr_pixmap
+from app.ui.premium_learner_ui import show_qr
 from app.ui.widgets import ask, button, hrow, info, label, run_responsive, warn
 
 POLL_MS = 2000
@@ -618,8 +618,7 @@ class AccountDialog(QDialog):
         self.pay_title = lay.itemAt(0).widget()
         self.qr = QLabel()
         self.qr.setAlignment(Qt.AlignCenter)
-        self.qr.setMinimumHeight(260)
-        lay.addWidget(self.qr)
+        lay.addWidget(self.qr, 0, Qt.AlignHCenter)
         self.pay_how = label("", "Small")
         lay.addWidget(self.pay_how)
         self.pay_status = label("")
@@ -634,12 +633,7 @@ class AccountDialog(QDialog):
         d = self.pay or {}
         name = (self.child or {}).get("first_name", "")
         self.pay_title.setText("Pay to confirm")
-        pm = qr_pixmap(d.get("url", ""))
-        if pm is not None:
-            self.qr.setPixmap(pm)
-        else:
-            self.qr.setText(f"<a href='{d.get('url', '')}'>{d.get('url', '')}</a>")
-            self.qr.setOpenExternalLinks(True)
+        show_qr(self.qr, d.get("url", ""))
         offer = (self.notice or {}).get("offer") or {}
         more = f" With the welcome offer, {name} gets {_short(offer['offer_paise'])} of credit in total." if offer.get("offer_paise") else ""
         self.pay_how.setText(

@@ -307,7 +307,7 @@ class PremiumClient:
         return self._authed("GET", f"/v1/pictures/{quote(picture_id)}")
 
     def start_topup(self, amount_paise: int) -> dict:
-        """Ask the server for a payment link: {id, url, amount_paise, status, expires_at}."""
+        """Ask the server for a payment: {id, url, amount_paise, status, expires_at}, plus `upi` (a upi://pay string for a real UPI QR) when Razorpay QR Codes is on."""
         return self._authed("POST", "/v1/topup", {"amount_paise": int(amount_paise)})
 
     def topup_status(self, topup_id: str) -> dict:

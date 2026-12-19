@@ -294,9 +294,12 @@ class LevelsDialog(QDialog):
         self.topup_amounts = QLineEdit(", ".join(f"{a / 100:g}" for a in settings.get("topup_amounts_paise") or [10000, 20000, 50000]))
         self.topup_min = QDoubleSpinBox(); self.topup_min.setRange(1, 10000); self.topup_min.setValue(settings.get("topup_min_paise", 5000) / 100)
         self.topup_max = QDoubleSpinBox(); self.topup_max.setRange(1, 10000); self.topup_max.setValue(settings.get("topup_max_paise", 500000) / 100)
+        self.topup_qr = QCheckBox("Real UPI QR code (scan with GPay / PhonePe; needs Razorpay QR Codes - falls back to the payment link)")
+        self.topup_qr.setChecked(bool(settings.get("topup_upi_qr", True)))
         self.topup_upi = QCheckBox("UPI only (Razorpay \"UPI Payment Link\"; works with live keys only)")
         self.topup_upi.setChecked(bool(settings.get("topup_upi_only")))
         tf.addRow("", self.topup_on)
+        tf.addRow("", self.topup_qr)
         tf.addRow("Amount buttons (₹, commas)", self.topup_amounts)
         tf.addRow("Smallest top-up (₹)", self.topup_min)
         tf.addRow("Largest top-up (₹)", self.topup_max)
@@ -376,7 +379,7 @@ class LevelsDialog(QDialog):
             raise ValueError("Amount buttons: at most 6, each between the smallest and the largest top-up.")
         out = {k: val for k, val in self.src.items() if k != "levels"}
         return {**out, "topup_enabled": self.topup_on.isChecked(), "topup_amounts_paise": amounts, "topup_min_paise": lo,
-                "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "levels": levels,
+                "topup_max_paise": hi, "topup_upi_only": self.topup_upi.isChecked(), "topup_upi_qr": self.topup_qr.isChecked(), "levels": levels,
                 "consent_paise": round(self.consent_pay.value() * 100), "offer_enabled": self.offer_on.isChecked(),
                 "offer_paise": round(self.offer_total.value() * 100), "offer_month_limit": self.offer_limit.value(), "progress_suggest": self.prog_suggest.value(),
                 "progress_auto": self.prog_auto.value(), **{k: b.value() for k, b in self.rule_boxes.items()}, "margin": round(self.margin.value(), 2), "inr_per_usd": round(self.fx.value(), 2),

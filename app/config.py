@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.65.0"
+APP_VERSION = "0.65.1"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,10 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.65.1": [
+        "Top up with UPI now shows a real UPI QR code: open GPay, PhonePe, Paytm or BHIM, choose Scan any QR code and pay. If it is not available yet, the payment page link is used as before.",
+        "The top-up window no longer lets the QR code cover the words below it.",
+    ],
     "0.65.0": [
         "For parents is now about credit and account. It shows your credit, a Recharge button with amounts, and what each top-up bought: credit used, answers practised and topics she can use.",
         "You choose the AI tutor level there too, and can hide it from Asha's menu. Hidden, she cannot change it.",
