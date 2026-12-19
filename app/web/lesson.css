@@ -476,8 +476,8 @@ body.light .notebook::before { display: none; }
 .with-work[hidden] { display: none; }
 .with-work input { width: 15px; height: 15px; margin: 0; accent-color: var(--bg); }
 
-/* 0.62.0: the tutor's words in the serif; the answer box is the one clear place to type */
-.voice-text { font-family: "Instrument Serif", Georgia, serif; }
+/* 0.66.1: the tutor's words in the interface sans (was Instrument Serif, too condensed for sentences); titles keep the serif */
+.voice-text { font-family: var(--sans); font-size: clamp(1.0625rem, 1.3vw, 1.25rem); line-height: 1.55; }
 body.light .composer { border: 2px solid var(--cyan); background: var(--panel); box-shadow: 0 8px 22px rgba(60,40,20,.14); }
 body.light .box-btn.send { color: #f6ebd0; }
 body.light .box-btn.send:hover:not(:disabled) { color: #f6ebd0; }

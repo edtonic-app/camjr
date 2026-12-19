@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.66.1** - Progress is counted by itself only at 15 new answers over all lessons (Start again and finished Power Up lessons no longer count earlier); Update now unchanged. The tutor's words in a lesson use the interface sans instead of Instrument Serif. Learner app only.
 - **0.66.0** - The startup video is the new voiced tour of the real screens (student and parent versions, both in Help, WebM). Top up with UPI is a web page in the app instead of a Qt window. Studio: "Choose a game for each villain" passes the library and AI in and reports `failed`.
 - **0.65.2** - Top up with UPI has a new look: amount screen with the balance after, a live countdown, a calm "not received yet" note, a receipt and an expired screen.
 - **0.65.1** - Top up with UPI shows a real UPI QR code (Razorpay QR Codes, falls back to the payment link); the QR code no longer overlaps the text.

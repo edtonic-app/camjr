@@ -211,6 +211,13 @@ class Bridge(QObject):
             if then:
                 then(done[0])
 
+    def _enough_answers(self) -> bool:
+        """The one rule (owner, 19 Dec): answers are counted by themselves only once all lessons together hold `auto`
+        (15) new ones. Only the Update now button counts fewer."""
+        from app.premium import progress
+        auto = progress.rules(self.ctx.settings)["auto"]
+        return bool(auto) and sum(w["new_answers"] for w in progress.waiting(self.ctx.db)) >= auto
+
     def auto_progress(self):
         """After Exit: enough new answers, over all lessons, are counted without being asked."""
         from app.premium import progress
@@ -234,7 +241,7 @@ class Bridge(QObject):
                 sessions.abandon_session(self.ctx.db, old_id)          # nothing in it is uncounted
             self.window.start_session(subject, lo_id, kind, fresh=True)
 
-        if progress.new_answers(self.ctx.db, s["session_id"]) >= progress.rules(self.ctx.settings)["suggest"]:
+        if progress.new_answers(self.ctx.db, s["session_id"]) and self._enough_answers():
             self._start_update([s["session_id"]], True, fresh)
         else:
             fresh(s["session_id"])
@@ -984,7 +991,7 @@ class Bridge(QObject):
         chat = sessions.kept_chat(self.ctx.db, old)
         if not chat or not notebook.screen(chat)["finished"]:
             self.window.show_page("session", {"resume": old})
-        elif progress.new_answers(self.ctx.db, old):
+        elif progress.new_answers(self.ctx.db, old) and self._enough_answers():
             self._start_update([old], True, fresh)             # the finished session is counted, then a new one
         else:
             fresh(old)
