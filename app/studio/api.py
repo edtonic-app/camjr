@@ -906,7 +906,7 @@ class StudioApi:
 
     @needs("process")
     def do_pick_villain_games(self):
-        return self._villain_job("Choosing a game for each villain", villains.pick_games, lambda got: f"Game chosen for {got['done']} villain(s).")
+        return self._villain_job("Choosing a game for each villain", lambda p: villains.pick_games(self.lib, self._ai(), progress=p), lambda got: f"Game chosen for {got['done']} villain(s).")
 
     @needs()
     def do_villains_status(self):

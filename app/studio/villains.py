@@ -206,7 +206,7 @@ def pick_games(lib: Library, ai, progress=lambda t: None) -> dict:
                 done += 1
     if not done:
         raise LibraryError("The AI's answer could not be read. Try again, or choose another model.")
-    return {"done": done}
+    return {"done": done, "failed": []}
 
 
 def to_publish(lib: Library) -> dict:

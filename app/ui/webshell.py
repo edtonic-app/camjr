@@ -414,32 +414,62 @@ class Bridge(QObject):
             except Exception as exc:  # noqa: BLE001 - the line is still shown without a name
                 log_error("A lesson's name could not be read", exc)
 
-    def api_topup(self, amount_paise=None):
-        """The payment window. With an amount (chosen on For parents) it goes straight to that payment link.
-        The number of topics she can use is noted first, so For parents can show it before and after this top-up."""
+    # 0.66.0: the payment window is a web page (app.js openTopup), no longer a Qt dialog. Four calls: what may be topped up,
+    # make the payment code, check it (answers at once; the server is asked in the background), open the payment page.
+    def api_topup_info(self):
         from app.premium.client import PremiumError, client_for
-        from app.ui import web_pages
-        from app.ui.premium_learner_ui import TopupDialog
         from app.ui.widgets import run_responsive
         client = client_for(self.ctx)
         try:
             account = run_responsive(client.account, busy_text="Checking credits...", parent=self.window)
         except PremiumError as exc:
             raise Notice(str(exc)) from None
-        if not account.topup.enabled or account.blocked:
+        top = account.topup
+        if not top.enabled or account.blocked:
             raise Notice("Topping up isn't available for this account right now.")
-        amount = None
-        if amount_paise is not None:
-            amount = int(amount_paise)
-            if not account.topup.min_paise <= amount <= account.topup.max_paise:
-                raise Notice("That amount can't be topped up.")
         self._note_topics()
-        dlg = TopupDialog(self.window, client, account)
-        if amount:
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, lambda: dlg.start(amount))
-        dlg.exec()
-        self.api_wallet()
+        return {"account": str(account.account), "balance_paise": int(account.balance_paise), "amounts": [int(a) for a in top.amounts_paise],
+                "min_paise": int(top.min_paise), "max_paise": int(top.max_paise)}
+
+    def api_topup_start(self, amount_paise):
+        """The payment code for an amount: {id, amount_paise, upi, url, qr (a picture of the code), seconds}."""
+        from app.premium.client import PremiumError, client_for
+        from app.ui.premium_learner_ui import qr_svg
+        from app.ui.widgets import run_responsive
+        client = client_for(self.ctx)
+        try:
+            link = run_responsive(client.start_topup, int(amount_paise), busy_text="Making the payment code...", parent=self.window)
+        except PremiumError as exc:
+            raise Notice(str(exc)) from None
+        self._tp = {"id": str(link["id"]), "url": str(link.get("url") or ""), "pending": None}
+        return {"id": self._tp["id"], "amount_paise": int(link.get("amount_paise") or amount_paise), "upi": bool(link.get("upi")),
+                "url": bool(self._tp["url"]), "qr": qr_svg(link.get("upi") or link.get("url") or ""), "seconds": 3600}
+
+    def api_topup_check(self, topup_id):
+        """The state of a payment. The server is asked on a background thread, so this never makes the window wait:
+        the first call answers {status: created, pending: true} and a later call carries the server's answer."""
+        from concurrent.futures import ThreadPoolExecutor
+        from app.premium.client import PremiumError, client_for
+        tp = getattr(self, "_tp", None)
+        if not tp or tp["id"] != str(topup_id):
+            return {"status": "created", "pending": True}
+        fut = tp["pending"]
+        if fut is not None and fut.done():
+            tp["pending"] = None
+            try:
+                return fut.result()
+            except PremiumError as exc:
+                return {"status": "created", "error": str(exc)}
+        if fut is None:
+            if not hasattr(self, "_tp_pool"):
+                self._tp_pool = ThreadPoolExecutor(max_workers=1)
+            tp["pending"] = self._tp_pool.submit(client_for(self.ctx).topup_status, tp["id"])
+        return {"status": "created", "pending": True}
+
+    def api_topup_open_page(self):
+        tp = getattr(self, "_tp", None)
+        if tp and tp.get("url"):
+            QDesktopServices.openUrl(QUrl(tp["url"]))
         return True
 
     def _note_topics(self):

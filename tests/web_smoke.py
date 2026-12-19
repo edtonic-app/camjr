@@ -348,7 +348,17 @@ class _FakeCredits:
         rows = [{"at": n - a, "kind": k, "amount": m, "level": lv} for a, k, m, lv in (
             (60, "chat", -1450, "premium/MATH"), (70, "chat", -600, "standard/ENG"), (80, "chat", -100, "lite/SCI"),
             (90, "topup", 50000, None))]
-        return premium_client.Account("S-TEST", 51200, recent=rows, topup=premium_client.Topup(True))
+        return premium_client.Account("S-TEST", 51200, recent=rows, topup=premium_client.Topup(True, (50000, 100000), 50000, 500000))
+
+    paid = False
+
+    def start_topup(self, amount_paise):
+        return {"id": "tp_1", "url": "https://rzp.example/pay", "amount_paise": amount_paise, "upi": "upi://pay?pa=edtonic@bank&am=500.00", "status": "created"}
+
+    def topup_status(self, topup_id):
+        if _FakeCredits.paid:
+            return {"id": topup_id, "status": "paid", "amount_paise": 50000, "balance_paise": 101200, "payment_id": "pay_ABC123", "paid_at": int(time.time())}
+        return {"id": topup_id, "status": "created"}
 
 
 premium_client.client_for = lambda ctx: _FakeCredits()
@@ -361,6 +371,33 @@ check(until(lambda: js("!!document.querySelector('.side-credits')")), "the sideb
 check(js("var b=document.querySelector('.recharge [data-act=topup]'); !!b && !b.disabled && b.getBoundingClientRect().bottom < innerHeight"),
       "Recharge now is at the top of Credit usage, in view and usable")
 shot("09-credits")
+
+# Top up: a page in the app (0.66.0), not a Qt window. Choose, scan and wait, then the receipt.
+js("document.querySelector('.recharge [data-act=topup]').click()")
+check(until(lambda: js("!!document.querySelector('.tp-card .tp-amt')")), "Recharge now opens the top-up page")
+check(js("document.querySelectorAll('.tp-amt').length") == 2 and js("document.querySelector('.tp-amt.on').textContent") == "₹500",
+      "the top-up page offers the server's amounts, the first chosen")
+check("₹1,012" in js("document.querySelector('.tp-after').textContent"), "it shows the balance after the top-up")
+js("document.querySelector('.tp-amt:nth-child(2)').click()")
+check(js("document.querySelector('.tp-main').textContent") == "Pay ₹1,000 with UPI", "choosing an amount changes the pay button")
+shot("09a-topup-choose")
+js("document.querySelector('.tp-amt:nth-child(1)').click(); document.querySelector('[data-act=tp-pay]').click()")
+check(until(lambda: js("!!document.querySelector('.tp-qr img') && document.querySelector('.tp-qr img').src.startsWith('data:image/svg')")),
+      "a QR code appears")
+check("Waiting for your payment" in js("document.querySelector('.tp-status').textContent") and "60:00" in js("document.querySelector('#tpClock').textContent"),
+      "it says it is waiting, with a one-hour countdown")
+shot("09b-topup-pay")
+js("document.querySelector('[data-act=tp-check]').click()")
+check(until(lambda: "Not received yet" in js("document.querySelector('#tpNote').textContent"), 15), "checking before paying gives a calm note")
+_FakeCredits.paid = True
+js("document.querySelector('[data-act=tp-check]').click()")
+check(until(lambda: js("!!document.querySelector('.tp-receipt')"), 20), "the receipt appears once the payment arrives")
+check("pay_ABC123" in js("document.querySelector('.tp-receipt').textContent") and "₹500 added" in js("document.querySelector('#tpTitle').textContent"),
+      "the receipt shows the reference and the amount")
+shot("09c-topup-done")
+js("document.querySelector('[data-act=tp-done]').click()")
+check(js("!document.querySelector('.tp-backdrop')"), "Done closes the top-up page")
+_FakeCredits.paid = False
 js("var f=document.querySelector('[data-range=to]'); f.value='2000-01-01'; f.dispatchEvent(new Event('change', {bubbles: true}))")
 check(until(lambda: js("document.querySelector('#page tbody').textContent.includes('No sessions in these dates')")),
       "a date range filters the sessions")

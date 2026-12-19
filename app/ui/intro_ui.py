@@ -1,4 +1,5 @@
-"""The two short videos (0.38.0): a tour for the student, and an optional one for parents. They are a web page
+"""The two short videos: a tour for the student, and an optional one for parents. 0.66.0: they are recordings of the real
+screens with a voice (app/web/media/*.webm, WebM because the web engine has no H.264), played by a small page
 (app/web/intro.html) in a window of their own, so the welcome window and the Help screen show the same thing."""
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ from urllib.parse import urlencode
 
 from PySide6.QtCore import Qt, QUrl, QUrlQuery
 from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWidgets import QDialog, QVBoxLayout
 
 from app.config import resource_path
@@ -36,6 +38,7 @@ class IntroDialog(QDialog):
         self.web = webshell.QWebEngineView(self)
         self.web.page().setBackgroundColor(QColor("#14305c"))
         self.web.setContextMenuPolicy(Qt.NoContextMenu)
+        self.web.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)   # the video starts by itself
         self.web.titleChanged.connect(self._title)
         self.web.load(url_for(self.kind, **params))
         v.addWidget(self.web)

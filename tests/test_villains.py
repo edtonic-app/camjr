@@ -208,6 +208,7 @@ def test_games_are_picked_once_and_can_be_changed(two):
     for n, v in enumerate(got.values()):
         villains.save_card(two, v["id"], {"name": f"V{n}", "lurks": "Maths", "note": "N.", "character": "C."})
     out = villains.pick_games(two, FakeAI({"games": {f"T{i + 1}": "boss" for i in range(len(got))}}))
+    assert out["failed"] == []
     assert out["done"] == len(got)
     vid = next(iter(got.values()))["id"]
     villains.set_game(two, vid, "duel")

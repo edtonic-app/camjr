@@ -11,7 +11,7 @@ def web(name):
 
 
 def test_release_notes():
-    assert APP_VERSION == "0.65.2" and WHATS_NEW["0.65.2"] and WHATS_NEW["0.65.1"] and WHATS_NEW["0.65.0"]
+    assert APP_VERSION >= "0.65.2" and WHATS_NEW["0.65.2"] and WHATS_NEW["0.65.1"] and WHATS_NEW["0.65.0"]
 
 
 def test_the_menu_names_are_unchanged():

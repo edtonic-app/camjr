@@ -976,3 +976,44 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
 .fam-balance { font-family: "Instrument Serif", Georgia, serif; font-size: 48px; line-height: 1; margin: 6px 0 4px; }
 .usebar { height: 6px; border-radius: 3px; background: var(--bg-subtle, #e9dcbe); margin: 6px 0 4px; }
 .usebar i { display: block; height: 6px; border-radius: 3px; background: var(--accent); }
+
+/* Top up (0.66.0): the payment window as a page in the app. Roomy type, soft cards, no title bar. */
+.tp-card { width: min(500px, 100%); padding: 34px 36px 30px; border-radius: 22px; position: relative; display: grid; gap: 14px; }
+.tp-card h2 { font-size: 28px; margin: 0; line-height: 1.15; }
+.tp-x { position: absolute; top: 14px; right: 14px; }
+.tp-sub { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text-secondary); }
+.tp-center { text-align: center; }
+.tp-label { font-size: 14px; font-weight: 700; color: var(--text-secondary); margin-top: 6px; }
+.tp-amts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tp-amt { min-height: 64px; border-radius: 16px; border: 2px solid var(--border-subtle); background: var(--bg-surface-elevated, var(--bg-hover)); color: var(--text-primary); font-size: 22px; font-weight: 700; cursor: pointer; }
+.tp-amt:hover { border-color: var(--accent-border); }
+.tp-amt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.tp-other { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 15px; color: var(--text-secondary); }
+.tp-inp { display: flex; align-items: center; gap: 8px; border: 2px solid var(--border-subtle); border-radius: 14px; padding: 0 14px; min-height: 52px; background: var(--bg-surface-elevated, var(--bg-hover)); }
+.tp-inp:focus-within { border-color: var(--accent); }
+.tp-inp input { width: 110px; border: 0; background: transparent; color: var(--text-primary); font-size: 20px; font-weight: 700; outline: 0; }
+.tp-hint, .tp-foot { margin: 0; font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+.tp-foot { text-align: center; }
+.tp-after { padding: 14px 18px; border-radius: 14px; background: var(--bg-hover); font-size: 16px; }
+.tp-main { width: 100%; justify-content: center; min-height: 56px; font-size: 17px; border-radius: 16px; margin-top: 4px; }
+.tp-note { margin: 0; padding: 12px 16px; border-radius: 12px; background: rgba(180, 83, 9, 0.14); color: var(--text-primary); font-size: 15px; line-height: 1.5; }
+.tp-back, .tp-page { font-size: 15px; justify-self: center; min-height: 40px; }
+.tp-back { justify-self: start; }
+.tp-qr { justify-self: center; padding: 16px; border-radius: 20px; background: #fff; box-shadow: var(--shadow-md); }
+.tp-qr img { display: block; width: 240px; height: 240px; image-rendering: pixelated; }
+.tp-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 16px; line-height: 1.4; }
+.tp-steps li { display: flex; align-items: center; gap: 14px; }
+.tp-steps li span { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 15px; }
+.tp-status { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-radius: 16px; background: var(--bg-hover); font-size: 16px; }
+.tp-dot { width: 12px; height: 12px; border-radius: 50%; background: #1b7a4a; animation: tp-pulse 1.6s ease-in-out infinite; }
+@keyframes tp-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .tp-dot { animation: none; } }
+.tp-clock { margin-left: auto; font-size: 15px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.tp-clock.low { color: #b45309; font-weight: 700; }
+.tp-tick { justify-self: center; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: #dcefe9; color: #1b7a4a; font-size: 38px; font-weight: 700; }
+.tp-receipt { margin: 0; padding: 8px 20px; border-radius: 16px; background: var(--bg-hover); }
+.tp-receipt div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; font-size: 15px; border-bottom: 1px solid var(--border-subtle); }
+.tp-receipt div:last-child { border-bottom: 0; }
+.tp-receipt dt { color: var(--text-muted); }
+.tp-receipt dd { margin: 0; font-weight: 700; text-align: right; word-break: break-all; }
+@media (max-height: 980px) { .tp-card { padding: 24px 28px; gap: 10px; } .tp-qr img { width: 190px; height: 190px; } }

@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.66.0** - The startup video is the new voiced tour of the real screens (student and parent versions, both in Help, WebM). Top up with UPI is a web page in the app instead of a Qt window. Studio: "Choose a game for each villain" passes the library and AI in and reports `failed`.
 - **0.65.2** - Top up with UPI has a new look: amount screen with the balance after, a live countdown, a calm "not received yet" note, a receipt and an expired screen.
 - **0.65.1** - Top up with UPI shows a real UPI QR code (Razorpay QR Codes, falls back to the payment link); the QR code no longer overlaps the text.
 - **0.65.0** - For parents is credits and account: recharge amounts, tutor level with a parent switch to hide it, what each top-up bought, links to every charge and Session history.

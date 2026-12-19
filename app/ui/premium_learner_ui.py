@@ -76,6 +76,15 @@ def qr_pixmap(text: str, scale: int = 5) -> QPixmap | None:
     return pm
 
 
+def qr_svg(text: str) -> str:
+    """A QR code of text as a picture address a web page can show (empty if the QR library is missing)."""
+    try:
+        import segno
+    except ImportError:
+        return ""
+    return segno.make(text, error="m").svg_data_uri(scale=6, border=2)
+
+
 def show_qr(lab: QLabel, url: str) -> None:
     """Put the QR code of url in lab, sized exactly to the picture so it can never spill onto the text below."""
     pm = qr_pixmap(url)

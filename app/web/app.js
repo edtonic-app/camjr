@@ -757,10 +757,116 @@ function renderHelp() {
     helpCard("Privacy and complaints", "Write to privacy@edtonic.com.") + `</div>`);
 }
 
+
+// ------------------------------------------------------------------ Top up (0.66.0): the payment window, as a page in the app
+// Steps: choose an amount, scan the code and wait, then a receipt (or "this code has expired"). The window asks the app every
+// 5 seconds; the app asks the server on the side, so nothing here ever freezes.
+const Topup = (() => {
+  const POLL = 5000, LOW = 300;
+  let st = null, poll = null, clock = null;
+  const plain = (p) => rupees(p).replace(".00", "");
+  const root = () => document.querySelector(".tp-backdrop");
+  const stop = () => { clearInterval(poll); clearInterval(clock); poll = clock = null; };
+  function shell(body, step) {
+    let m = root();
+    if (!m) { m = document.createElement("div"); m.className = "modal-backdrop tp-backdrop"; document.body.appendChild(m); }
+    m.innerHTML = `<div class="modal-card tp-card" role="dialog" aria-modal="true" aria-labelledby="tpTitle">` +
+      `<button class="icon-btn tp-x" data-act="tp-done" aria-label="Close" title="Close">×</button>${body}</div>`;
+    const f = m.querySelector("[autofocus]"); if (f) f.focus({ preventScroll: true });
+    return m;
+  }
+  function choose(note) {
+    const i = st.info, amts = i.amounts.map((a) => `<button class="tp-amt ${a === st.amount ? "on" : ""}" data-act="tp-pick" data-v="${a}" aria-pressed="${a === st.amount}">${esc(plain(a))}</button>`).join("");
+    const bad = st.amount < i.min_paise || st.amount > i.max_paise;
+    shell(`<div class="eyebrow">Top up</div><h2 id="tpTitle">Add credit</h2>` +
+      `<p class="tp-sub">Account <strong>${esc(i.account)}</strong> · Balance <strong>${esc(rupees(i.balance_paise))}</strong></p>` +
+      `<div class="tp-label">Choose an amount</div><div class="tp-amts">${amts}</div>` +
+      `<label class="tp-other"><span>Or type another amount</span><span class="tp-inp"><b>₹</b><input id="tpOther" type="number" inputmode="numeric" min="${i.min_paise / 100}" max="${i.max_paise / 100}" step="100" value="${st.amount / 100}"></span></label>` +
+      `<p class="tp-hint">From ${esc(plain(i.min_paise))} to ${esc(plain(i.max_paise))}</p>` +
+      `<div class="tp-after">Balance after: <strong>${esc(rupees(i.balance_paise + st.amount))}</strong></div>` +
+      (note ? `<p class="tp-note" role="alert">${esc(note)}</p>` : "") +
+      `<button class="btn lg tp-main" data-act="tp-pay" ${bad ? "disabled" : ""} autofocus>Pay ${esc(plain(st.amount))} with UPI</button>` +
+      `<p class="tp-foot">Use GPay, PhonePe, Paytm or BHIM. The full amount is added to your credit.</p>`);
+    const o = $("#tpOther");
+    o.addEventListener("input", () => { const v = Math.round(Number(o.value) * 100); if (v > 0) { st.amount = v; st.typed = true; const ok = v >= i.min_paise && v <= i.max_paise; const b = $(".tp-main"); b.disabled = !ok; b.textContent = `Pay ${plain(v)} with UPI`; $(".tp-after strong").textContent = rupees(i.balance_paise + v); document.querySelectorAll(".tp-amt").forEach((x) => { x.classList.toggle("on", Number(x.dataset.v) === v); x.setAttribute("aria-pressed", Number(x.dataset.v) === v); }); } });
+    o.addEventListener("keydown", (e) => { if (e.key === "Enter" && !$(".tp-main").disabled) pay(); });
+  }
+  function clockText() { const l = Math.max(st.left, 0), m = Math.floor(l / 60), s = l % 60; return `${m}:${String(s).padStart(2, "0")} left`; }
+  function waiting() {
+    const L = st.link, amt = rupees(L.amount_paise);
+    const how = L.upi
+      ? `<ol class="tp-steps"><li><span>1</span>Open GPay, PhonePe, Paytm or BHIM on your phone</li><li><span>2</span>Choose <strong>Scan any QR code</strong></li><li><span>3</span>Pay <strong>${esc(amt)}</strong></li></ol>`
+      : `<p class="tp-sub">Pay <strong>${esc(amt)}</strong>: scan this code with your phone's camera, or choose <strong>Open the payment page</strong>. It shows a UPI QR code for GPay, PhonePe, Paytm or BHIM.</p>`;
+    shell(`<button class="link-btn tp-back" data-act="tp-back">← Change amount</button><h2 id="tpTitle">Pay ${esc(plain(L.amount_paise))}</h2><p class="tp-sub">Scan with any UPI app</p>` +
+      `<div class="tp-qr">${L.qr ? `<img alt="QR code to pay ${esc(amt)}" src="${L.qr}">` : `<p class="tp-sub">The code could not be drawn here. Use the payment page.</p>`}</div>${how}` +
+      `<div class="tp-status" aria-live="polite"><span class="tp-dot"></span><strong>Waiting for your payment</strong><span class="tp-clock" id="tpClock">${clockText()}</span></div>` +
+      `<p class="tp-note" id="tpNote" hidden></p>` +
+      `<button class="btn lg tp-main" data-act="tp-check" autofocus>I've paid, check now</button>` +
+      (L.url ? `<button class="link-btn tp-page" data-act="tp-page">Can't scan? Open the payment page</button>` : "") +
+      `<p class="tp-foot">Payments are processed by Razorpay. Your credit is added once, and only after the payment arrives.</p>`);
+  }
+  function say(t) { const n = $("#tpNote"); if (n) { n.textContent = t || ""; n.hidden = !t; } }
+  function expired() {
+    stop();
+    shell(`<h2 id="tpTitle">This code has expired</h2><p class="tp-sub">Codes work for one hour. Nothing was charged. If you paid a moment ago, your balance updates by itself once the payment arrives. Choose an amount to get a new code.</p>` +
+      `<button class="btn lg tp-main" data-act="tp-back" autofocus>Make a new code</button>`);
+    loadWallet();
+  }
+  function paid(r) {
+    stop();
+    const amt = Number(r.amount_paise || st.link.amount_paise), when = r.paid_at ? new Date(r.paid_at * 1000) : new Date();
+    const date = when.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+    const rows = [["Paid with", "UPI"], ["Amount", rupees(amt)], ["Reference", r.payment_id || st.link.id], ["Date and time", date], ["Account", st.info.account]]
+      .map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+    shell(`<div class="tp-tick" aria-hidden="true">✓</div><h2 id="tpTitle" class="tp-center">${esc(plain(amt))} added</h2>` +
+      `<p class="tp-sub tp-center">Your new balance is <strong>${esc(rupees(r.balance_paise))}</strong></p><dl class="tp-receipt">${rows}</dl>` +
+      `<button class="btn lg tp-main" data-act="tp-done" autofocus>Done</button><button class="link-btn tp-page" data-act="tp-back">Add more credit</button>`);
+    loadWallet();
+  }
+  async function tick() {
+    if (!st || !st.link) return;
+    const r = await api("topup_check", { topup_id: st.link.id });
+    if (!st || !st.link || !r) return;
+    if (r.status === "paid") paid(r);
+    else if (r.status === "expired" || r.status === "cancelled") expired();
+    else if (r.error) say(`Could not check yet (${r.error}). Trying again...`);
+    else if (st.manual && !r.pending) { say("Not received yet. Banks can take a minute, so we keep checking. Please don't pay twice."); st.manual = false; }
+    else if (!st.manual && $("#tpNote") && !$("#tpNote").hidden && !r.error) say("");
+  }
+  async function pay() {
+    const b = $(".tp-main"); if (b) b.disabled = true;
+    const link = await api("topup_start", { amount_paise: st.amount });
+    if (!link) { if (b) b.disabled = false; return; }
+    st.link = link; st.left = link.seconds || 3600; st.manual = false; st.ticks = 0;
+    waiting(); stop();
+    poll = setInterval(() => { st.ticks++; if (st.ticks > 720) expired(); else tick(); }, POLL);
+    clock = setInterval(() => {
+      st.left--; const c = $("#tpClock");
+      if (c) { c.textContent = clockText(); c.classList.toggle("low", st.left <= LOW); }
+      if (st.left <= 0) expired();
+    }, 1000);
+    tick();
+  }
+  async function open(amount) {
+    const info = await api("topup_info");
+    if (!info) return false;
+    closeModal(); stop();
+    st = { info, amount: amount || info.amounts[0] || Math.max(info.min_paise, 10000), link: null, manual: false };
+    if (amount && amount >= info.min_paise && amount <= info.max_paise) { choose(); await pay(); } else choose();
+    return true;
+  }
+  function pick(v) { st.amount = v; choose(); }
+  function back() { stop(); st.link = null; choose(); }
+  function checkNow() { st.manual = true; say("Checking..."); tick(); }
+  function close() { stop(); const m = root(); if (m) m.remove(); st = null; loadWallet(); }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root()) close(); });
+  return { open, pick, pay, back, checkNow, close };
+})();
+
 // ------------------------------------------------------------------ clicks and typing
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-nav],[data-act],[data-start],[data-power],[data-pu-kind],[data-pu-record],[data-pu-back],[data-pu-manage],[data-pu-start],[data-preview],[data-modal-type],[data-subject],[data-map-subject],[data-practice-subject],[data-legacy],[data-menu],[data-setting],[data-route],[data-rhythm],[data-psubject],[data-pcard],[data-map-unit],[data-map-view],[data-more],[data-session],[data-hist-view],[data-level],[data-fam-amt],[data-theme-pick],[data-video]");
-  if (!t) { if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
+  if (!t) { if (e.target.classList.contains("tp-backdrop")) return; if (e.target.classList.contains("modal-backdrop")) closeModal(); return; }
   const ds = t.dataset;
   if (ds.nav) { if (ds.nav === "practice") S.pu = { page: "", kind: "", record: null, subject: "" }; go(ds.nav); return; }
   if (ds.power) { t.disabled = true; await api("power_up", { error_id: Number(ds.power) }); t.disabled = false; return; }
@@ -823,11 +929,17 @@ document.addEventListener("click", async (e) => {
     case "session-delete": await api("session_delete", { session_id: Number(ds.id) }); break;
     case "objective-open": await api("objective_open", { lo_id: Number(ds.id) }); break;
     case "family-all": S.familyAll = !S.familyAll; keepScroll(renderFamily); break;
-    case "topup-amt": t.disabled = true; await api("topup", { amount_paise: Number(ds.v) }); t.disabled = false; break;
+    case "topup-amt": t.disabled = true; await Topup.open(Number(ds.v)); t.disabled = false; break;
+    case "tp-pick": Topup.pick(Number(ds.v)); break;
+    case "tp-pay": Topup.pay(); break;
+    case "tp-back": Topup.back(); break;
+    case "tp-check": Topup.checkNow(); break;
+    case "tp-page": api("topup_open_page"); break;
+    case "tp-done": Topup.close(); break;
     case "update": go("settings"); break;
     case "update-install": S.updating = { text: "Starting...", pct: null, busy: true, error: false }; showUpdateBox(); api("install_update"); break;
     case "content": api("open_content"); break;
-    case "topup": await api("topup"); break;
+    case "topup": await Topup.open(); break;
     case "wallet": showWallet({ state: "loading" }); loadWallet(); break;
     case "ledger": S.ledgerAll = !S.ledgerAll; keepScroll(renderCredits); break;
     case "range": S.range = rangeOf(ds.v); S.ledgerAll = false; keepScroll(renderCredits); break;

@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.65.2"
+APP_VERSION = "0.66.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,10 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.66.0": [
+        "The welcome video now shows the real CamJr screens with a voice. It plays when the app starts (Skip, Pause and Don't show this again work as before), and both the student and parent videos are in Help.",
+        "Top up with UPI is now a page inside the app: larger type, softer cards, more room and no blue title bar. The steps are the same: choose an amount, scan to pay, then your receipt.",
+    ],
     "0.65.2": [
         "A new look for Top up with UPI: choose an amount and see your balance after, scan to pay with a live countdown, then a receipt with the reference, date and time.",
         "If the payment has not arrived yet, a calm note says so and asks you not to pay twice. An expired code says nothing was charged.",
