@@ -146,6 +146,8 @@ QPushButton#Primary:hover {{ background: {c['accent_hover']}; border-color: {c['
 QPushButton#Primary:disabled {{ background: {c['border']}; border-color: {c['border']}; color: {c['muted']}; }}
 QPushButton#Ghost {{ background: transparent; border: {bw} solid transparent; color: {c['accent']}; font-weight: 600; }}
 QPushButton#Ghost:hover {{ background: {c['accent_soft']}; }}
+QPushButton#Amount {{ font-size: {h3}pt; font-weight: 600; border: 2px solid {c['border_strong']}; }}
+QPushButton#Amount:checked {{ background: {c['accent_soft']}; border: 2px solid {c['accent']}; }}
 QPushButton#Danger {{ color: {c['err_text']}; border-color: {c['err_border']}; }}
 QPushButton#Danger:hover {{ background: {c['err_bg']}; }}
 QPushButton#Choice {{ text-align: left; padding: 10px 14px; border-radius: 10px; min-height: 40px; }}

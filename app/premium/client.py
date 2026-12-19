@@ -311,7 +311,7 @@ class PremiumClient:
         return self._authed("POST", "/v1/topup", {"amount_paise": int(amount_paise)})
 
     def topup_status(self, topup_id: str) -> dict:
-        """{id, status: created / paid / expired / cancelled, amount_paise, balance_paise}."""
+        """{id, status: created / paid / expired / cancelled, amount_paise, balance_paise, payment_id, paid_at}."""
         from urllib.parse import quote
         return self._authed("GET", f"/v1/topup/{quote(topup_id)}")
 

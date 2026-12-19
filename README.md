@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.65.2** - Top up with UPI has a new look: amount screen with the balance after, a live countdown, a calm "not received yet" note, a receipt and an expired screen.
 - **0.65.1** - Top up with UPI shows a real UPI QR code (Razorpay QR Codes, falls back to the payment link); the QR code no longer overlaps the text.
 - **0.65.0** - For parents is credits and account: recharge amounts, tutor level with a parent switch to hide it, what each top-up bought, links to every charge and Session history.
 - **0.64.3** - Home: the school-test calendar is removed. Carry on lists an unfinished Power Up session.

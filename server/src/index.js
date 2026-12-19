@@ -556,7 +556,8 @@ async function topupStatus(request, env, id) {
     }
   }
   const bal = await env.DB.prepare('SELECT balance FROM accounts WHERE id = ?').bind(acc.id).first();
-  return reply({ id: row.id, status: row.status, amount_paise: row.amount, balance_paise: bal.balance });
+  return reply({ id: row.id, status: row.status, amount_paise: row.amount, balance_paise: bal.balance,
+    payment_id: row.payment_id || null, paid_at: row.paid_at || null });
 }
 
 async function hexHmac(secret, text) {

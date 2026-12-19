@@ -529,6 +529,7 @@ def test_learner_topup_window_shows_a_qr_and_notices_the_payment(server, tmp_pat
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
+    import time
     from app.ui import premium_learner_ui as ui
     adm = _admin(server, tmp_path)
     st = adm.settings()
@@ -540,19 +541,29 @@ def test_learner_topup_window_shows_a_qr_and_notices_the_payment(server, tmp_pat
         opened = []
         monkeypatch.setattr(ui.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
         d.start(25000)
+        assert d.stack.currentWidget() is d.p_pay
         assert d.qr.pixmap() is not None and not d.qr.pixmap().isNull()
-        assert "₹250.00" in d.howto.text() and "Waiting" in d.status.text()
+        assert "₹250.00" in d.howto.text() and "Waiting" in d.status.text() and d.clock_label.text() == "60:00 left"
         d.open_page()
         assert opened == [d.link["url"]]
-        _pay(server, d.link["id"])
-        import time
+        d._check_now()                                # asked before paying: a calm note, no panic
         for _ in range(100):
             d._tick()
             app.processEvents()
-            if "Paid" in d.status.text():
+            if d.note.text():
                 break
             time.sleep(0.05)
-        assert "Paid" in d.status.text() and rupees(acc.balance_paise + 25000) in d.status.text()
+        assert "Not received yet" in d.note.text() and "don't pay twice" in d.note.text()
+        _pay(server, d.link["id"])
+        for _ in range(100):
+            d._tick()
+            app.processEvents()
+            if d.stack.currentWidget() is d.p_done:
+                break
+            time.sleep(0.05)
+        assert d.stack.currentWidget() is d.p_done
+        assert d.done_title.text() == "₹250 added" and rupees(acc.balance_paise + 25000) in d.done_balance.text()
+        assert d.receipt["Reference"].text() and d.receipt["Account"].text() == acc.account
         if os.environ.get("CAMJR_SHOTS"):
             d.grab().save(os.path.join(os.environ["CAMJR_SHOTS"], "premium_topup.png"))
         d.done(0)
