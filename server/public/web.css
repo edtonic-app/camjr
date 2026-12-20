@@ -57,3 +57,7 @@ form .btn { margin-top: 8px; }
 .agree-panel .muted.small { margin: 14px 0 6px; }
 .card.wide .kids { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 20px; }
 @media (max-width: 860px) { .consent { grid-template-columns: 1fr; } .agree-panel { position: static; } .card.wide { padding: 24px 18px; } }
+
+.btn.danger { background: #fff; color: var(--warn); border: 2px solid var(--warn); }
+.btn.danger:hover { background: #fdf1ef; }
+.kid .takeback { margin-left: 4px; }

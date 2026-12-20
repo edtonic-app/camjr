@@ -57,7 +57,8 @@
       if (ready) control = el("button", { class: "btn", type: "button", text: "Study on this browser", onclick: () => link(s, control, status) });
       else if (open) control = el("button", { class: "btn secondary", type: "button", text: "Give consent", onclick: () => consentStep(s) });
       else control = el("span", { class: "muted small", text: "Consent is needed first" });
-      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, ready ? status : null));
+      const takeBack = ready ? el("button", { class: "link small takeback", type: "button", text: "Take back consent", onclick: () => withdrawStep(me, s) }) : null;
+      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, takeBack, ready ? status : null));
     }
     const closedNote = !open && (!kids.length || kids.some((s) => s.consent !== "active"));
     wide = true;
@@ -68,6 +69,27 @@
       open ? el("p", {}, el("button", { class: "btn secondary", type: "button", text: "Add a child", onclick: () => addChild(me) })) : null,
       el("div", { class: "row" }, el("span", { class: "muted small", text: me.parent && me.parent.email ? "Signed in as " + me.parent.email : "" }),
         el("button", { class: "link", type: "button", text: "Sign out", onclick: signOut })));
+  }
+
+  // ---- Take back consent (always available, even when giving consent on the website is switched off)
+  function withdrawStep(me, student) {
+    document.title = "Take back consent · CamJr";
+    const msg = el("p", { class: "warn small", role: "alert" });
+    const go = el("button", { class: "btn danger block", type: "button", text: "Take back consent for " + student.first_name });
+    go.addEventListener("click", async () => {
+      go.disabled = true; msg.textContent = "";
+      const r = await api("/v1/parent/withdraw", { method: "POST", body: { student: student.account } });
+      if (!r.ok) { msg.textContent = "That did not work. Please try again."; go.disabled = false; return; }
+      show(el("h1", { text: "Consent taken back" }),
+        el("p", { class: "muted", text: student.first_name + "'s profile and browser links have been deleted. Payment and credit records are kept, with a record that consent was given and taken back." }),
+        el("p", {}, el("button", { class: "btn secondary", type: "button", text: "Back", onclick: boot })));
+    });
+    show(el("h1", { text: "Take back consent for " + student.first_name + "?" }),
+      el("p", { class: "muted", text: "We will delete " + student.first_name + "'s profile and every browser and computer linked to it. " +
+        "We keep payment and credit records, and a record that consent was given and taken back, because the law and our accounts need them." }),
+      el("p", { class: "note small", text: "This cannot be undone. To study again you would add the child and give consent again." }),
+      msg, go,
+      el("p", {}, el("button", { class: "link", type: "button", text: "Keep consent and go back", onclick: boot })));
   }
 
   // ---- Add a child
