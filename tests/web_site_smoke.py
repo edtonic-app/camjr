@@ -158,6 +158,11 @@ try:
         page.get_by_role("button", name="Study on this browser").click()
         page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
         check("then Kavya's browser is linked", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
+        page.get_by_role("button", name="Sign out of this browser").click()
+        page.locator("h1", has_text="Who is studying?").wait_for(timeout=10000)   # the parent is still signed in
+        check("the child signs out of this browser: it is no longer linked, the parent stays signed in", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
+        page.locator(".kid", has_text="Kavya").get_by_role("button", name="Study on this browser").click()
+        page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
         switch(False)
 
         # take back consent: available even while the switch is off

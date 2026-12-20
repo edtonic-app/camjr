@@ -213,7 +213,14 @@
       offer && offer.paise ? el("p", { class: "note", text: "Welcome credit of " + rupees(offer.paise) + " has been added." }) : null,
       offer && offer.refused && OFFER_NOTE[offer.refused] ? el("p", { class: "note small", text: OFFER_NOTE[offer.refused] }) : null,
       el("p", { class: "note", text: "The lessons are not on the website yet. They are coming next." }),
-      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "A parent: sign in to change this", onclick: () => { location.href = "/v1/web/parent/begin"; } })));
+      el("div", { class: "row" },
+        el("button", { class: "link", type: "button", text: "A parent: sign in to change this", onclick: () => { location.href = "/v1/web/parent/begin"; } }),
+        el("button", { class: "link", type: "button", text: "Sign out of this browser", onclick: childSignOut })));
+  }
+
+  async function childSignOut() {
+    await api("/v1/web/sign-out", { method: "POST" });
+    boot();
   }
 
   // ---- Start: a parent who just signed in, else a child's browser, else the sign-in page

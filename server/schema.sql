@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS links (
   linked_at   INTEGER NOT NULL,
   last_seen   INTEGER,
   removed_at  INTEGER,
-  removed_by  TEXT                           -- parent, owner, replaced, withdrawn
+  removed_by  TEXT                           -- parent, owner, replaced, withdrawn, browser
 );
 CREATE INDEX IF NOT EXISTS links_account ON links(account_id);
 CREATE INDEX IF NOT EXISTS links_win ON links(win_hash);

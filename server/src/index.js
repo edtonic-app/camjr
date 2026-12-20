@@ -1679,6 +1679,19 @@ async function parentWebLink(request, env, parent) {
 
 // The website asks this at every start: is this browser signed in as a child? Never an error for a browser that is
 // not; each visit that is signed in starts the 90 days again.
+// A child signs out of this browser: its link is removed and the cookie is cleared. The parent's own sign-in is untouched.
+async function webSignOut(request, env) {
+  if (request.headers.get('x-camjr-web') !== '1') throw new HttpError(400, 'bad_request', 'Not from the CamJr website.');
+  try {
+    const acc = await accountFromRequest(request, env);
+    if (acc.link_id) await env.DB.prepare("UPDATE links SET removed_at = ?, removed_by = 'browser' WHERE id = ? AND removed_at IS NULL").bind(now(), acc.link_id).run();
+  } catch (e) {
+    if (!(e instanceof HttpError && e.status === 401)) throw e;      // already signed out: still clear the cookie
+  }
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8',
+    'set-cookie': `${WEB_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`, 'cache-control': 'no-store' } });
+}
+
 async function webHello(request, env) {
   let acc;
   try {
@@ -1955,6 +1968,7 @@ export default {
       if (path === '/v1/auth/google/callback' && request.method === 'GET') return await googleCallback(request, env);
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
+      if (path === '/v1/web/sign-out' && request.method === 'POST') return await webSignOut(request, env);
       if (path === '/v1/web/hello' && request.method === 'GET') return await webHello(request, env);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);

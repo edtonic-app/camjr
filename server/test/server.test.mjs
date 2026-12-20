@@ -1629,3 +1629,25 @@ test('the website notice (draft) says what is kept, for how long and where; it d
     await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
   }
 });
+
+test('a child signs out of one browser: only that browser, cookie cleared, header required, safe to repeat', async () => {
+  const f = await enroll(hex('win-W3'), hex('board-W3'));
+  const account = f.data.account, parent = f.data.parent;
+  const link = async () => (await (await mf.dispatchFetch('http://localhost/v1/parent/web-link', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${parent}` }, body: JSON.stringify({ student: account }) })).headers.get('set-cookie')).split(';')[0];
+  const a = await link(), b = await link();
+  const hello = async (c) => (await (await mf.dispatchFetch('http://localhost/v1/web/hello', { headers: { cookie: c, 'x-camjr-web': '1' } })).json()).state;
+  const out = (c, web = true) => mf.dispatchFetch('http://localhost/v1/web/sign-out', { method: 'POST', headers: { ...(c ? { cookie: c } : {}), ...(web ? { 'x-camjr-web': '1' } : {}) } });
+  assert.equal((await out(a, false)).status, 400);                    // not from the website: refused
+  assert.equal(await hello(a), 'linked');                             // and nothing changed
+  const res = await out(a);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('set-cookie'), /^camjr_session=;.*Max-Age=0/);
+  assert.equal(await hello(a), 'needs_sign_in');                      // this browser is signed out
+  assert.equal(await hello(b), 'linked');                             // the child's other browser is not
+  assert.equal((await out(a)).status, 200);                           // again, or with no cookie: still fine
+  assert.equal((await out('')).status, 200);
+  assert.equal((await call('/v1/me', { token: f.data.token })).status, 200);   // the Windows computer is not touched
+  const view = (await call('/v1/parent/me', { token: parent })).data.students[0];
+  assert.equal(view.computers.length, 2);                             // the parent sees the Windows computer and the other browser only
+});
