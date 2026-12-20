@@ -1,0 +1,34 @@
+@font-face { font-family: Inter; font-weight: 400; src: url(/fonts/Inter-Regular.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 500; src: url(/fonts/Inter-Medium.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 600; src: url(/fonts/Inter-SemiBold.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 700; src: url(/fonts/Inter-Bold.woff2) format("woff2"); font-display: swap; }
+
+/* Brand website look (brand manual, 12 Dec 2026): mist background, navy text, deep teal buttons. */
+:root { --navy: #14305c; --teal-deep: #1b7a74; --teal-deep-hover: #166660; --mist: #eef4f7; --slate: #5b6577; --line: #cfdbe3; --warn: #8a4a12; --yellow: #ffd95a; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--mist); color: var(--navy); font: 400 17px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.page { max-width: 560px; margin: 0 auto; padding: 40px 20px 32px; display: flex; flex-direction: column; align-items: center; gap: 28px; min-height: 100vh; }
+.logo { display: block; height: auto; max-width: 70%; }
+.card { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+h1 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.25; font-weight: 700; }
+p { margin: 0 0 16px; }
+.muted { color: var(--slate); }
+.small { font-size: .9rem; }
+.note { background: var(--mist); border-radius: 10px; padding: 12px 14px; margin: 16px 0 0; color: var(--navy); }
+.warn { color: var(--warn); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--teal-deep); color: #fff; font: 600 1rem Inter, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+.btn:hover { background: var(--teal-deep-hover); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn.block { display: flex; width: 100%; }
+.link { background: none; border: 0; padding: 4px 0; color: var(--teal-deep); font: 500 .95rem Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+h1[tabindex="-1"]:focus { outline: none; }   /* the heading takes focus for screen readers; no box is drawn round it */
+.kids { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.kid { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.kid .status { flex-basis: 100%; margin: 0; }
+.kid .status:empty { display: none; }
+.kid .name { font-weight: 600; font-size: 1.1rem; }
+.row { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 12px; flex-wrap: wrap; }
+.foot { margin-top: auto; color: var(--slate); font-size: .85rem; text-align: center; }
+@media (max-width: 420px) { .page { padding-top: 24px; } .card { padding: 22px 18px; } }

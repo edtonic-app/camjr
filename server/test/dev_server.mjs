@@ -14,6 +14,8 @@ const ADMIN_KEY = process.env.S9_ADMIN_KEY || 'local-admin-key-0123456789abcdef'
 // Also a fake Razorpay (payment links; POST /control/pay/<id> marks one paid) and OpenRouter's /key and /credits.
 const links = {};
 let nLinks = 0;
+let nextEmail = 'web.parent@example.com';
+let m0;
 const ai = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => { chunks.push(c); });
@@ -34,6 +36,14 @@ const ai = http.createServer((req, res) => {
         name: 'Local Parent', nonce, exp: Math.floor(Date.now() / 1000) + 3600 };
       return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, ...drive.grant() });
     }
+    // A fake Google sign-in page for the website's tests: it sends the browser straight back with a code for the chosen email.
+    if (req.method === 'GET' && req.url.startsWith('/google/auth')) {
+      const q = new URL(req.url, 'http://x').searchParams;
+      res.writeHead(302, { location: `${q.get('redirect_uri')}?code=ok:${nextEmail}:${q.get('nonce')}&state=${q.get('state')}` });
+      return res.end();
+    }
+    m0 = req.url.match(/^\/control\/google-email\/(.+)$/);
+    if (m0) { nextEmail = decodeURIComponent(m0[1]); return json(200, { email: nextEmail }); }
     if (req.url === '/or/key') return json(200, { data: { usage: 0.5, usage_daily: 0.05, usage_weekly: 0.35, usage_monthly: 0.4, limit: null, limit_remaining: null } });
     if (req.url === '/or/credits') return json(200, { data: { total_credits: 5, total_usage: 0.5 } });
     if (req.method === 'POST' && req.url === '/rzp/payment_links') {
@@ -69,6 +79,9 @@ const mf = new Miniflare({
   scriptPath: new URL('../src/index.js', import.meta.url).pathname,
   compatibilityDate: '2026-08-01',
   d1Databases: ['DB', 'LESSONS'],
+  // the website's pages, the way wrangler.toml serves them: only /v1/* runs the Worker
+  assets: { directory: new URL('../public', import.meta.url).pathname, routerConfig: { has_user_worker: true,
+    static_routing: { user_worker: ['/v1/*'] } } },
   host: '127.0.0.1',
   port,
   bindings: { ADMIN_KEY, TOKEN_SECRET: 'local-token-secret-0123456789abcdef0123', OPENROUTER_KEY: 'sk-or-local',
@@ -76,6 +89,8 @@ const mf = new Miniflare({
     OPENROUTER_API: `http://127.0.0.1:${ai.address().port}/or`, OPENROUTER_MGMT_KEY: 'sk-or-local-mgmt',
     RAZORPAY_API: `http://127.0.0.1:${ai.address().port}/rzp`, RAZORPAY_KEY_ID: 'rzp_test_local', RAZORPAY_KEY_SECRET: 'local-rzp-secret',
     GOOGLE_CLIENT_ID: 'local-google-client', GOOGLE_CLIENT_SECRET: 'local-google-secret',
+    // Only when asked (S9_FAKE_GOOGLE_AUTH=1, by tests/web_site_smoke.py): a fake Google page, so a real browser can sign in.
+    ...(process.env.S9_FAKE_GOOGLE_AUTH === '1' ? { GOOGLE_AUTH_URL: `http://127.0.0.1:${ai.address().port}/google/auth` } : {}),
     GOOGLE_TOKEN_URL: `http://127.0.0.1:${ai.address().port}/google/token`, PUBLIC_URL: `http://127.0.0.1:${port}`,
     GOOGLE_DRIVE_API: `http://127.0.0.1:${ai.address().port}` },
 });
