@@ -117,7 +117,8 @@ try:
         check("at 390 px wide nothing scrolls sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.screenshot(path=str(SHOTS / "5-phone-width.png"))
 
-        # add a child and give consent, all on the website (at phone width)
+        # add a child and give consent, all on the website (desktop width: phone comes later)
+        page.set_viewport_size({"width": 1100, "height": 760})
         page.get_by_role("link", name="Sign in with Google").click()
         page.get_by_role("button", name="Add a child").click()
         page.locator("h1", has_text="Add a child").wait_for()
@@ -134,7 +135,7 @@ try:
         check("the consent notice is shown with its points", page.locator("ul.points li").count() >= 5)
         check("the agree button is off until the box is ticked", pay_btn.is_disabled())
         page.screenshot(path=str(SHOTS / "7-consent.png"), full_page=True)
-        check("at 390 px wide the notice does not scroll sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        check("the notice does not scroll sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.get_by_label("I am Kavya's parent or guardian").check()
         check("ticking the box turns it on", pay_btn.is_enabled())
         pay_btn.click()
