@@ -63,7 +63,7 @@ try:
             r = api("POST", "/v1/parent/students", {"first_name": name, "birth_year": 2012})
             assert "students" in (r["data"] or {}), (name, r)
             return r["data"]["students"][-1]["account"]
-        notice = ctx.request.get(base + "/v1/consent-notice").json()["version"]
+        notice = api("GET", "/v1/consent-notice")["data"]["version"]   # the website is shown its own notice (while the switch is on)
         mira, ravi, odd = mk("Mira"), mk("Ravi"), mk("A&amp;B")
         for acct in (mira, odd):
             api("POST", "/v1/parent/consent", {"student": acct, "agree": True, "notice_version": notice})

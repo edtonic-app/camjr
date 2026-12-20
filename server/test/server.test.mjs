@@ -1540,7 +1540,8 @@ test('website parent sign-in: only in the browser that began it, token in a cook
   await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...settingsBefore, web_consent_enabled: true } });
   const created = await (await web('/v1/parent/students', { method: 'POST', cookie: parentCookie, body: { first_name: 'Mira', birth_year: YEAR - 13 } })).json();
   const account = created.students.at(-1).account;
-  const agreed = await web('/v1/parent/consent', { method: 'POST', cookie: parentCookie, body: { student: account, agree: true, notice_version: NOTICE } });
+  const wn = await (await web('/v1/consent-notice', { cookie: parentCookie })).json();
+  const agreed = await web('/v1/parent/consent', { method: 'POST', cookie: parentCookie, body: { student: account, agree: true, notice_version: wn.version } });
   assert.equal(agreed.status, 200);
   await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: settingsBefore });
   await call('/v1/admin/consent', { method: 'POST', admin: ADMIN, body: { account } });
@@ -1566,6 +1567,7 @@ test('the website can add a child and take consent only while the owner has swit
     headers: { authorization: `Bearer ${parent}`, 'x-camjr-web': '1', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     .then(async (r) => ({ status: r.status, data: await r.json() }));
   assert.equal((await call('/v1/parent/me', { token: parent })).data.web_consent_enabled, false);
+  assert.equal((await web('/v1/consent-notice', null, 'GET')).data.version, NOTICE);                      // off: the website is shown the old notice too
   // off: the website is refused, the app is not
   const off = await web('/v1/parent/students', { first_name: 'Web', birth_year: YEAR - 13 });
   assert.equal(off.status, 403);
@@ -1581,11 +1583,16 @@ test('the website can add a child and take consent only while the owner has swit
     const made = await web('/v1/parent/students', { first_name: 'Mira', birth_year: YEAR - 13 });
     assert.equal(made.status, 201);
     const mira = made.data.students.at(-1).account;
-    const agreed = await web('/v1/parent/consent', { student: mira, agree: true, notice_version: NOTICE });
+    // the website is shown its own notice while the switch is on; the app still gets the old one
+    const webN = (await web('/v1/consent-notice', null, 'GET')).data;
+    assert.equal(webN.version, '2026-12-w');
+    assert.equal((await call('/v1/consent-notice')).data.version, NOTICE);
+    assert.equal((await web('/v1/parent/consent', { student: mira, agree: true, notice_version: NOTICE })).status, 400);   // the old text is not what was shown
+    const agreed = await web('/v1/parent/consent', { student: mira, agree: true, notice_version: webN.version });
     assert.equal(agreed.status, 200);
     assert.equal(agreed.data.status, 'agreed');
     assert.match(agreed.data.url, /^https:\/\//);                                            // the payment page to open
-    assert.equal((await web('/v1/parent/consent', { student: mira, agree: false, notice_version: NOTICE })).status, 400);   // must agree
+    assert.equal((await web('/v1/parent/consent', { student: mira, agree: false, notice_version: webN.version })).status, 400);   // must agree
     const status = await web(`/v1/parent/consent/${mira}`, null, 'GET');
     assert.equal(status.data.status, 'agreed');
     pay(rzp.links[agreed.data.id], 'pay_web1');
@@ -1595,4 +1602,30 @@ test('the website can add a child and take consent only while the owner has swit
     await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
   }
   assert.equal((await call('/v1/admin/settings', { admin: ADMIN })).data.web_consent_enabled, false);
+});
+
+test('the website notice (draft) says what is kept, for how long and where; it differs from the app\'s and only shows while switched on', async () => {
+  const base = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  const web = async () => (await mf.dispatchFetch('http://localhost/v1/consent-notice', { headers: { 'x-camjr-web': '1' } })).json();
+  assert.equal((await web()).version, NOTICE);
+  try {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...base, web_consent_enabled: true } });
+    const n = await web(), text = n.points.join('\n');
+    assert.equal(n.version, '2026-12-w');
+    assert.match(text, /2 years after your child last uses CamJr/);
+    assert.match(text, /not stored on our server/);                                          // chats are not kept (owner, 20 Dec)
+    assert.match(text, /Cloudflare/);
+    assert.match(text, /cookies needed to keep you or your child signed in/);
+    assert.match(text, /privacy@edtonic\.com/);
+    assert.doesNotMatch(text, /own computer\./);                                            // the old "progress stays on your computer" is gone
+    assert.doesNotMatch(text, /computer's ID|UPI ID and computer/);
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...base, web_consent_enabled: true, offer_enabled: true } });
+    const o = await web(), offerText = o.points.join('\n');
+    assert.equal(o.version, '2026-12-x');
+    assert.match(offerText, /once for each parent and UPI ID\./);
+    assert.doesNotMatch(offerText, /computer's ID/);
+    assert.equal((await call('/v1/consent-notice')).data.version, '2026-12-d');              // the app: unchanged
+  } finally {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
+  }
 });

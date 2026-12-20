@@ -1154,8 +1154,54 @@ const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
 
 // The plain-language notice the parent reads and agrees to. The app shows exactly this; the version is stored
 // with the consent. Change the wording => change NOTICE_VERSION, so every consent says which text it was for.
-const noticeVersion = (settings) => (settings.offer_enabled ? NOTICE_VERSION_OFFER : NOTICE_VERSION);
-function consentNotice(settings) {
+// Web 0.1 (20 Dec 2026): the website gets its own notice (study records are kept on the server; no computer check for the
+// welcome offer; cookies; how long records are kept). It is shown ONLY to website requests (X-CamJr-Web: 1) and ONLY while
+// web_consent_enabled is on, so the Windows app and everything today are unchanged. DRAFT: a lawyer must check the wording
+// (claude/camjr-consent-notice-draft-20dec.md in the project) before the switch is turned on.
+const NOTICE_VERSION_WEB = '2026-12-w';
+const NOTICE_VERSION_WEB_OFFER = '2026-12-x';
+const webNotice = (request, settings) => !!request && request.headers.get('x-camjr-web') === '1' && !!settings.web_consent_enabled;
+const noticeVersion = (settings, web = false) => (web ? (settings.offer_enabled ? NOTICE_VERSION_WEB_OFFER : NOTICE_VERSION_WEB)
+  : (settings.offer_enabled ? NOTICE_VERSION_OFFER : NOTICE_VERSION));
+function consentNoticeWeb(settings) {
+  const pay = `₹${settings.consent_paise / 100}`;
+  const notice = {
+    version: noticeVersion(settings, true),
+    title: 'Parent or guardian consent for CamJr',
+    intro: 'CamJr is a study app for school children, made by Edtonic. Because your child is under 18, the law (India\'s DPDP Act) '
+      + 'needs your permission before we set up an account. Please read this, then agree.',
+    points: [
+      'What we keep about your child: first name, birth year, the credit balance, a record of top-ups and tutor charges (date, amount, amount of AI used), '
+        + 'and study records: the topics tried, answers and marks, mistakes noted, practice papers and study plans. '
+        + 'We keep your Google name and email address, so we can tell you about the account and show that you gave consent.',
+      'What we do not keep: the questions your child types to the tutor and the tutor\'s replies are not stored on our server.',
+      'How long: study records are kept for 2 years after your child last uses CamJr, then deleted. If you take back your consent, they are deleted at once.',
+      'Where: your child\'s records are kept on our server, which runs on Cloudflare. Cloudflare\'s computers may be outside India.',
+      'The tutor\'s answers come from an AI service (OpenRouter and the model company behind it). Your child\'s messages are sent to it so it can answer. '
+        + 'The tutor\'s voice, if switched on, is made on your child\'s own device. We do not show ads, '
+        + 'we do not track or profile your child, and we do not sell data. Payments are handled by Razorpay.',
+      'Cookies: the website uses only the cookies needed to keep you or your child signed in. We do not use advertising or tracking cookies.',
+      `To confirm that a parent or guardian is giving consent, you pay ${pay} by UPI now. It is added to your child's credit for the tutor.`,
+      'Credits never expire, cannot be cashed out and cannot be transferred. A failed or double payment is refunded or credited.',
+      'You can take back your consent at any time in the CamJr app (Settings, Account, signed in with the same Google account) or by writing to privacy@edtonic.com. '
+        + 'We then delete your child\'s profile, study records and the links to your child\'s browsers and computers. '
+        + 'We keep payment and credit records, and a record that consent was given and taken back, because the law and our accounts need them.',
+      'You can ask to see, correct or download your child\'s records, or to have them deleted: write to privacy@edtonic.com. Questions or complaints: privacy@edtonic.com.',
+    ],
+    consent_paise: settings.consent_paise,
+  };
+  if (settings.offer_enabled) {
+    notice.offer = { offer_paise: settings.offer_paise };
+    notice.points.splice(7, 0,
+      `Welcome offer: your child gets ₹${settings.offer_paise / 100} of credit in total for this ${pay} payment. It is given once for each parent and UPI ID. `
+        + 'If the payment is refunded, unused welcome credit is removed.',
+      'So that the offer is given only once, we keep a scrambled (one-way) form of the UPI ID you pay with. The UPI ID itself is not stored.');
+  }
+  return notice;
+}
+
+function consentNotice(settings, web = false) {
+  if (web) return consentNoticeWeb(settings);
   const pay = `₹${settings.consent_paise / 100}`;
   const offer = settings.offer_enabled ? { offer_paise: settings.offer_paise } : null;
   const notice = {
@@ -1525,7 +1571,8 @@ async function parentConsent(request, env, parent) {
   const stu = await ownStudent(env, parent, body.student);
   const settings = await loadSettings(env.DB);
   webConsentGate(request, settings);
-  if (body.agree !== true || body.notice_version !== noticeVersion(settings)) {
+  const web = webNotice(request, settings);
+  if (body.agree !== true || body.notice_version !== noticeVersion(settings, web)) {
     throw new HttpError(400, 'not_agreed', 'Please read and agree to the notice first.');
   }
   let consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
@@ -1533,7 +1580,7 @@ async function parentConsent(request, env, parent) {
   if (!razorpayReady(env)) throw new HttpError(503, 'payment_unavailable', 'Payments are not available right now. Please try again later.');
   if (!consent || consent.status !== 'agreed') {
     await env.DB.prepare("INSERT INTO consents (account_id, parent_id, notice_version, status, agreed_at) VALUES (?, ?, ?, 'agreed', ?)")
-      .bind(stu.account_id, parent.id, noticeVersion(settings), now()).run();
+      .bind(stu.account_id, parent.id, noticeVersion(settings, web), now()).run();
     consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
   }
   const t = now();
@@ -1900,7 +1947,7 @@ export default {
       }
       if (path === '/v1/razorpay/webhook' && request.method === 'POST') return await razorpayWebhook(request, env);
       if (path === '/v1/hello' && request.method === 'POST') return await hello(request, env);
-      if (path === '/v1/consent-notice' && request.method === 'GET') return reply(consentNotice(await loadSettings(env.DB)));
+      if (path === '/v1/consent-notice' && request.method === 'GET') { const st = await loadSettings(env.DB); return reply(consentNotice(st, webNotice(request, st))); }
       if (path === '/v1/auth/start' && request.method === 'POST') return await authStart(request, env);
       if (path === '/v1/web/parent/begin' && request.method === 'GET') return await webParentBegin(request, env);
       if (path === '/v1/web/parent/sign-out' && request.method === 'POST') return webParentSignOut(request);
