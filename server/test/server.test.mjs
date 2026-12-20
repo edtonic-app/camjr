@@ -1405,3 +1405,81 @@ test('a browser cookie signs the child in, only with the web header, and ends wh
   await call('/v1/parent/unlink', { method: 'POST', token: parent, body: { link: view.students[0].computers[0].id } });
   assert.equal((await browser(`camjr_session=${token}`)).status, 401);                 // removing the browser ends it at once
 });
+
+// Linking a browser (web 0.1): the parent picks the child; the browser gets a cookie, not a token in the reply.
+test('a parent links a browser to a child: cookie not body, no limit, start-up check renews, parent can remove', async () => {
+  const f = await enroll(hex('win-W2'), hex('board-W2'));
+  const account = f.data.account, parent = f.data.parent;
+  const setCookie = async (res) => res.headers.get('set-cookie') || '';
+  const post = (token, body) => mf.dispatchFetch('http://localhost/v1/parent/web-link', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  const hello = (cookie) => mf.dispatchFetch('http://localhost/v1/web/hello', { headers: { ...(cookie ? { cookie, 'x-camjr-web': '1' } : {}) } });
+  const first = await post(parent, { student: account });
+  assert.equal(first.status, 200);
+  const cookie1 = await setCookie(first);
+  assert.match(cookie1, /^camjr_session=L[0-9a-f]+\.[A-Za-z0-9_-]+;/);
+  assert.match(cookie1, /HttpOnly/);
+  assert.match(cookie1, /Secure/);
+  assert.match(cookie1, /SameSite=Lax/);
+  assert.match(cookie1, /Max-Age=7776000/);                                                  // 90 days
+  const data = await first.json();
+  assert.equal(data.state, 'linked');
+  assert.equal(data.account, account);
+  assert.equal(JSON.stringify(data).includes('camjr_session'), false);
+  assert.equal(JSON.stringify(data).includes(cookie1.split(';')[0].split('=')[1]), false);  // the token is not in the body
+  const pair = cookie1.split(';')[0];
+  // the start-up check: signed in, and each visit starts the 90 days again
+  const seen = await hello(pair);
+  assert.equal((await seen.json()).state, 'linked');
+  assert.equal(await setCookie(seen), cookie1);
+  assert.equal((await (await hello('')).json()).state, 'needs_sign_in');                    // no cookie: not an error
+  assert.equal((await (await hello('camjr_session=Lnope.bad')).json()).state, 'needs_sign_in');
+  // no limit: more than the three computers a child can have
+  for (let i = 0; i < 5; i++) assert.equal((await post(parent, { student: account, label: `Browser ${i}` })).status, 200);
+  const view = (await call('/v1/parent/me', { token: parent })).data.students[0];
+  assert.equal(view.computers.filter((c) => c.label === 'Web browser' || c.label.startsWith('Browser')).length, 6);
+  // only a signed-in parent, only their own child, only after consent
+  assert.equal((await post('', { student: account })).status, 401);
+  const stranger = (await signIn('web-stranger@example.com')).poll.parent_token;
+  assert.equal((await post(stranger, { student: account })).status, 404);
+  const fresh = (await call('/v1/parent/students', { method: 'POST', token: parent, body: { first_name: 'Ravi', birth_year: YEAR - 12 } })).data.students.at(-1).account;
+  const early = await post(parent, { student: fresh });
+  assert.equal(early.status, 403);
+  assert.equal((await early.json()).error, 'consent_needed');
+  // the parent removes the browser: it is signed out at once
+  const mine = view.computers.find((c) => c.label === 'Web browser');
+  await call('/v1/parent/unlink', { method: 'POST', token: parent, body: { link: mine.id } });
+  assert.equal((await (await hello(pair)).json()).state, 'needs_sign_in');
+  assert.equal((await call('/v1/me', { token: f.data.token })).status, 200);               // the Windows computer is not touched
+});
+
+test('welcome offer on a browser: given once to the parent, with no computer check', async () => {
+  const base = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  rzp.vpa = {};
+  const family = async (email, payId, vpa) => {
+    const parent = (await signIn(email)).poll.parent_token;
+    const account = (await call('/v1/parent/students', { method: 'POST', token: parent, body: { first_name: 'Kid', birth_year: YEAR - 14 } })).data.students.at(-1).account;
+    const n = (await call('/v1/consent-notice')).data;
+    const c = (await call('/v1/parent/consent', { method: 'POST', token: parent, body: { student: account, agree: true, notice_version: n.version } })).data;
+    rzp.vpa[payId] = vpa;
+    pay(rzp.links[c.id], payId);
+    await webhook('payment_link.paid', rzp.links[c.id], payId);
+    const go = async () => (await mf.dispatchFetch('http://localhost/v1/parent/web-link', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${parent}` }, body: JSON.stringify({ student: account }) })).json();
+    return { parent, account, go };
+  };
+  await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...base, offer_enabled: true, offer_month_limit: 50 } });
+  try {
+    const a = await family('weboffer1@example.com', 'pay_WO1', 'web1@upi');
+    const first = await a.go();
+    assert.deepEqual(first.offer, { paise: 4000 });
+    assert.equal(first.balance_paise, 10000 + 5000);                                         // the tests' starter credit is ₹100
+    assert.equal((await a.go()).offer, null);                                                // a second browser for the same child: nothing more
+    const b = await family('weboffer2@example.com', 'pay_WO2', 'web2@upi');
+    assert.deepEqual((await b.go()).offer, { paise: 4000 });                                 // a different family: nothing to match on a browser
+    const c = await family('weboffer3@example.com', 'pay_WO3', 'web1@upi');
+    assert.equal((await c.go()).offer.refused, 'used');                                      // the same UPI ID still counts
+  } finally {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
+  }
+});

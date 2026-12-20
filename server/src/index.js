@@ -274,6 +274,17 @@ function learnerToken(request) {
   return c.startsWith('L') ? c : '';
 }
 
+const WEB_COOKIE_DAYS = 90;     // a browser stays signed in this long after its last visit (owner, 20 Dec 2026)
+
+function webCookie(token) {
+  return `${WEB_COOKIE}=${token}; Path=/; Max-Age=${WEB_COOKIE_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function replyWithCookie(data, token) {
+  return new Response(JSON.stringify(data), { status: 200,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'set-cookie': webCookie(token), 'cache-control': 'no-store' } });
+}
+
 async function accountFromRequest(request, env) {
   const token = learnerToken(request);
   const dot = token.lastIndexOf('.');
@@ -1539,6 +1550,44 @@ async function parentLink(request, env, parent) {
     moved_paise: moved, offer, student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) });
 }
 
+// A browser (web 0.1): the parent picks the child on a browser and that browser is remembered. Same as parentLink but
+// there are no Windows IDs, no limit on how many browsers, and the token goes into a cookie the page cannot read
+// (it is not in the reply body). The welcome offer's computer check has nothing to compare, so it is skipped.
+async function parentWebLink(request, env, parent) {
+  const body = await readJson(request);
+  const stu = await ownStudent(env, parent, body.student);
+  const st = await studentState(env.DB, stu.account_id);
+  if (st.consent !== 'active') throw new HttpError(403, 'consent_needed', 'Finish the consent step first.');
+  const t = now();
+  const id = 'L' + randomHex(8);
+  const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 40) : 'Web browser';
+  await env.DB.prepare('INSERT INTO links (id, account_id, label, win_hash, board_hash, linked_at, last_seen) VALUES (?, ?, ?, NULL, NULL, ?, ?)')
+    .bind(id, stu.account_id, label, t, t).run();
+  const settings = await loadSettings(env.DB);
+  const offer = await welcomeOffer(env, settings, parent, stu.account_id, {});
+  const acc = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(stu.account_id).first();
+  return replyWithCookie({ state: 'linked', account: acc.id, balance_paise: acc.balance, offer,
+    student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) }, await linkTokenFor(env, id));
+}
+
+// The website asks this at every start: is this browser signed in as a child? Never an error for a browser that is
+// not; each visit that is signed in starts the 90 days again.
+async function webHello(request, env) {
+  let acc;
+  try {
+    acc = await accountFromRequest(request, env);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 401) return reply({ state: 'needs_sign_in' });
+    throw e;
+  }
+  if (!acc.link_id) return reply({ state: 'needs_sign_in' });
+  await env.DB.prepare('UPDATE links SET last_seen = ? WHERE id = ?').bind(now(), acc.link_id).run();
+  const settings = await loadSettings(env.DB);
+  const st = await studentState(env.DB, acc.id);
+  return replyWithCookie({ state: 'linked', account: acc.id, balance_paise: acc.balance, student: st.student,
+    consent: st.consent, levels: publicLevels(settings) }, learnerToken(request));
+}
+
 async function parentUnlink(request, env, parent) {
   const body = await readJson(request);
   const link = typeof body.link === 'string'
@@ -1571,6 +1620,7 @@ async function parentRoutes(request, env, path) {
   if (path === '/v1/parent/consent' && m === 'POST') return await parentConsent(request, env, parent);
   if (path.startsWith('/v1/parent/consent/') && m === 'GET') return await parentConsentStatus(request, env, parent, decodeURIComponent(path.slice(19)));
   if (path === '/v1/parent/link' && m === 'POST') return await parentLink(request, env, parent);
+  if (path === '/v1/parent/web-link' && m === 'POST') return await parentWebLink(request, env, parent);
   if (path === '/v1/parent/unlink' && m === 'POST') return await parentUnlink(request, env, parent);
   if (path === '/v1/parent/withdraw' && m === 'POST') return await parentWithdraw(request, env, parent);
   throw new HttpError(404, 'not_found', 'Unknown request.');
@@ -1796,6 +1846,7 @@ export default {
       if (path === '/v1/auth/google/callback' && request.method === 'GET') return await googleCallback(request, env);
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
+      if (path === '/v1/web/hello' && request.method === 'GET') return await webHello(request, env);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
