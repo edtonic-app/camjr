@@ -252,9 +252,30 @@ const signedOut = () => new HttpError(401, 'signed_out', 'This computer is not c
 
 // A learner's computer: its token is made from its link (L...), so removing the link ends it at once.
 // Tokens made before 0.17.0 (S9-...) still identify the old account, but cannot chat or top up (see requireActive).
-async function accountFromRequest(request, env) {
+// A browser (web 0.1): the child's browser holds its link token in this cookie. The page cannot read it (HttpOnly).
+// Because a browser attaches cookies on its own, a cookie is accepted only when the request also carries the header
+// X-CamJr-Web: 1. Another website cannot add that header without a CORS permission, which this server never gives,
+// so a page on another site cannot act as the child. Only a link token (L...) is accepted from a cookie.
+const WEB_COOKIE = 'camjr_session';
+
+function cookieValue(request, name) {
+  for (const part of (request.headers.get('cookie') || '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return '';
+}
+
+function learnerToken(request) {
   const auth = request.headers.get('authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  if (request.headers.get('x-camjr-web') !== '1') return '';
+  const c = cookieValue(request, WEB_COOKIE);
+  return c.startsWith('L') ? c : '';
+}
+
+async function accountFromRequest(request, env) {
+  const token = learnerToken(request);
   const dot = token.lastIndexOf('.');
   if (dot < 1) throw signedOut();
   const id = token.slice(0, dot);

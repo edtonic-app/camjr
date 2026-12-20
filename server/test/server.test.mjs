@@ -1385,3 +1385,23 @@ test('studio: a quick reference sheet goes to an image model and the picture com
   assert.equal(ai.calls.at(-1).body.modalities, undefined);
   assert.equal(check.data.images, undefined);
 });
+
+// A child's browser (web 0.1): the link token can come from a cookie, but only with the X-CamJr-Web header.
+test('a browser cookie signs the child in, only with the web header, and ends when the link is removed', async () => {
+  const f = await enroll(hex('win-W1'), hex('board-W1'));
+  const token = f.data.token, parent = f.data.parent;
+  const browser = (cookie, header = true) => mf.dispatchFetch('http://localhost/v1/me', {
+    headers: { cookie, ...(header ? { 'x-camjr-web': '1' } : {}) } }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  const ok = await browser(`theme=dark; camjr_session=${token}; other=1`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.account, f.data.account);
+  assert.equal((await call('/v1/me', { token })).status, 200);                          // the app's own way still works
+  assert.equal((await browser(`camjr_session=${token}`, false)).status, 401);          // another site could send the cookie, not the header
+  assert.equal((await browser(`camjr_session=${token.slice(0, -2)}xx`)).status, 401);  // a changed token
+  assert.equal((await browser('camjr_session=')).status, 401);
+  assert.equal((await browser('camjr_sessionX=' + token)).status, 401);                // another cookie's name
+  assert.equal((await browser(`camjr_session=S9-${token}`)).status, 401);              // only link tokens come from a cookie
+  const view = (await call('/v1/parent/me', { token: parent })).data;
+  await call('/v1/parent/unlink', { method: 'POST', token: parent, body: { link: view.students[0].computers[0].id } });
+  assert.equal((await browser(`camjr_session=${token}`)).status, 401);                 // removing the browser ends it at once
+});
