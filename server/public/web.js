@@ -22,9 +22,10 @@
     for (const k of kids.flat()) if (k != null) n.append(k);
     return n;
   };
+  let wide = false;                                  // set to true just before show() for a page that uses the full desktop width
   let pollTimer = null;
   const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
-  const show = (...nodes) => { stopPoll(); view.replaceChildren(...nodes.filter((n) => n != null)); view.setAttribute("aria-busy", "false"); const h = view.querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } };
+  const show = (...nodes) => { stopPoll(); view.classList.toggle("wide", wide); wide = false; view.replaceChildren(...nodes.filter((n) => n != null)); view.setAttribute("aria-busy", "false"); const h = view.querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } };
   const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
   const OFFER_NOTE = {
@@ -59,6 +60,7 @@
       list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, ready ? status : null));
     }
     const closedNote = !open && (!kids.length || kids.some((s) => s.consent !== "active"));
+    wide = true;
     show(el("h1", { text: "Who is studying?" }),
       el("p", { class: "muted", text: "Pick the child who will study on this browser. You can remove a browser later from the CamJr app." }),
       kids.length ? list : el("p", { class: "note", text: open ? "No child has been added yet." : "No child has been added yet. Adding a child and giving consent is done in the CamJr app for now." }),
@@ -119,12 +121,20 @@
       if (r.data.status === "active") { consentDone(student); return; }
       payStep(student, r.data, notice);
     });
-    show(el("h1", { text: notice.title || "Consent for " + student.first_name }),
-      el("p", { class: "muted", text: notice.intro || "" }),
-      el("ul", { class: "points" }, (notice.points || []).map((t) => el("li", { text: t }))),
-      el("label", { class: "check", for: "agree" }, agree, el("span", { text: "I am " + student.first_name + "'s parent or guardian. I have read this notice and I agree." })),
-      msg, go,
-      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
+    // Desktop layout: the notice on the left, and on the right a panel that stays in view with the tick box and the button.
+    const lead = (t) => { const i = t.indexOf(": "); return i > 0 && i <= 45 ? [el("strong", { text: t.slice(0, i + 1) }), " " + t.slice(i + 2)] : [t]; };
+    wide = true;
+    show(el("div", { class: "consent" },
+      el("div", { class: "notice" },
+        el("h1", { text: notice.title || "Consent for " + student.first_name }),
+        el("p", { class: "muted", text: notice.intro || "" }),
+        el("ul", { class: "points" }, (notice.points || []).map((t) => el("li", {}, ...lead(t))))),
+      el("aside", { class: "agree-panel", "aria-label": "Give consent" },
+        el("h2", { text: "Consent for " + student.first_name }),
+        el("label", { class: "check", for: "agree" }, agree, el("span", { text: "I am " + student.first_name + "'s parent or guardian. I have read this notice and I agree." })),
+        msg, go,
+        el("p", { class: "muted small", text: "You pay " + pay + " by UPI on the next page. It is added to " + student.first_name + "'s credit." }),
+        el("button", { class: "link", type: "button", text: "Back", onclick: boot }))));
   }
 
   function payStep(student, made, notice) {

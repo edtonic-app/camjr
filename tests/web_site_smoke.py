@@ -19,7 +19,7 @@ try:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium"),
                                      args=["--no-sandbox"])
-        ctx = browser.new_context(viewport={"width": 1100, "height": 760}); page = ctx.new_page()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 800}); page = ctx.new_page()
         problems = []
         page.on("console", lambda m: m.type in ("error", "warning") and problems.append(m.text))
         page.on("pageerror", lambda e: problems.append(str(e)))
@@ -118,7 +118,7 @@ try:
         page.screenshot(path=str(SHOTS / "5-phone-width.png"))
 
         # add a child and give consent, all on the website (desktop width: phone comes later)
-        page.set_viewport_size({"width": 1100, "height": 760})
+        page.set_viewport_size({"width": 1280, "height": 800})
         page.get_by_role("link", name="Sign in with Google").click()
         page.get_by_role("button", name="Add a child").click()
         page.locator("h1", has_text="Add a child").wait_for()
@@ -134,6 +134,11 @@ try:
         pay_btn = page.get_by_role("button", name=re.compile(r"^Agree and pay"))
         check("the consent notice is shown with its points", page.locator("ul.points li").count() >= 5)
         check("the agree button is off until the box is ticked", pay_btn.is_disabled())
+        bb = pay_btn.bounding_box()
+        check("on a 1280 x 800 screen the Agree button is in view without scrolling", bb is not None and 0 <= bb["y"] and bb["y"] + bb["height"] <= 800, str(bb))
+        nb, ab = page.locator(".notice").bounding_box(), page.locator(".agree-panel").bounding_box()
+        check("desktop layout: the Agree panel sits beside the notice, not under it", ab["x"] >= nb["x"] + nb["width"] and abs(ab["y"] - nb["y"]) < 80, f"{nb} {ab}")
+        page.screenshot(path=str(SHOTS / "7a-consent-screen.png"))
         page.screenshot(path=str(SHOTS / "7-consent.png"), full_page=True)
         check("the notice does not scroll sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.get_by_label("I am Kavya's parent or guardian").check()

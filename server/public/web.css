@@ -8,9 +8,9 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--mist); color: var(--navy); font: 400 17px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
-.page { max-width: 560px; margin: 0 auto; padding: 40px 20px 32px; display: flex; flex-direction: column; align-items: center; gap: 28px; min-height: 100vh; }
+.page { max-width: 1120px; margin: 0 auto; padding: 40px 20px 32px; display: flex; flex-direction: column; align-items: center; gap: 28px; min-height: 100vh; }
 .logo { display: block; height: auto; max-width: 70%; }
-.card { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+.card { width: 100%; max-width: 560px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
 h1 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.25; font-weight: 700; }
 p { margin: 0 0 16px; }
 .muted { color: var(--slate); }
@@ -44,3 +44,16 @@ form .btn { margin-top: 8px; }
 .check { display: flex; align-items: flex-start; gap: 12px; font-weight: 500; margin: 8px 0 16px; cursor: pointer; }
 .check input { width: 24px; height: 24px; flex: none; margin-top: 2px; accent-color: var(--teal-deep); }
 [hidden] { display: none !important; }
+
+/* Desktop pages (Who is studying?, consent) use the full width; the sign-in, add-a-child and pay pages stay a centred card. */
+.card.wide { max-width: 1040px; padding: 36px 40px; }
+.consent { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
+.consent .notice h1 { font-size: 1.9rem; }
+.consent .points { max-width: 68ch; font-size: 1.02rem; }
+.consent .points strong { font-weight: 700; }
+.agree-panel { position: sticky; top: 24px; background: var(--mist); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px; }
+.agree-panel h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.agree-panel .check { margin-top: 0; }
+.agree-panel .muted.small { margin: 14px 0 6px; }
+.card.wide .kids { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 20px; }
+@media (max-width: 860px) { .consent { grid-template-columns: 1fr; } .agree-panel { position: static; } .card.wide { padding: 24px 18px; } }
