@@ -1483,3 +1483,72 @@ test('welcome offer on a browser: given once to the parent, with no computer che
     await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
   }
 });
+
+// The website's parent sign-in (web 0.1): the browser goes to our begin, then Google, then back to the site, with a cookie.
+test('website parent sign-in: only in the browser that began it, token in a cookie not the page, then a whole family from cookies', async () => {
+  const web = (path, { method = 'GET', cookie = '', header = true, body } = {}) => mf.dispatchFetch(`http://localhost${path}`, {
+    method, redirect: 'manual', body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...(header ? { 'x-camjr-web': '1' } : {}) } });
+  const pairs = (res) => Object.fromEntries(res.headers.getSetCookie().map((c) => c.split(';')[0].split(/=(.*)/s).slice(0, 2)));
+  const begin = async (email, { sub, secretFrom } = {}) => {
+    const b = await web('/v1/web/parent/begin');
+    const secret = pairs(b).camjr_signin;
+    const g = await mf.dispatchFetch(b.headers.get('location'), { redirect: 'manual' });
+    const loc = new URL(g.headers.get('location'));
+    const code = `code-${++google.n}`;
+    google.codes[code] = { email, sub: sub || `sub-${email}`, nonce: loc.searchParams.get('nonce') };
+    return { b, secret, state: loc.searchParams.get('state'), code };
+  };
+  const finish = (x, cookie) => mf.dispatchFetch(`http://localhost/v1/auth/google/callback?code=${x.code}&state=${x.state}`, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+
+  // begin: a short cookie the page cannot read, and on to Google
+  const a = await begin('webparent@example.com');
+  assert.equal(a.b.status, 302);
+  assert.match(a.state, /^W[0-9a-f]+$/);
+  const flags = a.b.headers.getSetCookie()[0];
+  assert.match(flags, /HttpOnly/);
+  assert.match(flags, /Secure/);
+  assert.match(flags, /SameSite=Lax/);
+  assert.match(flags, /Path=\/v1\/auth/);
+  assert.match(flags, /Max-Age=600/);
+
+  // another browser (no cookie, or someone else's) cannot finish it, and then not even the right one
+  assert.equal((await finish(a, '')).status, 400);
+  assert.equal((await finish(a, 'camjr_signin=wrong')).status, 400);
+  assert.equal((await finish(a, `camjr_signin=${a.secret}`)).status, 400);
+
+  // the right browser: sent back to the site; the parent token is in a cookie, not in the reply
+  const ok = await begin('webparent@example.com');
+  const done = await finish(ok, `camjr_signin=${ok.secret}`);
+  assert.equal(done.status, 302);
+  assert.equal(done.headers.get('location'), '/');
+  assert.equal(await done.text(), '');
+  const got = pairs(done);
+  assert.match(got.camjr_parent, /^P\./);
+  assert.equal(got.camjr_signin, '');                                                        // the short cookie is cleared
+  assert.match(done.headers.getSetCookie().find((c) => c.startsWith('camjr_parent=')), /HttpOnly; Secure; SameSite=Lax/);
+  assert.equal((await finish(ok, `camjr_signin=${ok.secret}`)).status, 400);                // used once only
+  const parentCookie = `camjr_parent=${got.camjr_parent}`;
+
+  // the cookie works only with the header
+  assert.equal((await web('/v1/parent/me', { cookie: parentCookie })).status, 200);
+  assert.equal((await web('/v1/parent/me', { cookie: parentCookie, header: false })).status, 401);
+  assert.equal((await web('/v1/parent/me', { cookie: 'camjr_parent=P.x.1.bad' })).status, 401);
+
+  // a whole family from cookies: add the child, consent (switched on by the owner), pick the child, then the child's browser
+  const created = await (await web('/v1/parent/students', { method: 'POST', cookie: parentCookie, body: { first_name: 'Mira', birth_year: YEAR - 13 } })).json();
+  const account = created.students.at(-1).account;
+  await web('/v1/parent/consent', { method: 'POST', cookie: parentCookie, body: { student: account, agree: true, notice_version: NOTICE } });
+  await call('/v1/admin/consent', { method: 'POST', admin: ADMIN, body: { account } });
+  const linked = await web('/v1/parent/web-link', { method: 'POST', cookie: parentCookie, body: { student: account } });
+  assert.equal(linked.status, 200);
+  const child = `camjr_session=${pairs(linked).camjr_session}`;
+  assert.equal((await (await web('/v1/web/hello', { cookie: child })).json()).state, 'linked');
+
+  // the parent signs out; the child's browser stays signed in (it has its own cookie)
+  const out = await web('/v1/web/parent/sign-out', { method: 'POST' });
+  assert.equal(out.status, 200);
+  assert.match(out.headers.getSetCookie()[0], /^camjr_parent=; .*Max-Age=0/);
+  assert.equal((await web('/v1/web/parent/sign-out', { method: 'POST', header: false })).status, 400);
+  assert.equal((await (await web('/v1/web/hello', { cookie: child })).json()).state, 'linked');
+});

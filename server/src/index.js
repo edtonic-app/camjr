@@ -1289,6 +1289,30 @@ async function newSignin(env, prefix, pollKey) {
   return reply({ id, url: `${publicBase(env)}/v1/auth/google/begin?s=${id}`, expires_in: 600 });
 }
 
+// The website's parent sign-in (web 0.1). The page sends the browser here; this leaves a secret in a short cookie, so the
+// sign-in can only finish in this same browser, and sends it on to Google. The callback then signs the parent in.
+async function webParentBegin(request, env) {
+  if (!googleReady(env)) return page(503, 'Sign-in is not ready', 'Google sign-in is not set up yet. Please try again later.');
+  const t = now();
+  await env.DB.prepare('DELETE FROM signins WHERE created_at < ?').bind(t - 86400).run();
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM signins WHERE created_at > ?').bind(t - 600).first();
+  if (recent.n > 300) return page(429, 'Too many sign-ins', 'Too many people are signing in just now. Try again in a few minutes.');
+  const secret = randomHex(24);
+  const id = 'W' + randomHex(16);
+  await env.DB.prepare('INSERT INTO signins (id, key_hash, nonce, status, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, await sha256hex(secret), randomHex(16), 'pending', t).run();
+  return new Response(null, { status: 302, headers: { 'cache-control': 'no-store',
+    location: `${publicBase(env)}/v1/auth/google/begin?s=${id}`,
+    'set-cookie': `${SIGNIN_COOKIE}=${secret}; Path=/v1/auth; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+}
+
+// The parent signs out of the website: the cookie is cleared. (A page on another site cannot do this: it needs the header.)
+function webParentSignOut(request) {
+  if (request.headers.get('x-camjr-web') !== '1') throw new HttpError(400, 'bad_request', 'Not from the CamJr website.');
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8',
+    'set-cookie': `${PARENT_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax` } });
+}
+
 async function googleBegin(request, env) {
   if (!googleReady(env)) return page(503, 'Sign-in is not ready', 'Google sign-in is not set up yet. Please try again later.');
   const id = new URL(request.url).searchParams.get('s') || '';
@@ -1316,6 +1340,8 @@ async function googleCallback(request, env) {
     await env.DB.prepare("UPDATE signins SET status = 'failed', error = ? WHERE id = ? AND status = 'pending'").bind(why, id).run();
     return page(400, 'Sign-in did not work', 'Go back to CamJr and try again.');
   };
+  // A website sign-in ('W...') must finish in the browser that began it: the begin step left a secret in a cookie.
+  if (id.startsWith('W') && !sameText(await sha256hex(cookieValue(request, SIGNIN_COOKIE) || '-'), row.key_hash)) return failed('wrong_browser');
   const code = url.searchParams.get('code');
   if (url.searchParams.get('error') || !code) return failed('cancelled');
   let claims, tokens;
@@ -1365,6 +1391,15 @@ async function googleCallback(request, env) {
       ON CONFLICT(google_sub) DO UPDATE SET email = excluded.email, name = excluded.name, last_login = excluded.last_login`)
     .bind('p' + randomHex(8), claims.sub, claims.email, name, t).run();
   const parent = await env.DB.prepare('SELECT id FROM parents WHERE google_sub = ?').bind(claims.sub).first();
+  if (id.startsWith('W')) {
+    // The website: the sign-in is used up here, the parent's token goes into a cookie, and the browser goes back to the site.
+    const taken = await env.DB.prepare("UPDATE signins SET status = 'used', parent_id = ? WHERE id = ? AND status = 'pending'").bind(parent.id, id).run();
+    if (!taken.meta.changes) return page(400, 'This sign-in has expired', 'Go back to CamJr and click Sign in with Google again.');
+    const headers = new Headers({ location: String(env.WEB_HOME || '/'), 'cache-control': 'no-store' });
+    headers.append('set-cookie', `${PARENT_COOKIE}=${await parentToken(env, parent.id)}; Path=/; Max-Age=${PARENT_TOKEN_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
+    headers.append('set-cookie', `${SIGNIN_COOKIE}=; Path=/v1/auth; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    return new Response(null, { status: 302, headers });
+  }
   await env.DB.prepare("UPDATE signins SET status = 'done', parent_id = ? WHERE id = ? AND status = 'pending'").bind(parent.id, id).run();
   return page(200, 'You are signed in', `Signed in as ${claims.email}. You can close this tab and go back to CamJr. `
     + 'If you did not start this on your own computer just now, close this tab and do nothing.');
@@ -1375,9 +1410,19 @@ async function parentToken(env, id) {
   return `P.${id}.${exp}.${await hmac(env.TOKEN_SECRET, `parent:${id}:${exp}`)}`;
 }
 
-async function parentFromRequest(request, env) {
+// A parent on the website holds the sign-in in this cookie (HttpOnly, one hour, like the app's). As with the child's
+// cookie, it counts only when the request also carries X-CamJr-Web: 1, which another site cannot add.
+const PARENT_COOKIE = 'camjr_parent';
+const SIGNIN_COOKIE = 'camjr_signin';
+
+function parentToken_(request) {
   const auth = request.headers.get('authorization') || '';
-  const parts = (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '').split('.');
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  return request.headers.get('x-camjr-web') === '1' ? cookieValue(request, PARENT_COOKIE) : '';
+}
+
+async function parentFromRequest(request, env) {
+  const parts = parentToken_(request).split('.');
   const expired = () => new HttpError(401, 'parent_signed_out', 'Please sign in with Google again.');
   if (parts.length !== 4 || parts[0] !== 'P') throw expired();
   const [, id, exp, sig] = parts;
@@ -1842,6 +1887,8 @@ export default {
       if (path === '/v1/hello' && request.method === 'POST') return await hello(request, env);
       if (path === '/v1/consent-notice' && request.method === 'GET') return reply(consentNotice(await loadSettings(env.DB)));
       if (path === '/v1/auth/start' && request.method === 'POST') return await authStart(request, env);
+      if (path === '/v1/web/parent/begin' && request.method === 'GET') return await webParentBegin(request, env);
+      if (path === '/v1/web/parent/sign-out' && request.method === 'POST') return webParentSignOut(request);
       if (path === '/v1/auth/google/begin' && request.method === 'GET') return await googleBegin(request, env);
       if (path === '/v1/auth/google/callback' && request.method === 'GET') return await googleCallback(request, env);
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
