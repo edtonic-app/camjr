@@ -22,7 +22,9 @@
     for (const k of kids.flat()) if (k != null) n.append(k);
     return n;
   };
-  const show = (...nodes) => { view.replaceChildren(...nodes.filter((n) => n != null)); view.setAttribute("aria-busy", "false"); const h = view.querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } };
+  let pollTimer = null;
+  const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
+  const show = (...nodes) => { stopPoll(); view.replaceChildren(...nodes.filter((n) => n != null)); view.setAttribute("aria-busy", "false"); const h = view.querySelector("h1"); if (h) { h.tabIndex = -1; h.focus(); } };
   const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
   const OFFER_NOTE = {
@@ -44,25 +46,116 @@
   // ---- Who is studying? (the parent picks a child)
   function who(me) {
     document.title = "Who is studying? · CamJr";
+    const open = !!me.web_consent_enabled;            // the owner switches adding a child and consent on the website on or off
     const list = el("ul", { class: "kids" });
     const kids = me.students || [];
     for (const s of kids) {
       const ready = s.consent === "active";
       const status = el("p", { class: "muted small status", role: "status", "aria-live": "polite" });
-      const btn = ready
-        ? el("button", { class: "btn", type: "button", text: "Study on this browser", onclick: () => link(s, btn, status) })
-        : el("span", { class: "muted small", text: "Consent is needed first" });
-      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), btn));
-      if (!ready) continue;
-      list.lastChild.append(status);
+      let control;
+      if (ready) control = el("button", { class: "btn", type: "button", text: "Study on this browser", onclick: () => link(s, control, status) });
+      else if (open) control = el("button", { class: "btn secondary", type: "button", text: "Give consent", onclick: () => consentStep(s) });
+      else control = el("span", { class: "muted small", text: "Consent is needed first" });
+      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, ready ? status : null));
     }
+    const closedNote = !open && (!kids.length || kids.some((s) => s.consent !== "active"));
     show(el("h1", { text: "Who is studying?" }),
       el("p", { class: "muted", text: "Pick the child who will study on this browser. You can remove a browser later from the CamJr app." }),
-      kids.length ? list : el("p", { class: "note", text: "No child has been added yet. Adding a child and giving consent is done in the CamJr app for now." }),
-      kids.some((s) => s.consent !== "active") && kids.length
-        ? el("p", { class: "note small", text: "Giving consent is done in the CamJr app for now." }) : null,
+      kids.length ? list : el("p", { class: "note", text: open ? "No child has been added yet." : "No child has been added yet. Adding a child and giving consent is done in the CamJr app for now." }),
+      closedNote && kids.length ? el("p", { class: "note small", text: "Giving consent is done in the CamJr app for now." }) : null,
+      open ? el("p", {}, el("button", { class: "btn secondary", type: "button", text: "Add a child", onclick: () => addChild(me) })) : null,
       el("div", { class: "row" }, el("span", { class: "muted small", text: me.parent && me.parent.email ? "Signed in as " + me.parent.email : "" }),
         el("button", { class: "link", type: "button", text: "Sign out", onclick: signOut })));
+  }
+
+  // ---- Add a child
+  function addChild() {
+    document.title = "Add a child · CamJr";
+    const year = new Date().getFullYear();
+    const name = el("input", { id: "kidName", type: "text", maxlength: "30", required: "", autocomplete: "off" });
+    const born = el("select", { id: "kidYear" }, el("option", { value: "", text: "Choose" }),
+      ...Array.from({ length: 13 }, (_, i) => el("option", { value: String(year - 8 - i), text: String(year - 8 - i) })));
+    const msg = el("p", { class: "warn small", role: "alert" });
+    const go = el("button", { class: "btn block", type: "submit", text: "Add child" });
+    const form = el("form", { novalidate: "" },
+      el("label", { for: "kidName", text: "First name" }), name,
+      el("label", { for: "kidYear", text: "Year of birth" }), born, msg, go);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      msg.textContent = "";
+      const first = name.value.trim();
+      if (!first) { msg.textContent = "Please enter your child's first name."; name.focus(); return; }
+      if (!born.value) { msg.textContent = "Please choose the year your child was born."; born.focus(); return; }
+      go.disabled = true;
+      const r = await api("/v1/parent/students", { method: "POST", body: { first_name: first, birth_year: Number(born.value) } });
+      if (r.status === 401) { signedOut(); return; }
+      if (!r.ok) { go.disabled = false; msg.textContent = (r.data && r.data.message) || "That did not work. Please try again."; return; }
+      const kids = r.data.students || [];
+      consentStep(kids[kids.length - 1]);
+    });
+    show(el("h1", { text: "Add a child" }),
+      el("p", { class: "muted", text: "We keep only a first name and a year of birth. Next you will read and agree to the consent notice." }),
+      form,
+      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
+  }
+
+  // ---- Consent: read the notice, agree, pay on the payment page, wait until the payment arrives
+  async function consentStep(student) {
+    document.title = "Consent · CamJr";
+    show(el("h1", { text: "Consent for " + student.first_name }), el("p", { class: "muted", text: "One moment." }));
+    const n = await api("/v1/consent-notice");
+    if (!n.ok || !n.data) { show(el("h1", { text: "Consent for " + student.first_name }), el("p", { class: "warn", text: "The notice could not be loaded. Please try again." }),
+      el("button", { class: "btn", type: "button", text: "Try again", onclick: () => consentStep(student) })); return; }
+    const notice = n.data, pay = rupees(notice.consent_paise || 0);
+    const agree = el("input", { type: "checkbox", id: "agree" });
+    const go = el("button", { class: "btn block", type: "button", text: "Agree and pay " + pay, disabled: "" });
+    const msg = el("p", { class: "warn small", role: "alert" });
+    agree.addEventListener("change", () => { go.disabled = !agree.checked; });
+    go.addEventListener("click", async () => {
+      go.disabled = true; msg.textContent = "";
+      const r = await api("/v1/parent/consent", { method: "POST", body: { student: student.account, agree: true, notice_version: notice.version } });
+      if (r.status === 401) { signedOut(); return; }
+      if (!r.ok) { go.disabled = !agree.checked; msg.textContent = (r.data && r.data.message) || "That did not work. Please try again."; return; }
+      if (r.data.status === "active") { consentDone(student); return; }
+      payStep(student, r.data, notice);
+    });
+    show(el("h1", { text: notice.title || "Consent for " + student.first_name }),
+      el("p", { class: "muted", text: notice.intro || "" }),
+      el("ul", { class: "points" }, (notice.points || []).map((t) => el("li", { text: t }))),
+      el("label", { class: "check", for: "agree" }, agree, el("span", { text: "I am " + student.first_name + "'s parent or guardian. I have read this notice and I agree." })),
+      msg, go,
+      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
+  }
+
+  function payStep(student, made, notice) {
+    document.title = "Pay · CamJr";
+    const status = el("p", { class: "muted", role: "status", "aria-live": "polite", text: "Waiting for your payment." });
+    const again = el("button", { class: "btn block", type: "button", text: "Get a new payment page", hidden: "", onclick: () => consentStep(student) });
+    show(el("h1", { text: "Pay " + rupees(made.amount_paise || notice.consent_paise || 0) + " by UPI" }),
+      el("p", { class: "muted", text: "The payment page opens in a new tab. When your payment arrives, this page moves on by itself." }),
+      el("a", { class: "btn block", href: made.url, target: "_blank", rel: "noopener noreferrer", text: "Open the payment page" }),
+      status, again,
+      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
+    const until = Date.now() + 65 * 60 * 1000;
+    const check = async () => {
+      if (Date.now() > until) { stopPoll(); status.textContent = "This payment page has expired."; again.hidden = false; return; }
+      const r = await api("/v1/parent/consent/" + encodeURIComponent(student.account));
+      if (r.status === 401) { stopPoll(); signedOut(); return; }
+      if (!r.ok || !r.data) return;
+      if (r.data.status === "active") { stopPoll(); consentDone(student); return; }
+      if (["expired", "cancelled", "failed"].includes(r.data.payment)) { stopPoll(); status.textContent = "This payment page has expired. Nothing was charged."; again.hidden = false; }
+    };
+    pollTimer = setInterval(check, 4000);
+  }
+
+  function consentDone(student) {
+    document.title = "Consent given · CamJr";
+    const status = el("p", { class: "muted small status", role: "status", "aria-live": "polite" });
+    const go = el("button", { class: "btn block", type: "button", text: "Study on this browser", onclick: () => link(student, go, status) });
+    show(el("h1", { text: "Consent is given for " + student.first_name }),
+      el("p", { class: "muted", text: "Thank you. The payment was added to " + student.first_name + "'s credit." }),
+      go, status,
+      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
   }
 
   async function link(student, btn, status) {

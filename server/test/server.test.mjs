@@ -1535,10 +1535,14 @@ test('website parent sign-in: only in the browser that began it, token in a cook
   assert.equal((await web('/v1/parent/me', { cookie: parentCookie, header: false })).status, 401);
   assert.equal((await web('/v1/parent/me', { cookie: 'camjr_parent=P.x.1.bad' })).status, 401);
 
-  // a whole family from cookies: add the child, consent (switched on by the owner), pick the child, then the child's browser
+  // a whole family from cookies: add the child (the owner has switched the website's consent on), consent, pick the child, then the child's browser
+  const settingsBefore = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...settingsBefore, web_consent_enabled: true } });
   const created = await (await web('/v1/parent/students', { method: 'POST', cookie: parentCookie, body: { first_name: 'Mira', birth_year: YEAR - 13 } })).json();
   const account = created.students.at(-1).account;
-  await web('/v1/parent/consent', { method: 'POST', cookie: parentCookie, body: { student: account, agree: true, notice_version: NOTICE } });
+  const agreed = await web('/v1/parent/consent', { method: 'POST', cookie: parentCookie, body: { student: account, agree: true, notice_version: NOTICE } });
+  assert.equal(agreed.status, 200);
+  await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: settingsBefore });
   await call('/v1/admin/consent', { method: 'POST', admin: ADMIN, body: { account } });
   const linked = await web('/v1/parent/web-link', { method: 'POST', cookie: parentCookie, body: { student: account } });
   assert.equal(linked.status, 200);
@@ -1551,4 +1555,44 @@ test('website parent sign-in: only in the browser that began it, token in a cook
   assert.match(out.headers.getSetCookie()[0], /^camjr_parent=; .*Max-Age=0/);
   assert.equal((await web('/v1/web/parent/sign-out', { method: 'POST', header: false })).status, 400);
   assert.equal((await (await web('/v1/web/hello', { cookie: child })).json()).state, 'linked');
+});
+
+// Adding a child and giving consent on the website (web 0.1): closed until the owner switches it on; the app is unaffected.
+test('the website can add a child and take consent only while the owner has switched it on', async () => {
+  const base = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  assert.equal(base.web_consent_enabled, false);
+  const parent = (await signIn('webconsent@example.com')).poll.parent_token;
+  const web = (path, body, method = 'POST') => mf.dispatchFetch(`http://localhost${path}`, { method,
+    headers: { authorization: `Bearer ${parent}`, 'x-camjr-web': '1', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    .then(async (r) => ({ status: r.status, data: await r.json() }));
+  assert.equal((await call('/v1/parent/me', { token: parent })).data.web_consent_enabled, false);
+  // off: the website is refused, the app is not
+  const off = await web('/v1/parent/students', { first_name: 'Web', birth_year: YEAR - 13 });
+  assert.equal(off.status, 403);
+  assert.equal(off.data.error, 'web_consent_off');
+  const viaApp = await call('/v1/parent/students', { method: 'POST', token: parent, body: { first_name: 'App', birth_year: YEAR - 13 } });
+  assert.equal(viaApp.status, 201);
+  const appChild = viaApp.data.students.at(-1).account;
+  assert.equal((await web('/v1/parent/consent', { student: appChild, agree: true, notice_version: NOTICE })).data.error, 'web_consent_off');
+  assert.equal((await call('/v1/parent/consent', { method: 'POST', token: parent, body: { student: appChild, agree: true, notice_version: NOTICE } })).status, 200);
+  try {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...base, web_consent_enabled: true } });
+    assert.equal((await call('/v1/parent/me', { token: parent })).data.web_consent_enabled, true);
+    const made = await web('/v1/parent/students', { first_name: 'Mira', birth_year: YEAR - 13 });
+    assert.equal(made.status, 201);
+    const mira = made.data.students.at(-1).account;
+    const agreed = await web('/v1/parent/consent', { student: mira, agree: true, notice_version: NOTICE });
+    assert.equal(agreed.status, 200);
+    assert.equal(agreed.data.status, 'agreed');
+    assert.match(agreed.data.url, /^https:\/\//);                                            // the payment page to open
+    assert.equal((await web('/v1/parent/consent', { student: mira, agree: false, notice_version: NOTICE })).status, 400);   // must agree
+    const status = await web(`/v1/parent/consent/${mira}`, null, 'GET');
+    assert.equal(status.data.status, 'agreed');
+    pay(rzp.links[agreed.data.id], 'pay_web1');
+    await webhook('payment_link.paid', rzp.links[agreed.data.id], 'pay_web1');
+    assert.equal((await web(`/v1/parent/consent/${mira}`, null, 'GET')).data.status, 'active');
+  } finally {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: base });
+  }
+  assert.equal((await call('/v1/admin/settings', { admin: ADMIN })).data.web_consent_enabled, false);
 });

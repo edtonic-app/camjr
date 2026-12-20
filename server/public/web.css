@@ -18,7 +18,10 @@ p { margin: 0 0 16px; }
 .note { background: var(--mist); border-radius: 10px; padding: 12px 14px; margin: 16px 0 0; color: var(--navy); }
 .warn { color: var(--warn); }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--teal-deep); color: #fff; font: 600 1rem Inter, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+.btn.secondary { background: #fff; color: var(--teal-deep); border: 2px solid var(--teal-deep); }
+.btn.secondary:hover { background: var(--mist); }
 .btn:hover { background: var(--teal-deep-hover); }
+.btn + p { margin-top: 16px; }
 .btn:disabled { opacity: .6; cursor: default; }
 .btn.block { display: flex; width: 100%; }
 .link { background: none; border: 0; padding: 4px 0; color: var(--teal-deep); font: 500 .95rem Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
@@ -32,3 +35,12 @@ h1[tabindex="-1"]:focus { outline: none; }   /* the heading takes focus for scre
 .row { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 12px; flex-wrap: wrap; }
 .foot { margin-top: auto; color: var(--slate); font-size: .85rem; text-align: center; }
 @media (max-width: 420px) { .page { padding-top: 24px; } .card { padding: 22px 18px; } }
+
+form { display: grid; gap: 8px; margin-top: 16px; }
+label { font-weight: 600; }
+input[type="text"], select { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); font: 400 1rem Inter, system-ui, sans-serif; }
+form .btn { margin-top: 8px; }
+.points { margin: 12px 0 20px; padding-left: 1.2rem; display: grid; gap: 10px; }
+.check { display: flex; align-items: flex-start; gap: 12px; font-weight: 500; margin: 8px 0 16px; cursor: pointer; }
+.check input { width: 24px; height: 24px; flex: none; margin-top: 2px; accent-color: var(--teal-deep); }
+[hidden] { display: none !important; }

@@ -43,6 +43,9 @@ const DEFAULTS = {
   consent_paise: 1000,     // ₹10
   // 0.38.0 welcome offer: the child gets offer_paise in total for the consent payment. Once per parent; see welcomeOffer().
   offer_enabled: false,    // OFF until the owner has checked that Razorpay shows the UPI ID of a live payment
+  // Web 0.1 (owner, 20 Dec 2026): a parent can add a child and give consent on the website. OFF until the consent notice's wording
+  // has been updated for the new way of working (records on the server) and approved. It does not affect the Windows app.
+  web_consent_enabled: false,
   offer_paise: 5000,       // ₹50
   offer_month_limit: 500,
   // 0.39.0 Update my progress: the app suggests it after this many new answers, and does it by itself at the second (0 = never).
@@ -213,6 +216,7 @@ function checkSettings(s) {
   if (!Number.isInteger(s.topup_max_paise) || !num(s.topup_max_paise, s.topup_min_paise, 1000000)) return 'topup_max_paise must be at least the minimum, at most 1000000';
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
   if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
+  if (typeof s.web_consent_enabled !== 'boolean') return 'web_consent_enabled must be true or false';
   if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
   if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
   if (![s.level_min, s.level_pass, s.level_keep, s.level_half_days].every(Number.isInteger)
@@ -1467,6 +1471,7 @@ async function parentView(env, parent) {
   }
   return { parent: { email: parent.email, name: parent.name }, notice_version: noticeVersion(settings), consent_paise: settings.consent_paise,
     offer_paise: settings.offer_enabled ? settings.offer_paise : 0,
+    web_consent_enabled: !!settings.web_consent_enabled,
     max_computers: MAX_COMPUTERS, students };
 }
 
@@ -1478,7 +1483,16 @@ async function ownStudent(env, parent, account) {
   return row;
 }
 
+// The website may add children and take consent only while the owner has switched it on (see web_consent_enabled).
+// The Windows app does not send X-CamJr-Web, so it is not affected.
+function webConsentGate(request, settings) {
+  if (request.headers.get('x-camjr-web') === '1' && !settings.web_consent_enabled) {
+    throw new HttpError(403, 'web_consent_off', 'Adding a child on the website is not open yet. Please use the CamJr app.');
+  }
+}
+
 async function parentStudentCreate(request, env, parent) {
+  webConsentGate(request, await loadSettings(env.DB));
   const body = await readJson(request);
   const name = typeof body.first_name === 'string' ? body.first_name.trim() : '';
   if (!name || name.length > 30 || /[\u0000-\u001f<>]/.test(name)) throw new HttpError(400, 'bad_name', 'Enter the child\'s first name (up to 30 letters).');
@@ -1510,6 +1524,7 @@ async function parentConsent(request, env, parent) {
   const body = await readJson(request);
   const stu = await ownStudent(env, parent, body.student);
   const settings = await loadSettings(env.DB);
+  webConsentGate(request, settings);
   if (body.agree !== true || body.notice_version !== noticeVersion(settings)) {
     throw new HttpError(400, 'not_agreed', 'Please read and agree to the notice first.');
   }

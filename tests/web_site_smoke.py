@@ -2,7 +2,7 @@
 (server/test/dev_server.mjs, with its fake Google). Run by hand:  python tests/web_site_smoke.py
 Needs: node and `npm ci` in server/, python playwright, and Chrome (set CHROME if it is not google-chrome).
 Prints PASS/FAIL lines; screenshots go to the folder given as the first argument (default /tmp/web-site-shots)."""
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -41,6 +41,17 @@ try:
         check("after Google the parent lands on Who is studying?", h1() == "Who is studying?")
         check("no child yet: it says so and points to the app", "No child has been added yet" in page.locator("#view").inner_text())
         check("the parent's email is shown", "web.parent@example.com" in page.locator("#view").inner_text())
+        check("switch off: no Add a child button, and it says to use the app", page.get_by_role("button", name="Add a child").count() == 0
+              and "done in the CamJr app for now" in page.locator("#view").inner_text())
+        off = api("POST", "/v1/parent/students", {"first_name": "Nope", "birth_year": 2012})
+        check("switch off: the server refuses a child from the website", off["status"] == 403 and off["data"]["error"] == "web_consent_off", str(off))
+        ASET = {"x-admin-key": admin, "content-type": "application/json"}
+        def switch(on):
+            cur = ctx.request.get(base + "/v1/admin/settings", headers=ASET).json()
+            ctx.request.put(base + "/v1/admin/settings", headers=ASET, data=json.dumps({**cur, "web_consent_enabled": on}))
+        switch(True)
+        page.reload(); page.get_by_role("button", name="Add a child").wait_for()
+        check("switch on: the Add a child button appears", page.get_by_role("button", name="Add a child").is_visible())
         cookies = {c["name"]: c for c in ctx.cookies()}
         check("the parent cookie is HttpOnly, Secure, SameSite=Lax", cookies.get("camjr_parent", {}).get("httpOnly") is True
               and cookies["camjr_parent"]["secure"] is True and cookies["camjr_parent"]["sameSite"] == "Lax", str(cookies.get("camjr_parent")))
@@ -60,8 +71,9 @@ try:
         page.reload(); page.locator("li.kid").first.wait_for()
         kids = page.locator("li.kid")
         check("three children are listed", kids.count() == 3)
-        check("a child without consent has no Study button", kids.filter(has_text="Ravi").get_by_role("button").count() == 0
-              and "Consent is needed first" in kids.filter(has_text="Ravi").inner_text())
+        check("a child without consent has a Give consent button, not a Study button",
+              kids.filter(has_text="Ravi").get_by_role("button", name="Give consent").count() == 1
+              and kids.filter(has_text="Ravi").get_by_role("button", name="Study on this browser").count() == 0)
         check("a name with markup characters is shown as typed, not turned into markup", "A&amp;B" in kids.nth(2).inner_text())
         check("no stray 'null' or 'undefined' text on the page", "null" not in page.locator("#view").inner_text() and "undefined" not in page.locator("#view").inner_text())
         page.screenshot(path=str(SHOTS / "2-who.png"))
@@ -105,7 +117,44 @@ try:
         check("at 390 px wide nothing scrolls sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.screenshot(path=str(SHOTS / "5-phone-width.png"))
 
-        noise = [p for p in problems if "401" not in p and "Failed to load resource: the server responded with a status of 401" not in p]
+        # add a child and give consent, all on the website (at phone width)
+        page.get_by_role("link", name="Sign in with Google").click()
+        page.get_by_role("button", name="Add a child").click()
+        page.locator("h1", has_text="Add a child").wait_for()
+        page.get_by_role("button", name="Add child").click()
+        check("an empty name is asked for, not sent", "first name" in page.locator("[role=alert]").inner_text().lower())
+        page.locator("#kidName").fill("Kavya")
+        page.get_by_role("button", name="Add child").click()
+        check("a missing year of birth is asked for", "year" in page.locator("[role=alert]").inner_text().lower())
+        page.screenshot(path=str(SHOTS / "6-add-child.png"))
+        page.locator("#kidYear").select_option("2013")
+        page.get_by_role("button", name="Add child").click()
+        page.locator("h1", has_text="Parent or guardian consent").wait_for()
+        pay_btn = page.get_by_role("button", name=re.compile(r"^Agree and pay"))
+        check("the consent notice is shown with its points", page.locator("ul.points li").count() >= 5)
+        check("the agree button is off until the box is ticked", pay_btn.is_disabled())
+        page.screenshot(path=str(SHOTS / "7-consent.png"), full_page=True)
+        check("at 390 px wide the notice does not scroll sideways", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        page.get_by_label("I am Kavya's parent or guardian").check()
+        check("ticking the box turns it on", pay_btn.is_enabled())
+        pay_btn.click()
+        page.locator("h1", has_text="by UPI").wait_for()
+        pl = page.get_by_role("link", name="Open the payment page")
+        check("the payment page opens in a new tab, safely", pl.get_attribute("target") == "_blank" and "noopener" in pl.get_attribute("rel")
+              and pl.get_attribute("href").startswith("https://rzp.io/"), str(pl.get_attribute("href")))
+        check("it says it is waiting", "Waiting for your payment" in page.locator("#view").inner_text())
+        page.screenshot(path=str(SHOTS / "8-pay.png"))
+        urllib_request = __import__("urllib.request").request
+        urllib_request.urlopen(fake + "/control/pay/" + pl.get_attribute("href").rsplit("/", 1)[1], timeout=10).read()
+        page.locator("h1", has_text="Consent is given for Kavya").wait_for(timeout=20000)
+        check("after the payment arrives the page moves on by itself", True)
+        page.screenshot(path=str(SHOTS / "9-consent-done.png"))
+        page.get_by_role("button", name="Study on this browser").click()
+        page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
+        check("then Kavya's browser is linked", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
+        switch(False)
+
+        noise = [p for p in problems if "status of 401" not in p and "status of 403" not in p]   # the two refusals this test makes on purpose
         check("no console errors or policy violations", not noise, "; ".join(noise)[:300])
         browser.close()
 finally:
