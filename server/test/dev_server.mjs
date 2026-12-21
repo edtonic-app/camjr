@@ -117,10 +117,10 @@ if (process.env.S9_SEED_LESSONS === '1') {
   await send('/v1/admin/settings', 'PUT', { ...st, topup_enabled: true });
   await send('/v1/admin/lessons/instructions', 'PUT', { part: 'rules', body: RULES });
   const { version } = await send('/v1/admin/lessons/begin', 'POST', {});
-  await send('/v1/admin/lessons/objectives', 'POST', { version, objectives: [lesson('M2.1', { lo_text: 'Add two whole numbers', topic_name: 'Number' })] });
+  await send('/v1/admin/lessons/objectives', 'POST', { version, objectives: [lesson('M2.1', { lo_text: 'Add two whole numbers', topic_name: 'Number' }), lesson('DEMO-M1.1', { lo_text: 'Index laws for multiplication and division', topic_name: 'Powers and roots' })] });
   await send('/v1/admin/lessons/menu', 'PUT', { version, menu: { edition: 'test', prerequisites: [], subjects: [{ subject_code: 'MATH', topics: [
     { topic_name: 'Number', topic_code: 'N', objectives: [{ lo_code: 'M2.1', lo_text: 'Add two whole numbers', required: true }] }] }] } });
-  await send('/v1/admin/lessons/commit', 'POST', { version, expect: 1, counts: {} });
+  await send('/v1/admin/lessons/commit', 'POST', { version, expect: 2, counts: {} });
 }
 process.stdout.write(JSON.stringify({ url, admin_key: ADMIN_KEY, fake: `http://127.0.0.1:${ai.address().port}` }) + '\n');
 

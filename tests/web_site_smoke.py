@@ -82,37 +82,66 @@ try:
         check("no stray 'null' or 'undefined' text on the page", "null" not in page.locator("#view").inner_text() and "undefined" not in page.locator("#view").inner_text())
         page.screenshot(path=str(SHOTS / "2-who.png"))
 
+        # the lessons the Windows app installs, published to the website the way Studio does it
+        import base64, hashlib, tempfile
+        sys.path.insert(0, str(ROOT / "tests")); import demo_pack
+        pack_bytes = demo_pack.build(Path(tempfile.mkdtemp()) / "pack.zip").read_bytes()
+        text = base64.b64encode(pack_bytes).decode()
+        up = ctx.request.post(base + "/v1/admin/pack/begin", headers=ASET, data="{}").json()["upload"]
+        pieces = [text[i:i + 600000] for i in range(0, len(text), 600000)]
+        for n, piece in enumerate(pieces):
+            ctx.request.put(base + "/v1/admin/pack/chunk", headers=ASET, data=json.dumps({"upload": up, "seq": n, "data": piece}))
+        ctx.request.post(base + "/v1/admin/pack/commit", headers=ASET, data=json.dumps({"upload": up, "chunks": len(pieces), "size": len(pack_bytes), "sha256": hashlib.sha256(pack_bytes).hexdigest()}))
+
         kids.filter(has_text="Mira").get_by_role("button", name="Study on this browser").click()
-        page.locator("h1", has_text="Mira can study on this browser now").wait_for()
+        page.wait_for_url("**/app/**")
         check("picking Mira links this browser (the server knows it)", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
-        txt = page.locator("#view").inner_text()
-        check("the page shows the credit and the topics to pick from", "Credit" in txt and "₹" in txt and "Pick a topic" in txt, txt)
-        page.locator(".subject .topic").first.wait_for()
-        check("the topic list shows the published topic and its objective", "Number" in page.locator("#view").inner_text() and "Add two whole numbers" in page.locator("#view").inner_text())
+        try:
+            page.wait_for_selector("body[data-ready='1']", timeout=60000)
+        except Exception:
+            print("APP DID NOT START:", page.locator("#boot-note").inner_text() if page.locator("#boot-note").count() else "(no boot note)")
+            print("\n".join(problems[-12:]))
+            raise
+        ctx.request.post(base + "/v1/admin/credit", headers=ASET, data=json.dumps({"account": mira, "paise": 20000, "reason": "test"}))
+        page.reload(); page.wait_for_selector("body[data-ready='1']", timeout=120000)
+        side = page.locator("#side").inner_text()
+        check("the app opens with the Windows app's sidebar", all(w in side for w in ("Home", "Study", "Power Up", "Practice papers", "My progress", "For parents", "Settings")), side)
+        check("the app greets Mira by name", page.evaluate("S.shell.name") == "Mira", page.evaluate("S.shell.name"))
+        check("the Studio-only items are not shown to a learner", "Library" not in side and "Standalone" not in side, side)
         cookies = {c["name"]: c for c in ctx.cookies()}
         check("the child's cookie is HttpOnly, Secure, 90 days",
               cookies.get("camjr_session", {}).get("httpOnly") is True and cookies["camjr_session"]["secure"] is True
               and 89 * 86400 < cookies["camjr_session"]["expires"] - time.time() <= 90 * 86400 + 60, str(cookies.get("camjr_session")))
-        check("no stray 'null' or 'undefined' text on the child's page", "null" not in txt and "undefined" not in txt, txt)
-        page.screenshot(path=str(SHOTS / "3-child-linked.png"))
+        page.screenshot(path=str(SHOTS / "3-app-home.png"))
+        bal = api("GET", "/v1/me")["data"]["balance_paise"]
+        try:
+            page.locator("#side", has_text="available").wait_for(timeout=15000)
+        except Exception:
+            print("WALLET:", page.evaluate("JSON.stringify(S.wallet)"), "\n".join(problems[-8:]), page.locator("#side").inner_text()[-300:])
+            raise
+        check("the sidebar shows the child's real credit", f"{bal / 100:,.2f}".rstrip("0").rstrip(".") in page.locator("#side").inner_text(), page.locator("#side").inner_text())
 
-        # top up from the child's page
-        page.get_by_role("button", name="Add ₹").first.wait_for()
-        before = api("GET", "/v1/me")["data"]["balance_paise"]
-        page.get_by_role("button", name="Add ₹").first.click()
-        pl2 = page.get_by_role("link", name="Open the payment page")
-        pl2.wait_for()
-        urllib_request.urlopen(fake + "/control/pay/" + pl2.get_attribute("href").rsplit("/", 1)[1], timeout=10).read()
-        page.locator("#view", has_text="Paid. Your credit is now").wait_for(timeout=20000)
-        check("topping up on the website adds the credit", api("GET", "/v1/me")["data"]["balance_paise"] > before)
+        # Study: the topics of the pack
+        page.get_by_text("Study", exact=True).first.click()
+        page.get_by_text("Mathematics", exact=True).first.click()
+        page.locator("tr", has_text="Index laws").first.wait_for()
+        check("Study lists the pack's topics", page.locator("tr", has_text="Index laws").count() == 1)
+        page.screenshot(path=str(SHOTS / "3b-app-study.png"))
+        check("no stray 'null' or 'undefined' text in the app", "null" not in page.locator("#page").inner_text() and "undefined" not in page.locator("#page").inner_text())
 
         # a lesson: the real lesson page, driven by the website's adapter
         lesson_errors, missing = [], []
         page.on("console", lambda m: m.type == "error" and lesson_errors.append(m.text))
         page.on("response", lambda r: r.status == 404 and missing.append(r.url))
         paid_balance = api("GET", "/v1/me")["data"]["balance_paise"]
-        page.locator(".objectives a", has_text="Start").first.click()
-        page.wait_for_url("**/study/**")
+        page.locator("tr", has_text="Index laws").get_by_role("button", name="Open").click()
+        page.wait_for_timeout(1500); page.screenshot(path=str(SHOTS / "3c-topic.png"))
+        page.get_by_role("button", name="Start learning →").click()
+        try:
+            page.wait_for_url("**/study/**", timeout=15000)
+        except Exception:
+            print("START FAILED. toast:", page.locator(".toast").all_inner_texts())
+            raise
         page.locator("#voice", has_text="Hello. Let us add.").wait_for(timeout=30000)
         check("the lesson page opens and the tutor's first words appear", True)
         page.locator("#sheet", has_text="What is 3 + 4?").wait_for(timeout=10000)
@@ -122,23 +151,25 @@ try:
         check("the lesson page found every file it asked for", not missing, str(missing))
         check("the lesson charged the child's credit", 0 <= api("GET", "/v1/me")["data"]["balance_paise"] < paid_balance)
         page.goto(base + "/")   # what the lesson's Exit does
-        page.locator("h1", has_text="Hello, Mira").wait_for()
-        check("leaving a lesson opens the child's page, not the parent's", h1() == "Hello, Mira")
+        page.wait_for_url("**/app/**")
+        page.wait_for_selector("body[data-ready='1']", timeout=120000)
+        check("leaving a lesson opens the child's app, not the parent's page", page.locator("#side").is_visible() and page.evaluate("S.shell.name") == "Mira")
         check("the parent's sign-in ended when the child was linked", "camjr_parent" not in {c["name"] for c in ctx.cookies() if c["value"]})
-        page.screenshot(path=str(SHOTS / "4-child-home.png"))
+        page.screenshot(path=str(SHOTS / "4-app-after-lesson.png"))
 
-        # a parent can still sign in on that browser, and sign out again
-        page.get_by_role("button", name="A parent: sign in to change this").click() if page.get_by_role("button", name="A parent: sign in to change this").count() else page.get_by_text("A parent: sign in to change this").click()
+        # a parent can sign in again on that browser, and sign out again
+        page.get_by_role("button", name="A parent: sign in").click()
         page.locator("h1", has_text="Who is studying?").wait_for()
         page.get_by_role("button", name="Sign out").click()
-        page.locator("h1", has_text="Hello, Mira").wait_for()
-        check("after the parent signs out, the child's browser opens Mira's page", h1() == "Hello, Mira")
+        page.wait_for_url("**/app/**")
+        page.wait_for_selector("body[data-ready='1']", timeout=120000)
+        check("after the parent signs out, the child's browser opens Mira's app", page.locator("#side").is_visible() and page.evaluate("S.shell.name") == "Mira")
 
         # a new browser has neither
         other = browser.new_context(); op = other.new_page(); op.goto(base + "/"); op.locator("h1", has_text="Sign in").wait_for()
         check("a different browser is signed out", op.locator("h1").inner_text() == "Sign in")
         # the parent removes the browser: the child is signed out at once
-        page.get_by_role("button", name="A parent: sign in to change this").click()
+        page.get_by_role("button", name="A parent: sign in").click()
         page.locator("h1", has_text="Who is studying?").wait_for()
         me = api("GET", "/v1/parent/me")["data"]
         mine = next(s for s in me["students"] if s["account"] == mira)["computers"]
@@ -192,14 +223,22 @@ try:
         check("after the payment arrives the page moves on by itself", True)
         page.screenshot(path=str(SHOTS / "9-consent-done.png"))
         page.get_by_role("button", name="Study on this browser").click()
-        page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
+        page.wait_for_url("**/app/**")
         check("then Kavya's browser is linked", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
+        try:
+            page.wait_for_selector("body[data-ready='1']", timeout=60000)
+        except Exception:
+            print("APP DID NOT START:", page.locator("#boot-note").inner_text() if page.locator("#boot-note").count() else "(no boot note)")
+            print("\n".join(problems[-12:]))
+            raise
+        side = page.locator("#side").inner_text()
+        check("the app shows Kavya, not the child who used this browser before", page.evaluate("S.shell.name") == "Kavya", page.evaluate("S.shell.name"))
         page.get_by_role("button", name="Sign out of this browser").click()
         page.locator("h1", has_text="Sign in").wait_for(timeout=10000)   # the parent was signed out when the child was linked
         check("the child signs out of this browser: it is no longer linked", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
         parent_in()
         page.locator(".kid", has_text="Kavya").get_by_role("button", name="Study on this browser").click()
-        page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
+        page.wait_for_url("**/app/**")
         switch(False)
 
         # take back consent: available even while the switch is off

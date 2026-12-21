@@ -1734,3 +1734,48 @@ test('website sign-in on camjr.edtonic.com stays on that address; the Windows ap
   const id2 = (await begin('camjr.edtonic.com')).split('s=')[1];
   assert.notEqual(new URL(await googleUrl('api.edtonic.com', id2)).searchParams.get('redirect_uri'), 'https://camjr.edtonic.com/v1/auth/google/callback');
 });
+
+test('the content pack for the website: uploaded in chunks, switched on only when complete, downloaded only by a signed-in child', async () => {
+  const f = await enroll(hex('win-PK1'), hex('board-PK1'), { name: 'Pia' });
+  const token = f.data.token;
+  const zip = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7 + 3) % 256));
+  const sha = createHash('sha256').update(zip).digest('hex');
+  const b64s = zip.toString('base64');
+  const half = Math.ceil(b64s.length / 2 / 4) * 4;                      // a chunk boundary on a multiple of 4 characters
+  const pieces = [b64s.slice(0, half), b64s.slice(half)];
+  const get = (path, tok) => mf.dispatchFetch(`http://localhost${path}`, { headers: tok ? { authorization: `Bearer ${tok}` } : {} });
+  // nothing published yet
+  assert.equal((await get('/v1/pack', token)).status, 404);
+  assert.equal((await get('/v1/pack')).status, 401);
+  // the admin side needs the key
+  assert.equal((await call('/v1/admin/pack/begin', { method: 'POST' })).status, 403);
+  const { upload } = (await call('/v1/admin/pack/begin', { method: 'POST', admin: ADMIN })).data;
+  assert.ok(upload >= 1);
+  // bad chunks are refused
+  assert.equal((await call('/v1/admin/pack/chunk', { method: 'PUT', admin: ADMIN, body: { upload, seq: 0, data: 'not base64!' } })).status, 400);
+  assert.equal((await call('/v1/admin/pack/chunk', { method: 'PUT', admin: ADMIN, body: { upload, seq: -1, data: pieces[0] } })).status, 400);
+  assert.equal((await call('/v1/admin/pack/chunk', { method: 'PUT', admin: ADMIN, body: { upload, seq: 0, data: pieces[0] } })).status, 200);
+  // committing with a chunk missing changes nothing
+  const bad = await call('/v1/admin/pack/commit', { method: 'POST', admin: ADMIN, body: { upload, chunks: 2, size: zip.length, sha256: sha } });
+  assert.equal(bad.status, 409);
+  assert.equal((await get('/v1/pack', token)).status, 404);
+  assert.equal((await call('/v1/admin/pack/chunk', { method: 'PUT', admin: ADMIN, body: { upload, seq: 1, data: pieces[1] } })).status, 200);
+  assert.equal((await call('/v1/admin/pack/commit', { method: 'POST', admin: ADMIN, body: { upload, chunks: 2, size: zip.length, sha256: sha } })).status, 200);
+  // a signed-in child gets exactly the bytes that were sent
+  const res = await get('/v1/pack', token);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-pack-sha256'), sha);
+  assert.equal(res.headers.get('x-pack-size'), String(zip.length));
+  const back = Buffer.from(await res.text(), 'base64');
+  assert.equal(createHash('sha256').update(back).digest('hex'), sha);
+  assert.equal((await (await get('/v1/pack/info', token)).json()).version, upload);
+  assert.equal((await get('/v1/pack')).status, 401);                       // nobody signed in
+  // a newer upload replaces it; the old chunks are removed
+  const next = (await call('/v1/admin/pack/begin', { method: 'POST', admin: ADMIN })).data.upload;
+  assert.equal(next, upload + 1);
+  await call('/v1/admin/pack/chunk', { method: 'PUT', admin: ADMIN, body: { upload: next, seq: 0, data: b64s } });
+  assert.equal((await call('/v1/admin/pack/commit', { method: 'POST', admin: ADMIN, body: { upload: next, chunks: 1, size: zip.length, sha256: sha } })).status, 200);
+  const ldb = await mf.getD1Database('LESSONS');
+  assert.equal((await ldb.prepare('SELECT COUNT(*) AS n FROM pack_chunk WHERE upload = ?').bind(upload).first()).n, 0);
+  assert.equal((await (await get('/v1/pack/info', token)).json()).version, next);
+});

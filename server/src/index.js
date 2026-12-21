@@ -963,6 +963,21 @@ function menuProblem(menu) {
   return '';
 }
 
+// The content pack for the website: base64 text, decoded by the browser (the Worker only joins the chunks).
+async function learnerPack(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const db = needLessons(env);
+  const meta = await db.prepare('SELECT version, sha256, size, chunks FROM pack_meta WHERE id = 1').first();
+  if (!meta) throw new HttpError(404, 'no_pack', 'The lessons have not been published to the website yet.');
+  const info = { 'x-pack-version': String(meta.version), 'x-pack-sha256': meta.sha256, 'x-pack-size': String(meta.size) };
+  if (new URL(request.url).pathname === '/v1/pack/info') return reply({ version: meta.version, sha256: meta.sha256, size: meta.size });
+  const rows = await db.prepare('SELECT data FROM pack_chunk WHERE upload = ? ORDER BY seq').bind(meta.version).all();
+  if (rows.results.length !== meta.chunks) throw new HttpError(503, 'pack_incomplete', 'The lessons are being updated. Try again in a minute.');
+  return new Response(rows.results.map((r) => r.data).join(''), { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'private, no-store', ...info } });
+}
+
 async function learnerMenu(request, env) {
   const acc = await accountFromRequest(request, env);
   await requireActive(env.DB, acc);
@@ -1131,6 +1146,34 @@ async function lessonAdmin(request, env, path) {
     ]);
     lessonCache.clear();
     return reply({ ok: true, version, objectives: n });
+  }
+  // The content pack for the website (the same pack the Windows app installs), kept in the lessons database as base64
+  // text in chunks. A publish is staged under its own upload number and becomes the live pack only when committed.
+  if (path === '/v1/admin/pack/begin' && m === 'POST') {
+    const last = await db.prepare('SELECT COALESCE(MAX(upload), 0) AS u FROM pack_chunk').first();
+    const live = await db.prepare('SELECT version FROM pack_meta WHERE id = 1').first();
+    await db.prepare('DELETE FROM pack_chunk WHERE upload > ?').bind(live ? live.version : 0).run();   // an earlier upload that never finished
+    return reply({ upload: Math.max(last.u, live ? live.version : 0) + 1 });
+  }
+  if (path === '/v1/admin/pack/chunk' && m === 'PUT') {
+    const body = await readJson(request);
+    if (!Number.isInteger(body.upload) || !Number.isInteger(body.seq) || body.seq < 0 || body.seq > 200) throw new HttpError(400, 'bad_chunk', 'Bad chunk number.');
+    if (typeof body.data !== 'string' || body.data.length < 4 || body.data.length > 1_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.data)) throw new HttpError(400, 'bad_chunk', 'A chunk is base64 text of at most 1,000,000 characters.');
+    await db.prepare('INSERT OR REPLACE INTO pack_chunk (upload, seq, data) VALUES (?, ?, ?)').bind(body.upload, body.seq, body.data).run();
+    return reply({ ok: true });
+  }
+  if (path === '/v1/admin/pack/commit' && m === 'POST') {
+    const body = await readJson(request);
+    if (!Number.isInteger(body.upload) || !Number.isInteger(body.chunks) || body.chunks < 1 || !/^[a-f0-9]{64}$/.test(String(body.sha256 || '')) || !Number.isInteger(body.size)) throw new HttpError(400, 'bad_pack', 'Send the upload number, chunk count, size and sha256.');
+    const have = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(length(data)), 0) AS chars FROM pack_chunk WHERE upload = ?').bind(body.upload).first();
+    if (have.n !== body.chunks) throw new HttpError(409, 'count_mismatch', `The server holds ${have.n} chunks, the Studio sent ${body.chunks}. Nothing was switched.`);
+    await db.batch([
+      db.prepare(`INSERT INTO pack_meta (id, version, sha256, size, chunks, published_at) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+        ON CONFLICT(id) DO UPDATE SET version = ?1, sha256 = ?2, size = ?3, chunks = ?4, published_at = ?5`)
+        .bind(body.upload, body.sha256, body.size, body.chunks, now()),
+      db.prepare('DELETE FROM pack_chunk WHERE upload != ?').bind(body.upload),
+    ]);
+    return reply({ ok: true, version: body.upload, chunks: have.n });
   }
   if (path === '/v1/admin/lessons/image' && m === 'PUT') {
     if (!env.IMAGES) throw new HttpError(503, 'no_pictures_store', 'Pictures are not set up on the server yet (no R2 bucket).');
@@ -1997,14 +2040,15 @@ function requireAdmin(request, env) {
 
 async function admin(request, env, path) {
   // A Studio user whose role allows it may publish lessons; everything else here needs the owner's key.
-  if (!request.headers.get('x-admin-key') && (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/'))
+  const lessonPath = path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/') || path.startsWith('/v1/admin/pack/');
+  if (!request.headers.get('x-admin-key') && lessonPath
       && (request.headers.get('authorization') || '').startsWith('Bearer T.')) {
     need(await studioUser(request, env, STUDIO), STUDIO, 'publish');
     return await lessonAdmin(request, env, path);
   }
   requireAdmin(request, env);
   const db = env.DB;
-  if (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/')) return await lessonAdmin(request, env, path);
+  if (lessonPath) return await lessonAdmin(request, env, path);
   if (path === '/v1/admin/settings' && request.method === 'GET') return reply(await loadSettings(db));
   if (path === '/v1/admin/settings' && request.method === 'PUT') {
     const s = { ...DEFAULTS, ...(await readJson(request)) };
@@ -2153,6 +2197,7 @@ export default {
       if (path === '/v1/web/hello' && request.method === 'GET') return await webHello(request, env);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
+      if ((path === '/v1/pack' || path === '/v1/pack/info') && request.method === 'GET') return await learnerPack(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
       if (path === '/v1/markhunter' && request.method === 'GET') return await learnerMarkHunter(request, env);
       if (path === '/v1/holds' && request.method === 'POST') return await paperHold(request, env, false);

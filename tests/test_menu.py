@@ -110,3 +110,27 @@ def test_a_computer_with_content_packs_is_left_alone(fresh):
     for changes in ({"remote": {"channel": "x" * 20, "key": "k"}}, {"folder": "G:/CamJr"}, {"installed_version": 3}):
         settings.set("content", {"role": "student", **changes})
         assert not menu.wanted(settings, db)
+
+
+def test_studio_sends_the_content_pack_to_the_website_and_a_child_gets_the_same_bytes(server, tmp_path):
+    """0.67: the pack the Windows app installs also goes to the server, in chunks; a signed-in child downloads it."""
+    import base64
+    import hashlib
+    import urllib.request
+    import zipfile
+    from test_premium import _family
+    zpath = tmp_path / "stage9-content-v0001.zip"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps({"version": 1, "format": 1}))
+        z.writestr("repository.db", bytes(range(256)) * 9000)          # about 2.3 MB: more than one chunk once base64
+        z.writestr("noise.bin", __import__("os").urandom(900_000))     # does not shrink: the pack is several chunks
+    adm = _admin(server)
+    seen = []
+    done = adm.publish_pack(zpath, seen.append)
+    assert done["size"] == zpath.stat().st_size and done["chunks"] >= 2 and len(seen) == done["chunks"]
+    c, h, pt, kid = _family(server, tmp_path, "pack-pc", child="Pia")
+    req = urllib.request.Request(server["url"] + "/v1/pack", headers={"Authorization": f"Bearer {c._load()['token']}"})
+    with urllib.request.urlopen(req) as r:
+        sent = base64.b64decode(r.read())
+        assert r.headers["X-Pack-Sha256"] == hashlib.sha256(sent).hexdigest()
+    assert sent == zpath.read_bytes()
