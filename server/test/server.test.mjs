@@ -1723,3 +1723,14 @@ test('records on the server: switched off by default, then progress and study se
     await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...s0, records_enabled: false } });
   }
 });
+
+test('website sign-in on camjr.edtonic.com stays on that address; the Windows app sign-in stays on the API address', async () => {
+  const begin = async (host) => (await mf.dispatchFetch(`https://${host}/v1/web/parent/begin`, { redirect: 'manual' })).headers.get('location');
+  assert.match(await begin('camjr.edtonic.com'), /^https:\/\/camjr\.edtonic\.com\/v1\/auth\/google\/begin\?s=W/);
+  assert.match(await begin('other.example.com'), /^http:\/\/localhost\/v1\/auth\/google\/begin\?s=W|^https:\/\/api\.edtonic\.com\/v1\/auth\/google\/begin\?s=W/);   // an unknown host gets the API address
+  const googleUrl = async (host, id) => (await mf.dispatchFetch(`https://${host}/v1/auth/google/begin?s=${id}`, { redirect: 'manual' })).headers.get('location');
+  const id = (await begin('camjr.edtonic.com')).split('s=')[1];
+  assert.equal(new URL(await googleUrl('camjr.edtonic.com', id)).searchParams.get('redirect_uri'), 'https://camjr.edtonic.com/v1/auth/google/callback');
+  const id2 = (await begin('camjr.edtonic.com')).split('s=')[1];
+  assert.notEqual(new URL(await googleUrl('api.edtonic.com', id2)).searchParams.get('redirect_uri'), 'https://camjr.edtonic.com/v1/auth/google/callback');
+});

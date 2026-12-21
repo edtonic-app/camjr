@@ -1153,6 +1153,14 @@ const PARENT_TOKEN_SECONDS = 60 * 60;       // a parent's sign-in on a child's c
 
 const randomHex = (n = 8) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const publicBase = (env) => String(env.PUBLIC_URL || 'https://api.edtonic.com').replace(/\/+$/, '');
+// The website's own address(es), e.g. camjr.edtonic.com (env WEB_HOSTS, comma separated). Google sends a parent back to the address the
+// sign-in began at, so the cookie lands on the website; the Windows app's sign-in stays on PUBLIC_URL.
+const WEB_HOSTS_DEFAULT = 'camjr.edtonic.com';
+const baseFor = (request, env) => {
+  const host = new URL(request.url).host.toLowerCase();
+  const hosts = String(env.WEB_HOSTS || WEB_HOSTS_DEFAULT).split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return hosts.includes(host) ? `https://${host}` : publicBase(env);
+};
 const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
 // The plain-language notice the parent reads and agrees to. The app shows exactly this; the version is stored
@@ -1355,7 +1363,7 @@ async function webParentBegin(request, env) {
   await env.DB.prepare('INSERT INTO signins (id, key_hash, nonce, status, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(id, await sha256hex(secret), randomHex(16), 'pending', t).run();
   return new Response(null, { status: 302, headers: { 'cache-control': 'no-store',
-    location: `${publicBase(env)}/v1/auth/google/begin?s=${id}`,
+    location: `${baseFor(request, env)}/v1/auth/google/begin?s=${id}`,
     'set-cookie': `${SIGNIN_COOKIE}=${secret}; Path=/v1/auth; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
 }
 
@@ -1375,7 +1383,7 @@ async function googleBegin(request, env) {
   }
   const u = new URL(env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth');
   u.search = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${publicBase(env)}/v1/auth/google/callback`, response_type: 'code',
+    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${baseFor(request, env)}/v1/auth/google/callback`, response_type: 'code',
     scope: 'openid email profile', state: id, nonce: row.nonce, prompt: 'select_account',
     ...(id.startsWith('D') ? { scope: `openid email ${DRIVE_SCOPE}`, access_type: 'offline', prompt: 'consent select_account' } : {}),
   }).toString();
@@ -1403,7 +1411,7 @@ async function googleCallback(request, env) {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
-        redirect_uri: `${publicBase(env)}/v1/auth/google/callback`, grant_type: 'authorization_code' }).toString(),
+        redirect_uri: `${baseFor(request, env)}/v1/auth/google/callback`, grant_type: 'authorization_code' }).toString(),
       signal: AbortSignal.timeout(20000),
     });
     const data = await res.json().catch(() => null);
