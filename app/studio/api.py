@@ -1604,9 +1604,20 @@ class StudioApi:
         # the local library is read here, on the window's thread; only the sending runs in the background
         objectives, menu = self._topic_list()
 
+        from app.core import content
+        pack = None
+        try:                                    # the newest student pack in the master folder goes to the website too
+            pack = content.latest(content.config(self.settings).get("folder") or "")
+        except (OSError, ValueError):
+            pack = None
+
         def work(progress):
             done = self.client.publish_topic_list(objectives, menu, progress)
-            return f"Published the topic list: {done['objectives']} objectives"
+            text = f"Published the topic list: {done['objectives']} objectives"
+            if pack is None:
+                return text + ". No student pack was found to send to the website: publish the student pack first."
+            sent = self.client.publish_pack(pack.path, progress)
+            return text + f", and the lessons for the website (pack {pack.version}, {sent['size'] / 1e6:.1f} MB)"
         return self._start("Publishing the topic list", work)
 
     # ------------------------------------------------------------- the old library

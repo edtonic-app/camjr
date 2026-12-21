@@ -29,5 +29,12 @@ database_id = "REPLACE-WITH-LESSONS-DATABASE-ID"
 #   bucket_name = "camjr-pictures"
 # (server/README.md, "Pictures"). The server works without it.
 
+# The website (web 0.1): the pages in ./public are served from this same Worker address, so the sign-in cookies work and
+# no cross-site permission (CORS) is needed. Only /v1/* runs the Worker code; every other address is a page.
+# To undo: remove this block and deploy again.
+[assets]
+directory = "./public"
+run_worker_first = ["/v1/*"]
+
 [observability]
 enabled = true

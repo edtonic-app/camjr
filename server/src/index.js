@@ -43,6 +43,11 @@ const DEFAULTS = {
   consent_paise: 1000,     // ₹10
   // 0.38.0 welcome offer: the child gets offer_paise in total for the consent payment. Once per parent; see welcomeOffer().
   offer_enabled: false,    // OFF until the owner has checked that Razorpay shows the UPI ID of a live payment
+  // Web 0.1 (owner, 20 Dec 2026): a parent can add a child and give consent on the website. OFF until the consent notice's wording
+  // has been updated for the new way of working (records on the server) and approved. It does not affect the Windows app.
+  web_consent_enabled: false,
+  // Records on the server (slice 1, 21 Dec 2026): progress and study sessions kept per child. OFF until consent covers it.
+  records_enabled: false,
   offer_paise: 5000,       // ₹50
   offer_month_limit: 500,
   // 0.39.0 Update my progress: the app suggests it after this many new answers, and does it by itself at the second (0 = never).
@@ -213,6 +218,8 @@ function checkSettings(s) {
   if (!Number.isInteger(s.topup_max_paise) || !num(s.topup_max_paise, s.topup_min_paise, 1000000)) return 'topup_max_paise must be at least the minimum, at most 1000000';
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
   if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
+  if (typeof s.web_consent_enabled !== 'boolean') return 'web_consent_enabled must be true or false';
+  if (typeof s.records_enabled !== 'boolean') return 'records_enabled must be true or false';
   if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
   if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
   if (![s.level_min, s.level_pass, s.level_keep, s.level_half_days].every(Number.isInteger)
@@ -252,9 +259,41 @@ const signedOut = () => new HttpError(401, 'signed_out', 'This computer is not c
 
 // A learner's computer: its token is made from its link (L...), so removing the link ends it at once.
 // Tokens made before 0.17.0 (S9-...) still identify the old account, but cannot chat or top up (see requireActive).
-async function accountFromRequest(request, env) {
+// A browser (web 0.1): the child's browser holds its link token in this cookie. The page cannot read it (HttpOnly).
+// Because a browser attaches cookies on its own, a cookie is accepted only when the request also carries the header
+// X-CamJr-Web: 1. Another website cannot add that header without a CORS permission, which this server never gives,
+// so a page on another site cannot act as the child. Only a link token (L...) is accepted from a cookie.
+const WEB_COOKIE = 'camjr_session';
+
+function cookieValue(request, name) {
+  for (const part of (request.headers.get('cookie') || '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return '';
+}
+
+function learnerToken(request) {
   const auth = request.headers.get('authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  if (request.headers.get('x-camjr-web') !== '1') return '';
+  const c = cookieValue(request, WEB_COOKIE);
+  return c.startsWith('L') ? c : '';
+}
+
+const WEB_COOKIE_DAYS = 90;     // a browser stays signed in this long after its last visit (owner, 20 Dec 2026)
+
+function webCookie(token) {
+  return `${WEB_COOKIE}=${token}; Path=/; Max-Age=${WEB_COOKIE_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function replyWithCookie(data, token) {
+  return new Response(JSON.stringify(data), { status: 200,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'set-cookie': webCookie(token), 'cache-control': 'no-store' } });
+}
+
+async function accountFromRequest(request, env) {
+  const token = learnerToken(request);
   const dot = token.lastIndexOf('.');
   if (dot < 1) throw signedOut();
   const id = token.slice(0, dot);
@@ -924,6 +963,21 @@ function menuProblem(menu) {
   return '';
 }
 
+// The content pack for the website: base64 text, decoded by the browser (the Worker only joins the chunks).
+async function learnerPack(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const db = needLessons(env);
+  const meta = await db.prepare('SELECT version, sha256, size, chunks FROM pack_meta WHERE id = 1').first();
+  if (!meta) throw new HttpError(404, 'no_pack', 'The lessons have not been published to the website yet.');
+  const info = { 'x-pack-version': String(meta.version), 'x-pack-sha256': meta.sha256, 'x-pack-size': String(meta.size) };
+  if (new URL(request.url).pathname === '/v1/pack/info') return reply({ version: meta.version, sha256: meta.sha256, size: meta.size });
+  const rows = await db.prepare('SELECT data FROM pack_chunk WHERE upload = ? ORDER BY seq').bind(meta.version).all();
+  if (rows.results.length !== meta.chunks) throw new HttpError(503, 'pack_incomplete', 'The lessons are being updated. Try again in a minute.');
+  return new Response(rows.results.map((r) => r.data).join(''), { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'private, no-store', ...info } });
+}
+
 async function learnerMenu(request, env) {
   const acc = await accountFromRequest(request, env);
   await requireActive(env.DB, acc);
@@ -1093,6 +1147,34 @@ async function lessonAdmin(request, env, path) {
     lessonCache.clear();
     return reply({ ok: true, version, objectives: n });
   }
+  // The content pack for the website (the same pack the Windows app installs), kept in the lessons database as base64
+  // text in chunks. A publish is staged under its own upload number and becomes the live pack only when committed.
+  if (path === '/v1/admin/pack/begin' && m === 'POST') {
+    const last = await db.prepare('SELECT COALESCE(MAX(upload), 0) AS u FROM pack_chunk').first();
+    const live = await db.prepare('SELECT version FROM pack_meta WHERE id = 1').first();
+    await db.prepare('DELETE FROM pack_chunk WHERE upload > ?').bind(live ? live.version : 0).run();   // an earlier upload that never finished
+    return reply({ upload: Math.max(last.u, live ? live.version : 0) + 1 });
+  }
+  if (path === '/v1/admin/pack/chunk' && m === 'PUT') {
+    const body = await readJson(request);
+    if (!Number.isInteger(body.upload) || !Number.isInteger(body.seq) || body.seq < 0 || body.seq > 200) throw new HttpError(400, 'bad_chunk', 'Bad chunk number.');
+    if (typeof body.data !== 'string' || body.data.length < 4 || body.data.length > 1_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.data)) throw new HttpError(400, 'bad_chunk', 'A chunk is base64 text of at most 1,000,000 characters.');
+    await db.prepare('INSERT OR REPLACE INTO pack_chunk (upload, seq, data) VALUES (?, ?, ?)').bind(body.upload, body.seq, body.data).run();
+    return reply({ ok: true });
+  }
+  if (path === '/v1/admin/pack/commit' && m === 'POST') {
+    const body = await readJson(request);
+    if (!Number.isInteger(body.upload) || !Number.isInteger(body.chunks) || body.chunks < 1 || !/^[a-f0-9]{64}$/.test(String(body.sha256 || '')) || !Number.isInteger(body.size)) throw new HttpError(400, 'bad_pack', 'Send the upload number, chunk count, size and sha256.');
+    const have = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(length(data)), 0) AS chars FROM pack_chunk WHERE upload = ?').bind(body.upload).first();
+    if (have.n !== body.chunks) throw new HttpError(409, 'count_mismatch', `The server holds ${have.n} chunks, the Studio sent ${body.chunks}. Nothing was switched.`);
+    await db.batch([
+      db.prepare(`INSERT INTO pack_meta (id, version, sha256, size, chunks, published_at) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+        ON CONFLICT(id) DO UPDATE SET version = ?1, sha256 = ?2, size = ?3, chunks = ?4, published_at = ?5`)
+        .bind(body.upload, body.sha256, body.size, body.chunks, now()),
+      db.prepare('DELETE FROM pack_chunk WHERE upload != ?').bind(body.upload),
+    ]);
+    return reply({ ok: true, version: body.upload, chunks: have.n });
+  }
   if (path === '/v1/admin/lessons/image' && m === 'PUT') {
     if (!env.IMAGES) throw new HttpError(503, 'no_pictures_store', 'Pictures are not set up on the server yet (no R2 bucket).');
     const name = new URL(request.url).searchParams.get('name') || '';
@@ -1114,12 +1196,66 @@ const PARENT_TOKEN_SECONDS = 60 * 60;       // a parent's sign-in on a child's c
 
 const randomHex = (n = 8) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const publicBase = (env) => String(env.PUBLIC_URL || 'https://api.edtonic.com').replace(/\/+$/, '');
+// The website's own address(es), e.g. camjr.edtonic.com (env WEB_HOSTS, comma separated). Google sends a parent back to the address the
+// sign-in began at, so the cookie lands on the website; the Windows app's sign-in stays on PUBLIC_URL.
+const WEB_HOSTS_DEFAULT = 'camjr.edtonic.com';
+const baseFor = (request, env) => {
+  const host = new URL(request.url).host.toLowerCase();
+  const hosts = String(env.WEB_HOSTS || WEB_HOSTS_DEFAULT).split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return hosts.includes(host) ? `https://${host}` : publicBase(env);
+};
 const googleReady = (env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
 // The plain-language notice the parent reads and agrees to. The app shows exactly this; the version is stored
 // with the consent. Change the wording => change NOTICE_VERSION, so every consent says which text it was for.
-const noticeVersion = (settings) => (settings.offer_enabled ? NOTICE_VERSION_OFFER : NOTICE_VERSION);
-function consentNotice(settings) {
+// Web 0.1 (20 Dec 2026): the website gets its own notice (study records are kept on the server; no computer check for the
+// welcome offer; cookies; how long records are kept). It is shown ONLY to website requests (X-CamJr-Web: 1) and ONLY while
+// web_consent_enabled is on, so the Windows app and everything today are unchanged. DRAFT: a lawyer must check the wording
+// (claude/camjr-consent-notice-draft-20dec.md in the project) before the switch is turned on.
+const NOTICE_VERSION_WEB = '2026-12-w';
+const NOTICE_VERSION_WEB_OFFER = '2026-12-x';
+const webNotice = (request, settings) => !!request && request.headers.get('x-camjr-web') === '1' && !!settings.web_consent_enabled;
+const noticeVersion = (settings, web = false) => (web ? (settings.offer_enabled ? NOTICE_VERSION_WEB_OFFER : NOTICE_VERSION_WEB)
+  : (settings.offer_enabled ? NOTICE_VERSION_OFFER : NOTICE_VERSION));
+function consentNoticeWeb(settings) {
+  const pay = `₹${settings.consent_paise / 100}`;
+  const notice = {
+    version: noticeVersion(settings, true),
+    title: 'Parent or guardian consent for CamJr',
+    intro: 'CamJr is a study app for school children, made by Edtonic. Because your child is under 18, the law (India\'s DPDP Act) '
+      + 'needs your permission before we set up an account. Please read this, then agree.',
+    points: [
+      'What we keep about your child: first name, birth year, the credit balance, a record of top-ups and tutor charges (date, amount, amount of AI used), '
+        + 'and study records: the topics tried, answers and marks, mistakes noted, practice papers and study plans. '
+        + 'We keep your Google name and email address, so we can tell you about the account and show that you gave consent.',
+      'What we do not keep: the questions your child types to the tutor and the tutor\'s replies are not stored on our server.',
+      'How long: study records are kept for 2 years after your child last uses CamJr, then deleted. If you take back your consent, they are deleted at once.',
+      'Where: your child\'s records are kept on our server, which runs on Cloudflare. Cloudflare\'s computers may be outside India.',
+      'The tutor\'s answers come from an AI service (OpenRouter and the model company behind it). Your child\'s messages are sent to it so it can answer. '
+        + 'The tutor\'s voice, if switched on, is made on your child\'s own device. We do not show ads, '
+        + 'we do not track or profile your child, and we do not sell data. Payments are handled by Razorpay.',
+      'Cookies: the website uses only the cookies needed to keep you or your child signed in. We do not use advertising or tracking cookies.',
+      `To confirm that a parent or guardian is giving consent, you pay ${pay} by UPI now. It is added to your child's credit for the tutor.`,
+      'Credits never expire, cannot be cashed out and cannot be transferred. A failed or double payment is refunded or credited.',
+      'You can take back your consent at any time in the CamJr app (Settings, Account, signed in with the same Google account) or by writing to privacy@edtonic.com. '
+        + 'We then delete your child\'s profile, study records and the links to your child\'s browsers and computers. '
+        + 'We keep payment and credit records, and a record that consent was given and taken back, because the law and our accounts need them.',
+      'You can ask to see, correct or download your child\'s records, or to have them deleted: write to privacy@edtonic.com. Questions or complaints: privacy@edtonic.com.',
+    ],
+    consent_paise: settings.consent_paise,
+  };
+  if (settings.offer_enabled) {
+    notice.offer = { offer_paise: settings.offer_paise };
+    notice.points.splice(7, 0,
+      `Welcome offer: your child gets ₹${settings.offer_paise / 100} of credit in total for this ${pay} payment. It is given once for each parent and UPI ID. `
+        + 'If the payment is refunded, unused welcome credit is removed.',
+      'So that the offer is given only once, we keep a scrambled (one-way) form of the UPI ID you pay with. The UPI ID itself is not stored.');
+  }
+  return notice;
+}
+
+function consentNotice(settings, web = false) {
+  if (web) return consentNoticeWeb(settings);
   const pay = `₹${settings.consent_paise / 100}`;
   const offer = settings.offer_enabled ? { offer_paise: settings.offer_paise } : null;
   const notice = {
@@ -1257,6 +1393,30 @@ async function newSignin(env, prefix, pollKey) {
   return reply({ id, url: `${publicBase(env)}/v1/auth/google/begin?s=${id}`, expires_in: 600 });
 }
 
+// The website's parent sign-in (web 0.1). The page sends the browser here; this leaves a secret in a short cookie, so the
+// sign-in can only finish in this same browser, and sends it on to Google. The callback then signs the parent in.
+async function webParentBegin(request, env) {
+  if (!googleReady(env)) return page(503, 'Sign-in is not ready', 'Google sign-in is not set up yet. Please try again later.');
+  const t = now();
+  await env.DB.prepare('DELETE FROM signins WHERE created_at < ?').bind(t - 86400).run();
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM signins WHERE created_at > ?').bind(t - 600).first();
+  if (recent.n > 300) return page(429, 'Too many sign-ins', 'Too many people are signing in just now. Try again in a few minutes.');
+  const secret = randomHex(24);
+  const id = 'W' + randomHex(16);
+  await env.DB.prepare('INSERT INTO signins (id, key_hash, nonce, status, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, await sha256hex(secret), randomHex(16), 'pending', t).run();
+  return new Response(null, { status: 302, headers: { 'cache-control': 'no-store',
+    location: `${baseFor(request, env)}/v1/auth/google/begin?s=${id}`,
+    'set-cookie': `${SIGNIN_COOKIE}=${secret}; Path=/v1/auth; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+}
+
+// The parent signs out of the website: the cookie is cleared. (A page on another site cannot do this: it needs the header.)
+function webParentSignOut(request) {
+  if (request.headers.get('x-camjr-web') !== '1') throw new HttpError(400, 'bad_request', 'Not from the CamJr website.');
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8',
+    'set-cookie': `${PARENT_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax` } });
+}
+
 async function googleBegin(request, env) {
   if (!googleReady(env)) return page(503, 'Sign-in is not ready', 'Google sign-in is not set up yet. Please try again later.');
   const id = new URL(request.url).searchParams.get('s') || '';
@@ -1266,7 +1426,7 @@ async function googleBegin(request, env) {
   }
   const u = new URL(env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth');
   u.search = new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${publicBase(env)}/v1/auth/google/callback`, response_type: 'code',
+    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: `${baseFor(request, env)}/v1/auth/google/callback`, response_type: 'code',
     scope: 'openid email profile', state: id, nonce: row.nonce, prompt: 'select_account',
     ...(id.startsWith('D') ? { scope: `openid email ${DRIVE_SCOPE}`, access_type: 'offline', prompt: 'consent select_account' } : {}),
   }).toString();
@@ -1284,6 +1444,8 @@ async function googleCallback(request, env) {
     await env.DB.prepare("UPDATE signins SET status = 'failed', error = ? WHERE id = ? AND status = 'pending'").bind(why, id).run();
     return page(400, 'Sign-in did not work', 'Go back to CamJr and try again.');
   };
+  // A website sign-in ('W...') must finish in the browser that began it: the begin step left a secret in a cookie.
+  if (id.startsWith('W') && !sameText(await sha256hex(cookieValue(request, SIGNIN_COOKIE) || '-'), row.key_hash)) return failed('wrong_browser');
   const code = url.searchParams.get('code');
   if (url.searchParams.get('error') || !code) return failed('cancelled');
   let claims, tokens;
@@ -1292,7 +1454,7 @@ async function googleCallback(request, env) {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
-        redirect_uri: `${publicBase(env)}/v1/auth/google/callback`, grant_type: 'authorization_code' }).toString(),
+        redirect_uri: `${baseFor(request, env)}/v1/auth/google/callback`, grant_type: 'authorization_code' }).toString(),
       signal: AbortSignal.timeout(20000),
     });
     const data = await res.json().catch(() => null);
@@ -1333,6 +1495,15 @@ async function googleCallback(request, env) {
       ON CONFLICT(google_sub) DO UPDATE SET email = excluded.email, name = excluded.name, last_login = excluded.last_login`)
     .bind('p' + randomHex(8), claims.sub, claims.email, name, t).run();
   const parent = await env.DB.prepare('SELECT id FROM parents WHERE google_sub = ?').bind(claims.sub).first();
+  if (id.startsWith('W')) {
+    // The website: the sign-in is used up here, the parent's token goes into a cookie, and the browser goes back to the site.
+    const taken = await env.DB.prepare("UPDATE signins SET status = 'used', parent_id = ? WHERE id = ? AND status = 'pending'").bind(parent.id, id).run();
+    if (!taken.meta.changes) return page(400, 'This sign-in has expired', 'Go back to CamJr and click Sign in with Google again.');
+    const headers = new Headers({ location: String(env.WEB_HOME || '/'), 'cache-control': 'no-store' });
+    headers.append('set-cookie', `${PARENT_COOKIE}=${await parentToken(env, parent.id)}; Path=/; Max-Age=${PARENT_TOKEN_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
+    headers.append('set-cookie', `${SIGNIN_COOKIE}=; Path=/v1/auth; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    return new Response(null, { status: 302, headers });
+  }
   await env.DB.prepare("UPDATE signins SET status = 'done', parent_id = ? WHERE id = ? AND status = 'pending'").bind(parent.id, id).run();
   return page(200, 'You are signed in', `Signed in as ${claims.email}. You can close this tab and go back to CamJr. `
     + 'If you did not start this on your own computer just now, close this tab and do nothing.');
@@ -1343,9 +1514,19 @@ async function parentToken(env, id) {
   return `P.${id}.${exp}.${await hmac(env.TOKEN_SECRET, `parent:${id}:${exp}`)}`;
 }
 
-async function parentFromRequest(request, env) {
+// A parent on the website holds the sign-in in this cookie (HttpOnly, one hour, like the app's). As with the child's
+// cookie, it counts only when the request also carries X-CamJr-Web: 1, which another site cannot add.
+const PARENT_COOKIE = 'camjr_parent';
+const SIGNIN_COOKIE = 'camjr_signin';
+
+function parentToken_(request) {
   const auth = request.headers.get('authorization') || '';
-  const parts = (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '').split('.');
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  return request.headers.get('x-camjr-web') === '1' ? cookieValue(request, PARENT_COOKIE) : '';
+}
+
+async function parentFromRequest(request, env) {
+  const parts = parentToken_(request).split('.');
   const expired = () => new HttpError(401, 'parent_signed_out', 'Please sign in with Google again.');
   if (parts.length !== 4 || parts[0] !== 'P') throw expired();
   const [, id, exp, sig] = parts;
@@ -1390,6 +1571,7 @@ async function parentView(env, parent) {
   }
   return { parent: { email: parent.email, name: parent.name }, notice_version: noticeVersion(settings), consent_paise: settings.consent_paise,
     offer_paise: settings.offer_enabled ? settings.offer_paise : 0,
+    web_consent_enabled: !!settings.web_consent_enabled,
     max_computers: MAX_COMPUTERS, students };
 }
 
@@ -1401,7 +1583,16 @@ async function ownStudent(env, parent, account) {
   return row;
 }
 
+// The website may add children and take consent only while the owner has switched it on (see web_consent_enabled).
+// The Windows app does not send X-CamJr-Web, so it is not affected.
+function webConsentGate(request, settings) {
+  if (request.headers.get('x-camjr-web') === '1' && !settings.web_consent_enabled) {
+    throw new HttpError(403, 'web_consent_off', 'Adding a child on the website is not open yet. Please use the CamJr app.');
+  }
+}
+
 async function parentStudentCreate(request, env, parent) {
+  webConsentGate(request, await loadSettings(env.DB));
   const body = await readJson(request);
   const name = typeof body.first_name === 'string' ? body.first_name.trim() : '';
   if (!name || name.length > 30 || /[\u0000-\u001f<>]/.test(name)) throw new HttpError(400, 'bad_name', 'Enter the child\'s first name (up to 30 letters).');
@@ -1433,7 +1624,9 @@ async function parentConsent(request, env, parent) {
   const body = await readJson(request);
   const stu = await ownStudent(env, parent, body.student);
   const settings = await loadSettings(env.DB);
-  if (body.agree !== true || body.notice_version !== noticeVersion(settings)) {
+  webConsentGate(request, settings);
+  const web = webNotice(request, settings);
+  if (body.agree !== true || body.notice_version !== noticeVersion(settings, web)) {
     throw new HttpError(400, 'not_agreed', 'Please read and agree to the notice first.');
   }
   let consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
@@ -1441,7 +1634,7 @@ async function parentConsent(request, env, parent) {
   if (!razorpayReady(env)) throw new HttpError(503, 'payment_unavailable', 'Payments are not available right now. Please try again later.');
   if (!consent || consent.status !== 'agreed') {
     await env.DB.prepare("INSERT INTO consents (account_id, parent_id, notice_version, status, agreed_at) VALUES (?, ?, ?, 'agreed', ?)")
-      .bind(stu.account_id, parent.id, noticeVersion(settings), now()).run();
+      .bind(stu.account_id, parent.id, noticeVersion(settings, web), now()).run();
     consent = await env.DB.prepare('SELECT * FROM consents WHERE account_id = ? ORDER BY id DESC LIMIT 1').bind(stu.account_id).first();
   }
   const t = now();
@@ -1518,6 +1711,57 @@ async function parentLink(request, env, parent) {
     moved_paise: moved, offer, student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) });
 }
 
+// A browser (web 0.1): the parent picks the child on a browser and that browser is remembered. Same as parentLink but
+// there are no Windows IDs, no limit on how many browsers, and the token goes into a cookie the page cannot read
+// (it is not in the reply body). The welcome offer's computer check has nothing to compare, so it is skipped.
+async function parentWebLink(request, env, parent) {
+  const body = await readJson(request);
+  const stu = await ownStudent(env, parent, body.student);
+  const st = await studentState(env.DB, stu.account_id);
+  if (st.consent !== 'active') throw new HttpError(403, 'consent_needed', 'Finish the consent step first.');
+  const t = now();
+  const id = 'L' + randomHex(8);
+  const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 40) : 'Web browser';
+  await env.DB.prepare('INSERT INTO links (id, account_id, label, win_hash, board_hash, linked_at, last_seen) VALUES (?, ?, ?, NULL, NULL, ?, ?)')
+    .bind(id, stu.account_id, label, t, t).run();
+  const settings = await loadSettings(env.DB);
+  const offer = await welcomeOffer(env, settings, parent, stu.account_id, {});
+  const acc = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?').bind(stu.account_id).first();
+  return replyWithCookie({ state: 'linked', account: acc.id, balance_paise: acc.balance, offer,
+    student: { first_name: stu.first_name }, consent: 'active', levels: publicLevels(settings) }, await linkTokenFor(env, id));
+}
+
+// The website asks this at every start: is this browser signed in as a child? Never an error for a browser that is
+// not; each visit that is signed in starts the 90 days again.
+// A child signs out of this browser: its link is removed and the cookie is cleared. The parent's own sign-in is untouched.
+async function webSignOut(request, env) {
+  if (request.headers.get('x-camjr-web') !== '1') throw new HttpError(400, 'bad_request', 'Not from the CamJr website.');
+  try {
+    const acc = await accountFromRequest(request, env);
+    if (acc.link_id) await env.DB.prepare("UPDATE links SET removed_at = ?, removed_by = 'browser' WHERE id = ? AND removed_at IS NULL").bind(now(), acc.link_id).run();
+  } catch (e) {
+    if (!(e instanceof HttpError && e.status === 401)) throw e;      // already signed out: still clear the cookie
+  }
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json; charset=utf-8',
+    'set-cookie': `${WEB_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`, 'cache-control': 'no-store' } });
+}
+
+async function webHello(request, env) {
+  let acc;
+  try {
+    acc = await accountFromRequest(request, env);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 401) return reply({ state: 'needs_sign_in' });
+    throw e;
+  }
+  if (!acc.link_id) return reply({ state: 'needs_sign_in' });
+  await env.DB.prepare('UPDATE links SET last_seen = ? WHERE id = ?').bind(now(), acc.link_id).run();
+  const settings = await loadSettings(env.DB);
+  const st = await studentState(env.DB, acc.id);
+  return replyWithCookie({ state: 'linked', account: acc.id, balance_paise: acc.balance, student: st.student,
+    consent: st.consent, levels: publicLevels(settings) }, learnerToken(request));
+}
+
 async function parentUnlink(request, env, parent) {
   const body = await readJson(request);
   const link = typeof body.link === 'string'
@@ -1538,8 +1782,177 @@ async function parentWithdraw(request, env, parent) {
     env.DB.prepare("UPDATE consents SET status = 'withdrawn', withdrawn_at = ?1 WHERE account_id = ?2 AND status != 'withdrawn'").bind(t, stu.account_id),
     env.DB.prepare("UPDATE students SET first_name = '', birth_year = NULL, grade = NULL, withdrawn_at = ?1 WHERE account_id = ?2").bind(t, stu.account_id),
     env.DB.prepare('UPDATE accounts SET note = NULL WHERE id = ?').bind(stu.account_id),
+    ...recordsDeleteStatements(env, stu.account_id),
   ]);
   return reply(await parentView(env, parent));
+}
+
+// ------------------------------------------------------------------ records on the server (slice 1)
+// Stores what the app sends: a child's progress per objective and study sessions. The rules that work the numbers out
+// come in slice 2, so for now a client could send any numbers (it can only change its own child's records).
+// Never stored: the child's typed questions or the tutor's replies.
+const LO_CODE = /^[A-Za-z0-9.-]{3,20}$/;
+const PROGRESS_STATUS = ['not_started', 'introduced', 'practising', 'demonstrated_understanding', 'needs_review'];
+const MASTERY = ['none', 'provisional', 'confirmed'];
+const RETENTION = ['n/a', 'scheduled', 'due', 'retained', 'declined'];
+const SESSION_TYPES = ['tutoring', 'practice', 'diagnosis', 'reassessment', 'retrieval'];
+const SESSION_STATUS = ['prepared', 'in_progress', 'awaiting_report', 'completed', 'partial', 'abandoned'];
+const ROLES = ['primary', 'prerequisite', 'retrieval'];
+const MAX_PROGRESS_ROWS = 4000;
+const MAX_SESSIONS = 5000;
+const MAX_JSON = 20000;
+
+function recordsDeleteStatements(env, accountId) {
+  return [
+    env.DB.prepare('DELETE FROM study_session_objectives WHERE session_ref IN (SELECT ref FROM study_sessions WHERE account_id = ?)').bind(accountId),
+    env.DB.prepare('DELETE FROM study_sessions WHERE account_id = ?').bind(accountId),
+    env.DB.prepare('DELETE FROM lo_progress WHERE account_id = ?').bind(accountId),
+  ];
+}
+
+async function recordsAccount(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const settings = await loadSettings(env.DB);
+  if (!settings.records_enabled) throw new HttpError(403, 'records_off', 'Study records are not switched on yet.');
+  return acc;
+}
+
+const bad = (m) => new HttpError(400, 'bad_record', m);
+const oneOf = (v, list, what) => { if (!list.includes(v)) throw bad(`${what} is not one of: ${list.join(', ')}.`); return v; };
+const intIn = (v, lo, hi, what, nullable = true) => {
+  if (v === undefined || v === null) { if (nullable) return null; throw bad(`${what} is needed.`); }
+  if (!Number.isInteger(v) || v < lo || v > hi) throw bad(`${what} must be a whole number from ${lo} to ${hi}.`);
+  return v;
+};
+const pct = (v, what) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'number' || !(v >= 0 && v <= 100)) throw bad(`${what} must be from 0 to 100.`);
+  return v;
+};
+const jsonText = (v, what) => {
+  if (v === undefined || v === null) return null;
+  const t = JSON.stringify(v);
+  if (t.length > MAX_JSON) throw bad(`${what} is too large.`);
+  return t;
+};
+const TIME_MAX = 4102444800;      // 1 Jan 2100, in seconds
+
+async function recordsProgressGet(request, env) {
+  const acc = await recordsAccount(request, env);
+  const { results } = await env.DB.prepare('SELECT * FROM lo_progress WHERE account_id = ? ORDER BY lo_code').bind(acc.id).all();
+  return reply({ progress: results.map(({ account_id, ...row }) => row) });
+}
+
+async function recordsProgressPut(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 100) throw bad('Send 1 to 100 rows.');
+  const t = now();
+  const stmts = [];
+  const codes = new Set();
+  for (const r of body.rows) {
+    if (!r || typeof r.lo_code !== 'string' || !LO_CODE.test(r.lo_code)) throw bad('Each row needs a topic code.');
+    if (codes.has(r.lo_code)) throw bad('A topic code is repeated.');
+    codes.add(r.lo_code);
+    const reason = r.status_reason == null ? null : String(r.status_reason).slice(0, 300);
+    const ruleVersion = r.rule_version == null ? null : String(r.rule_version).slice(0, 40);
+    stmts.push(env.DB.prepare(`INSERT INTO lo_progress (account_id, lo_code, status, mastery_stage, activity_count, evidence_count,
+        total_time_sec, last_activity_at, last_evidence_at, latest_score_pct, overall_score_pct, provisional_at, confirmed_at, ever_confirmed,
+        retention_status, retention_days, next_review_at, consecutive_low, conflict_flag, pending_reviews, status_reason, rule_version, updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
+      ON CONFLICT (account_id, lo_code) DO UPDATE SET status=?3, mastery_stage=?4, activity_count=?5, evidence_count=?6, total_time_sec=?7,
+        last_activity_at=?8, last_evidence_at=?9, latest_score_pct=?10, overall_score_pct=?11, provisional_at=?12, confirmed_at=?13,
+        ever_confirmed=?14, retention_status=?15, retention_days=?16, next_review_at=?17, consecutive_low=?18, conflict_flag=?19,
+        pending_reviews=?20, status_reason=?21, rule_version=?22, updated_at=?23`).bind(
+      acc.id, r.lo_code, oneOf(r.status ?? 'not_started', PROGRESS_STATUS, 'status'), oneOf(r.mastery_stage ?? 'none', MASTERY, 'mastery_stage'),
+      intIn(r.activity_count ?? 0, 0, 1e6, 'activity_count', false), intIn(r.evidence_count ?? 0, 0, 1e6, 'evidence_count', false),
+      intIn(r.total_time_sec ?? 0, 0, 1e9, 'total_time_sec', false), intIn(r.last_activity_at, 0, TIME_MAX, 'last_activity_at'),
+      intIn(r.last_evidence_at, 0, TIME_MAX, 'last_evidence_at'), pct(r.latest_score_pct, 'latest_score_pct'), pct(r.overall_score_pct, 'overall_score_pct'),
+      intIn(r.provisional_at, 0, TIME_MAX, 'provisional_at'), intIn(r.confirmed_at, 0, TIME_MAX, 'confirmed_at'), intIn(r.ever_confirmed ?? 0, 0, 1, 'ever_confirmed', false),
+      oneOf(r.retention_status ?? 'n/a', RETENTION, 'retention_status'), intIn(r.retention_days, 0, 3650, 'retention_days'), intIn(r.next_review_at, 0, TIME_MAX, 'next_review_at'),
+      intIn(r.consecutive_low ?? 0, 0, 1000, 'consecutive_low', false), intIn(r.conflict_flag ?? 0, 0, 1, 'conflict_flag', false),
+      intIn(r.pending_reviews ?? 0, 0, 1e6, 'pending_reviews', false), reason, ruleVersion, t));
+  }
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM lo_progress WHERE account_id = ?').bind(acc.id).first();
+  if (have.n + codes.size > MAX_PROGRESS_ROWS) throw new HttpError(400, 'too_many', 'Too many topics are stored for this child.');
+  await env.DB.batch(stmts);
+  return reply({ ok: true, saved: stmts.length });
+}
+
+const sessionView = (row, objectives) => ({ ref: row.ref, subject: row.subject, session_type: row.session_type, status: row.status,
+  plan: row.plan_json ? JSON.parse(row.plan_json) : null, summary: row.summary_json ? JSON.parse(row.summary_json) : null,
+  started_at: row.started_at, ended_at: row.ended_at, total_time_sec: row.total_time_sec, created_at: row.created_at, updated_at: row.updated_at,
+  objectives });
+
+async function ownSession(env, acc, ref) {
+  const row = typeof ref === 'string' && /^S[0-9a-f]{16}$/.test(ref)
+    ? await env.DB.prepare('SELECT * FROM study_sessions WHERE ref = ? AND account_id = ?').bind(ref, acc.id).first() : null;
+  if (!row) throw new HttpError(404, 'no_session', 'No such study session.');
+  return row;
+}
+
+async function recordsSessionCreate(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  const subject = oneOf(body.subject, SUBJECTS, 'subject');
+  const type = oneOf(body.session_type, SESSION_TYPES, 'session_type');
+  const status = oneOf(body.status ?? 'prepared', SESSION_STATUS, 'status');
+  const objs = Array.isArray(body.objectives) ? body.objectives : [];
+  if (objs.length > 50) throw bad('Too many objectives.');
+  const list = objs.map((o) => ({ lo_code: o && o.lo_code, role: oneOf((o && o.role) || 'primary', ROLES, 'role') }));
+  if (list.some((o) => typeof o.lo_code !== 'string' || !LO_CODE.test(o.lo_code))) throw bad('Each objective needs a topic code.');
+  if (new Set(list.map((o) => o.lo_code)).size !== list.length) throw bad('A topic code is repeated.');
+  const plan = jsonText(body.plan, 'plan');
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM study_sessions WHERE account_id = ?').bind(acc.id).first();
+  if (have.n >= MAX_SESSIONS) throw new HttpError(400, 'too_many', 'Too many study sessions are stored for this child.');
+  const ref = 'S' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO study_sessions (ref, account_id, subject, session_type, status, plan_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`)
+      .bind(ref, acc.id, subject, type, status, plan, t, t),
+    ...list.map((o) => env.DB.prepare('INSERT INTO study_session_objectives (session_ref, lo_code, role) VALUES (?,?,?)').bind(ref, o.lo_code, o.role)),
+  ]);
+  return reply(sessionView(await ownSession(env, acc, ref), list), 201);
+}
+
+async function recordsSessionUpdate(request, env, ref) {
+  const acc = await recordsAccount(request, env);
+  const row = await ownSession(env, acc, ref);
+  const body = await readJson(request);
+  const status = oneOf(body.status ?? row.status, SESSION_STATUS, 'status');
+  const summary = body.summary === undefined ? row.summary_json : jsonText(body.summary, 'summary');
+  const started = body.started_at === undefined ? row.started_at : intIn(body.started_at, 0, TIME_MAX, 'started_at');
+  const ended = body.ended_at === undefined ? row.ended_at : intIn(body.ended_at, 0, TIME_MAX, 'ended_at');
+  const secs = body.total_time_sec === undefined ? row.total_time_sec : intIn(body.total_time_sec, 0, 1e7, 'total_time_sec');
+  await env.DB.prepare('UPDATE study_sessions SET status=?, summary_json=?, started_at=?, ended_at=?, total_time_sec=?, updated_at=? WHERE ref=?')
+    .bind(status, summary, started, ended, secs, now(), ref).run();
+  return reply(await recordsSessionView(env, acc, ref));
+}
+
+async function recordsSessionView(env, acc, ref) {
+  const row = await ownSession(env, acc, ref);
+  const { results } = await env.DB.prepare('SELECT lo_code, role FROM study_session_objectives WHERE session_ref = ? ORDER BY lo_code').bind(ref).all();
+  return sessionView(row, results);
+}
+
+async function recordsSessionList(request, env) {
+  const acc = await recordsAccount(request, env);
+  const limit = Math.min(Math.max(parseInt(new URL(request.url).searchParams.get('limit') || '50', 10) || 50, 1), 200);
+  const { results } = await env.DB.prepare('SELECT * FROM study_sessions WHERE account_id = ? ORDER BY created_at DESC, ref LIMIT ?').bind(acc.id, limit).all();
+  return reply({ sessions: results.map((r) => sessionView(r, null)) });
+}
+
+async function recordsRoutes(request, env, path) {
+  const m = request.method;
+  if (path === '/v1/records/progress' && m === 'GET') return await recordsProgressGet(request, env);
+  if (path === '/v1/records/progress' && m === 'POST') return await recordsProgressPut(request, env);
+  if (path === '/v1/records/sessions' && m === 'GET') return await recordsSessionList(request, env);
+  if (path === '/v1/records/sessions' && m === 'POST') return await recordsSessionCreate(request, env);
+  const one = path.match(/^\/v1\/records\/sessions\/([A-Za-z0-9]+)$/);
+  if (one && m === 'GET') return reply(await recordsSessionView(env, await recordsAccount(request, env), one[1]));
+  if (one && m === 'POST') return await recordsSessionUpdate(request, env, one[1]);
+  return null;
 }
 
 async function parentRoutes(request, env, path) {
@@ -1550,6 +1963,7 @@ async function parentRoutes(request, env, path) {
   if (path === '/v1/parent/consent' && m === 'POST') return await parentConsent(request, env, parent);
   if (path.startsWith('/v1/parent/consent/') && m === 'GET') return await parentConsentStatus(request, env, parent, decodeURIComponent(path.slice(19)));
   if (path === '/v1/parent/link' && m === 'POST') return await parentLink(request, env, parent);
+  if (path === '/v1/parent/web-link' && m === 'POST') return await parentWebLink(request, env, parent);
   if (path === '/v1/parent/unlink' && m === 'POST') return await parentUnlink(request, env, parent);
   if (path === '/v1/parent/withdraw' && m === 'POST') return await parentWithdraw(request, env, parent);
   throw new HttpError(404, 'not_found', 'Unknown request.');
@@ -1626,14 +2040,15 @@ function requireAdmin(request, env) {
 
 async function admin(request, env, path) {
   // A Studio user whose role allows it may publish lessons; everything else here needs the owner's key.
-  if (!request.headers.get('x-admin-key') && (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/'))
+  const lessonPath = path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/') || path.startsWith('/v1/admin/pack/');
+  if (!request.headers.get('x-admin-key') && lessonPath
       && (request.headers.get('authorization') || '').startsWith('Bearer T.')) {
     need(await studioUser(request, env, STUDIO), STUDIO, 'publish');
     return await lessonAdmin(request, env, path);
   }
   requireAdmin(request, env);
   const db = env.DB;
-  if (path === '/v1/admin/lessons' || path.startsWith('/v1/admin/lessons/')) return await lessonAdmin(request, env, path);
+  if (lessonPath) return await lessonAdmin(request, env, path);
   if (path === '/v1/admin/settings' && request.method === 'GET') return reply(await loadSettings(db));
   if (path === '/v1/admin/settings' && request.method === 'PUT') {
     const s = { ...DEFAULTS, ...(await readJson(request)) };
@@ -1769,14 +2184,20 @@ export default {
       }
       if (path === '/v1/razorpay/webhook' && request.method === 'POST') return await razorpayWebhook(request, env);
       if (path === '/v1/hello' && request.method === 'POST') return await hello(request, env);
-      if (path === '/v1/consent-notice' && request.method === 'GET') return reply(consentNotice(await loadSettings(env.DB)));
+      if (path === '/v1/consent-notice' && request.method === 'GET') { const st = await loadSettings(env.DB); return reply(consentNotice(st, webNotice(request, st))); }
       if (path === '/v1/auth/start' && request.method === 'POST') return await authStart(request, env);
+      if (path === '/v1/web/parent/begin' && request.method === 'GET') return await webParentBegin(request, env);
+      if (path === '/v1/web/parent/sign-out' && request.method === 'POST') return webParentSignOut(request);
       if (path === '/v1/auth/google/begin' && request.method === 'GET') return await googleBegin(request, env);
       if (path === '/v1/auth/google/callback' && request.method === 'GET') return await googleCallback(request, env);
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
+      if (path.startsWith('/v1/records/')) { const rr = await recordsRoutes(request, env, path); if (rr) return rr; }
+      if (path === '/v1/web/sign-out' && request.method === 'POST') return await webSignOut(request, env);
+      if (path === '/v1/web/hello' && request.method === 'GET') return await webHello(request, env);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
       if (path === '/v1/menu' && request.method === 'GET') return await learnerMenu(request, env);
+      if ((path === '/v1/pack' || path === '/v1/pack/info') && request.method === 'GET') return await learnerPack(request, env);
       if (path === '/v1/villains' && request.method === 'GET') return await learnerVillains(request, env);
       if (path === '/v1/markhunter' && request.method === 'GET') return await learnerMarkHunter(request, env);
       if (path === '/v1/holds' && request.method === 'POST') return await paperHold(request, env, false);

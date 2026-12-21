@@ -1,0 +1,77 @@
+@font-face { font-family: Inter; font-weight: 400; src: url(/fonts/Inter-Regular.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 500; src: url(/fonts/Inter-Medium.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 600; src: url(/fonts/Inter-SemiBold.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Inter; font-weight: 700; src: url(/fonts/Inter-Bold.woff2) format("woff2"); font-display: swap; }
+
+/* Brand website look (brand manual, 12 Dec 2026): mist background, navy text, deep teal buttons. */
+:root { --navy: #14305c; --teal-deep: #1b7a74; --teal-deep-hover: #166660; --mist: #eef4f7; --slate: #5b6577; --line: #cfdbe3; --warn: #8a4a12; --yellow: #ffd95a; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--mist); color: var(--navy); font: 400 17px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.page { max-width: 1120px; margin: 0 auto; padding: 40px 20px 32px; display: flex; flex-direction: column; align-items: center; gap: 28px; min-height: 100vh; }
+.logo { display: block; height: auto; max-width: 70%; }
+.card { width: 100%; max-width: 560px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+h1 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.25; font-weight: 700; }
+p { margin: 0 0 16px; }
+.muted { color: var(--slate); }
+.small { font-size: .9rem; }
+.note { background: var(--mist); border-radius: 10px; padding: 12px 14px; margin: 16px 0 0; color: var(--navy); }
+.warn { color: var(--warn); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--teal-deep); color: #fff; font: 600 1rem Inter, system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+.btn.secondary { background: #fff; color: var(--teal-deep); border: 2px solid var(--teal-deep); }
+.btn.secondary:hover { background: var(--mist); }
+.btn:hover { background: var(--teal-deep-hover); }
+.btn + p { margin-top: 16px; }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn.block { display: flex; width: 100%; }
+.link { background: none; border: 0; padding: 4px 0; color: var(--teal-deep); font: 500 .95rem Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
+h1[tabindex="-1"]:focus { outline: none; }   /* the heading takes focus for screen readers; no box is drawn round it */
+.kids { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.kid { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.kid .status { flex-basis: 100%; margin: 0; }
+.kid .status:empty { display: none; }
+.kid .name { font-weight: 600; font-size: 1.1rem; }
+.row { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 12px; flex-wrap: wrap; }
+.foot { margin-top: auto; color: var(--slate); font-size: .85rem; text-align: center; }
+@media (max-width: 420px) { .page { padding-top: 24px; } .card { padding: 22px 18px; } }
+
+form { display: grid; gap: 8px; margin-top: 16px; }
+label { font-weight: 600; }
+input[type="text"], select { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); font: 400 1rem Inter, system-ui, sans-serif; }
+form .btn { margin-top: 8px; }
+.points { margin: 12px 0 20px; padding-left: 1.2rem; display: grid; gap: 10px; }
+.check { display: flex; align-items: flex-start; gap: 12px; font-weight: 500; margin: 8px 0 16px; cursor: pointer; }
+.check input { width: 24px; height: 24px; flex: none; margin-top: 2px; accent-color: var(--teal-deep); }
+[hidden] { display: none !important; }
+
+/* Desktop pages (Who is studying?, consent) use the full width; the sign-in, add-a-child and pay pages stay a centred card. */
+.card.wide { max-width: 1040px; padding: 36px 40px; }
+.consent { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
+.consent .notice h1 { font-size: 1.9rem; }
+.consent .points { max-width: 68ch; font-size: 1.02rem; }
+.consent .points strong { font-weight: 700; }
+.agree-panel { position: sticky; top: 24px; background: var(--mist); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px; }
+.agree-panel h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.agree-panel .check { margin-top: 0; }
+.agree-panel .muted.small { margin: 14px 0 6px; }
+.card.wide .kids { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 20px; }
+@media (max-width: 860px) { .consent { grid-template-columns: 1fr; } .agree-panel { position: static; } .card.wide { padding: 24px 18px; } }
+
+.btn.danger { background: #fff; color: var(--warn); border: 2px solid var(--warn); }
+.btn.danger:hover { background: #fdf1ef; }
+.kid .takeback { margin-left: 4px; }
+
+/* The child's home page */
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; margin: 8px 0 20px; }
+.home h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.credit-panel { background: var(--mist); border: 1px solid var(--line); border-radius: 14px; padding: 20px; position: sticky; top: 24px; }
+.credit-panel .big { font-size: 1.8rem; margin: 4px 0 12px; }
+.amounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.subject { border: 1px solid var(--line); border-radius: 12px; padding: 4px 16px; margin: 0 0 12px; background: #fff; }
+.subject summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; padding: 10px 0; }
+.topic h3 { font-size: 1rem; margin: 14px 0 6px; color: var(--slate); }
+.objectives { list-style: none; margin: 0 0 10px; padding: 0; }
+.objectives li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.btn.small { min-height: 36px; padding: 6px 14px; font-size: .9rem; text-decoration: none; display: inline-block; white-space: nowrap; }
+@media (max-width: 860px) { .home { grid-template-columns: 1fr; } .credit-panel { position: static; } }

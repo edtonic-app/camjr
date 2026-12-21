@@ -1,0 +1,343 @@
+"""The learner screens without Qt: runs in the browser (Pyodide) and answers the same calls as the Windows app.
+
+The Windows window talks to the web screens through app/ui/webshell.py (class Bridge). That file needs Qt only for
+its window, dialogs and threads. Here Qt is replaced by inert stand-ins, Bridge is reused as it is, and the few
+calls that open a Windows dialog or a thread are replaced by `WebBridge` below.
+
+JavaScript (bridge.js) calls `call(method, json)` and receives events through `set_push`.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import types
+from pathlib import Path
+
+
+# ---------------------------------------------------------------- Qt stand-in (before anything imports PySide6)
+class _Any:
+    def __init__(self, *a, **k): pass
+    def __call__(self, *a, **k): return _Any()
+    def __getattr__(self, n): return _Any()
+    def connect(self, *a, **k): pass
+    def emit(self, *a, **k): pass
+
+
+class _QObject:
+    def __init__(self, *a, **k): pass
+
+
+_later: list = []          # work that the Windows app starts on a thread or a timer; here it runs right after the call
+
+
+def _defer(fn, *args, **kwargs) -> None:
+    _later.append((fn, args, kwargs))
+
+
+class _QTimer:
+    @staticmethod
+    def singleShot(ms, fn, *a):
+        _defer(fn)
+
+
+class _InlineThread:
+    """threading.Thread stand-in: start() queues the work; run_deferred() runs it (the worker has no threads)."""
+    def __init__(self, group=None, target=None, name=None, args=(), kwargs=None, *, daemon=None):
+        self._t, self._a, self._k = target, args, kwargs or {}
+
+    def start(self):
+        if self._t:
+            _defer(self._t, *self._a, **self._k)
+
+    def join(self, timeout=None): pass
+    def is_alive(self): return False
+
+
+def run_deferred() -> int:
+    """Run what was queued, including what that work queues in turn. One failure does not stop the rest."""
+    n = 0
+    while _later:
+        fn, a, k = _later.pop(0)
+        n += 1
+        try:
+            fn(*a, **k)
+        except Exception as exc:  # noqa: BLE001 - the screen already has its reply
+            from app.logging_setup import log_error
+            log_error("Background work failed", exc)
+    return n
+
+
+class _Mod(types.ModuleType):
+    def __getattr__(self, name):
+        if name == "QTimer": return _QTimer
+        if name == "QObject": return _QObject
+        if name == "Signal": return lambda *a, **k: _Any()
+        if name == "Slot": return lambda *a, **k: (lambda f: f)
+        if name.startswith("__"): raise AttributeError(name)
+        return _Any
+
+
+def install_qt_stand_in() -> None:
+    for n in ("PySide6", "PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtWebChannel",
+              "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets"):
+        sys.modules.setdefault(n, _Mod(n))
+
+
+install_qt_stand_in()
+
+import threading as _threading  # noqa: E402
+_threading.Thread = _InlineThread  # type: ignore[misc,assignment]
+
+# app.ui.widgets is a Qt module; only run_responsive (run this now, with a "please wait") is needed here
+_widgets = types.ModuleType("app.ui.widgets")
+_widgets.run_responsive = lambda fn, *a, **k: fn(*a, **{x: y for x, y in k.items() if x not in ("busy_text", "parent")})
+_widgets.ask = lambda *a, **k: True
+sys.modules["app.ui.widgets"] = _widgets
+
+from app.config import Paths, Settings  # noqa: E402
+from app.db.connection import Database  # noqa: E402
+from app.ui import webshell  # noqa: E402
+from app.ui.webshell import Bridge, Notice  # noqa: E402
+
+WEBSITE_ONLY = "That part is not on the website yet."
+
+
+# ---------------------------------------------------------------- the server, from the browser's own sign-in
+class _Reply:
+    def __init__(self, body: bytes, status: int):
+        self._b, self.status = body, status
+
+    def read(self): return self._b
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+def _xhr_open(req, timeout=None):
+    """urllib's opener, answered by the browser (a worker may wait for the server). The browser adds the child's cookie."""
+    import io
+    import urllib.error
+    from js import XMLHttpRequest
+    x = XMLHttpRequest.new()
+    x.open(req.get_method(), req.full_url, False)
+    for k, v in req.header_items():
+        if k.lower() not in ("user-agent", "content-length", "host"):
+            x.setRequestHeader(k, v)
+    x.setRequestHeader("X-CamJr-Web", "1")
+    data = req.data
+    try:
+        x.send(data.decode("utf-8") if data else None)
+    except Exception as exc:  # noqa: BLE001 - offline
+        raise urllib.error.URLError(str(exc)) from None
+    status, text = int(x.status), str(x.responseText or "")
+    if status == 0:
+        raise urllib.error.URLError("no answer")
+    if status >= 400:
+        raise urllib.error.HTTPError(req.full_url, status, "error", {}, io.BytesIO(text.encode("utf-8")))
+    return _Reply(text.encode("utf-8"), status)
+
+
+def install_web_client(origin: str) -> None:
+    from app.premium import client as pc
+
+    class WebClient(pc.PremiumClient):
+        """Signed in by the browser's cookie, not by a saved token."""
+        def __init__(self):
+            super().__init__(origin, Path("/data/premium.json"), "web", opener=_xhr_open, hashes={"web": "1"})
+
+        def is_linked(self): return True
+        def saved_account(self): return "web"
+        def student_name(self): return ""
+        def _authed(self, method, path, body=None): return self._call(method, path, body, None)
+
+    pc.client_for = lambda ctx: WebClient()
+
+
+class _Page:
+    lesson = None
+
+
+class Window:
+    """What Bridge reads from the Windows main window; nothing here draws anything."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.pending_update = None
+        self.pending_content = None
+        self.updating_progress = False
+        self.web_ready = False
+        self.pages = {"session": _Page()}
+
+
+class Ctx:
+    """The app context without Qt: paths, settings, database and a notify that tells the screens."""
+
+    def __init__(self, paths, settings, db):
+        self.paths, self.settings, self.db = paths, settings, db
+        self.closing = False
+        self.on_change = None
+
+    @property
+    def hc(self) -> bool:
+        return False
+
+    def fmt_date(self, iso, with_time: bool = False) -> str:
+        from datetime import datetime
+        if not iso:
+            return "-"
+        try:
+            dt = datetime.fromisoformat(str(iso))
+        except ValueError:
+            return str(iso)
+        return dt.strftime(self.settings.get("datetime_format" if with_time else "date_format"))
+
+    def notify(self, what: str = "data") -> None:
+        if self.on_change:
+            self.on_change(what)
+
+
+class WebBridge(Bridge):
+    """Bridge with the window, dialog and thread parts replaced."""
+
+    def __init__(self, ctx):
+        super().__init__(Window(ctx))
+        self._push = None
+        ctx.on_change = lambda what: self.send("data", what)
+
+    def run_deferred(self) -> int:
+        return run_deferred()
+
+    # events go to JavaScript
+    def set_push(self, fn) -> None:
+        self._push = fn
+
+    def send(self, name: str, payload=None) -> None:
+        if self._push is not None:
+            self._push(name, json.dumps(payload, default=str) if payload is not None else "")
+
+    # ------------------------------------------------- opening a lesson is the website's lesson page
+    def api_start(self, subject, lo_id, session_type=None):
+        from app.core import curriculum
+        o = curriculum.objective(self.ctx.db, lo_id=int(lo_id)) or {}
+        title = o.get("title") or o.get("lo_code") or "Lesson"
+        self.send("navigate", {"lesson": {"subject": subject, "lo": o.get("lo_code") or str(lo_id), "title": title, "type": session_type or ""}})
+        return True
+
+    def api_start_again(self, session_id):
+        from app.core import sessions
+        s = sessions.get_session(self.ctx.db, int(session_id))
+        lo_id = next((o["lo_id"] for o in s["objectives"] if o["role"] == "primary"), s["objectives"][0]["lo_id"])
+        return self.api_start(s["subject_code"], lo_id, s["session_type"])
+
+    def api_resume(self, session_id):
+        return self.api_start_again(session_id)
+
+    def api_show_web(self, screen="today"):
+        return True
+
+    def api_open_legacy(self, page, card=None):
+        raise Notice(WEBSITE_ONLY)
+
+    # ------------------------------------------------- dialogs become plain actions
+    def api_session_open(self, session_id):
+        return True            # the screen shows the detail itself (api_session_detail)
+
+    def api_session_delete(self, session_id):
+        from app.core import sessions
+        sessions.delete_session(self.ctx.db, int(session_id))
+        self.ctx.notify("evidence")
+        return True
+
+    def api_objective_open(self, lo_id):
+        return True
+
+    # ------------------------------------------------- settings, without the Settings page
+    def _audit(self, key, old, new):
+        pass
+
+    def api_save_profile(self, name, font_size, date_format):
+        from app.ui import web_pages
+        s = self.ctx.settings
+        s.set("display_name", str(name))
+        s.set("font_size", int(font_size))
+        if date_format in [v for _, v in web_pages.DATE_FORMATS]:
+            s.set("date_format", date_format)
+        self.send("shell", self.api_shell())
+        return True
+
+    def api_save_planner(self, enabled, per_day):
+        self.ctx.settings.set("planner", {"enabled": bool(enabled), "sessions_per_day": max(1, min(4, int(per_day)))})
+        return True
+
+    def api_save_tools(self, tools):
+        from app.core import lesson_tools
+        lesson_tools.save(self.ctx.settings, tools if isinstance(tools, dict) else {})
+        return lesson_tools.screen(self.ctx.settings)
+
+    def api_settings_action(self, name):
+        if name == "terms":
+            self.send("navigate", {"url": "https://edtonic.com/terms"})
+            return True
+        raise Notice(WEBSITE_ONLY)
+
+    def api_set_theme(self, theme):
+        self.ctx.settings.set("ui_theme", "light" if theme == "light" else "dark")
+        self.send("shell", self.api_shell())
+        return True
+
+    def api_set_level(self, level):
+        if level not in ("lite", "standard", "premium"):
+            return False
+        self.ctx.settings.set("tutor_level", level)
+        self.send("shell", self.api_shell())
+        return True
+
+    # ------------------------------------------------- credits come from the server (bridge.js), the rest is kept here
+    def api_wallet_in(self, out):
+        from app.premium import progress
+        progress.keep_rules(self.ctx.settings, out.pop("rules", None))
+        self._name_lessons(out)
+        return out
+
+    # ------------------------------------------------- the content pack (questions, topics, cartoons)
+    def install_pack(self, folder: str) -> dict:
+        """Put an unpacked content pack in place: the repository, the curriculum and the cartoons."""
+        from app.core import cartoons, curriculum
+        folder = Path(folder)
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        cur = json.loads((folder / "curriculum.json").read_text(encoding="utf-8"))
+        db, paths = self.ctx.db, self.ctx.paths
+        db.replace_repository(folder / "repository.db")
+        if (folder / "cartoons").is_dir():
+            cartoons.install(paths, folder / "cartoons", replace=True)
+        if cur.get("subjects"):
+            curriculum.load_curriculum(db, cur, edition=cur.get("edition") or None)
+        (paths.root / "pack_version").write_text(str(manifest.get("version") or 0), encoding="utf-8")
+        return {"version": manifest.get("version")}
+
+    # ------------------------------------------------- things that belong to Windows or to the Studio
+    def api_set_data(self, demo): raise Notice(WEBSITE_ONLY)
+    def api_set_role(self, role): raise Notice(WEBSITE_ONLY)
+    def api_play_video(self, kind="student"): raise Notice(WEBSITE_ONLY)
+    def api_open_update(self): return True
+    def api_install_update(self): return False
+    def api_open_content(self): return True
+
+
+def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: str = "") -> WebBridge:
+    if origin:
+        install_web_client(origin)
+    paths = Paths(Path(data_dir))
+    paths.ensure()
+    settings = Settings(paths.settings)
+    db = Database(paths)
+    db.open()
+    ctx = Ctx(paths, settings, db)
+    from app.core import content
+    if content.role(settings) != "student":          # the website is always the learner's app
+        content.save(settings, role="student")
+    if name:
+        settings.set("display_name", name)
+    if demo:
+        from app.core import demo as demo_data
+        demo_data.load_demo(db, settings)
+    return WebBridge(ctx)

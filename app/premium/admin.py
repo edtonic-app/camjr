@@ -144,6 +144,26 @@ class AdminClient(PremiumClient):
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise PremiumError("offline", "Can't reach the credits server.") from exc
 
+    def publish_pack(self, zip_path, progress=None) -> dict:
+        """The content pack (the zip the Windows app installs) -> the server, for the website. Background thread (no database).
+        Sent in chunks of base64 text; the server switches to it only when every chunk is there."""
+        import base64
+        import hashlib
+        from pathlib import Path
+        say = progress or (lambda text: None)
+        data = Path(zip_path).read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        text = base64.b64encode(data).decode("ascii")
+        step = 600_000                                   # a multiple of 4, so every chunk is whole base64
+        pieces = [text[i:i + step] for i in range(0, len(text), step)]
+        upload = int(self._admin("POST", "/v1/admin/pack/begin", {})["upload"])
+        for n, piece in enumerate(pieces):
+            say(f"Sending the lessons to the website: part {n + 1} of {len(pieces)}")
+            self._admin("PUT", "/v1/admin/pack/chunk", {"upload": upload, "seq": n, "data": piece})
+        done = self._admin("POST", "/v1/admin/pack/commit",
+                           {"upload": upload, "chunks": len(pieces), "size": len(data), "sha256": sha})
+        return {"version": int(done.get("version") or upload), "size": len(data), "chunks": len(pieces)}
+
     def publish_topic_list(self, objectives: list[dict], menu: dict | None = None, progress=None) -> dict:
         """The syllabus topics -> the server, then switch over. Background thread (no database)."""
         say = progress or (lambda text: None)

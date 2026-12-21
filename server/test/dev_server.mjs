@@ -14,6 +14,8 @@ const ADMIN_KEY = process.env.S9_ADMIN_KEY || 'local-admin-key-0123456789abcdef'
 // Also a fake Razorpay (payment links; POST /control/pay/<id> marks one paid) and OpenRouter's /key and /credits.
 const links = {};
 let nLinks = 0;
+let nextEmail = 'web.parent@example.com';
+let m0;
 const ai = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => { chunks.push(c); });
@@ -34,6 +36,14 @@ const ai = http.createServer((req, res) => {
         name: 'Local Parent', nonce, exp: Math.floor(Date.now() / 1000) + 3600 };
       return json(200, { id_token: `${b64({ alg: 'RS256' })}.${b64(claims)}.sig`, ...drive.grant() });
     }
+    // A fake Google sign-in page for the website's tests: it sends the browser straight back with a code for the chosen email.
+    if (req.method === 'GET' && req.url.startsWith('/google/auth')) {
+      const q = new URL(req.url, 'http://x').searchParams;
+      res.writeHead(302, { location: `${q.get('redirect_uri')}?code=ok:${nextEmail}:${q.get('nonce')}&state=${q.get('state')}` });
+      return res.end();
+    }
+    m0 = req.url.match(/^\/control\/google-email\/(.+)$/);
+    if (m0) { nextEmail = decodeURIComponent(m0[1]); return json(200, { email: nextEmail }); }
     if (req.url === '/or/key') return json(200, { data: { usage: 0.5, usage_daily: 0.05, usage_weekly: 0.35, usage_monthly: 0.4, limit: null, limit_remaining: null } });
     if (req.url === '/or/credits') return json(200, { data: { total_credits: 5, total_usage: 0.5 } });
     if (req.method === 'POST' && req.url === '/rzp/payment_links') {
@@ -55,7 +65,10 @@ const ai = http.createServer((req, res) => {
     const last = body.messages ? body.messages[body.messages.length - 1] : {};
     const text = typeof last.content === 'string' ? last.content : 'your picture';
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: `Tutor (${body.model}): hint about "${text}"` }, finish_reason: 'stop' }],
+    // Only when asked (S9_SEED_LESSONS=1, by tests/web_site_smoke.py): a reply in the shape the lesson page reads.
+    const lessonReply = process.env.S9_SEED_LESSONS === '1'
+      ? '<say>Hello. Let us add.</say><notebook action="new">\n# Adding\n? What is 3 + 4? [1 mark]\n</notebook><state>open</state>' : null;
+    res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: lessonReply || `Tutor (${body.model}): hint about "${text}"` }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 100, completion_tokens: 20, cost: text.includes('free') ? 0 : 0.001 } }));
   });
 });
@@ -69,6 +82,9 @@ const mf = new Miniflare({
   scriptPath: new URL('../src/index.js', import.meta.url).pathname,
   compatibilityDate: '2026-08-01',
   d1Databases: ['DB', 'LESSONS'],
+  // the website's pages, the way wrangler.toml serves them: only /v1/* runs the Worker
+  assets: { directory: new URL('../public', import.meta.url).pathname, routerConfig: { has_user_worker: true,
+    static_routing: { user_worker: ['/v1/*'] } } },
   host: '127.0.0.1',
   port,
   bindings: { ADMIN_KEY, TOKEN_SECRET: 'local-token-secret-0123456789abcdef0123', OPENROUTER_KEY: 'sk-or-local',
@@ -76,6 +92,8 @@ const mf = new Miniflare({
     OPENROUTER_API: `http://127.0.0.1:${ai.address().port}/or`, OPENROUTER_MGMT_KEY: 'sk-or-local-mgmt',
     RAZORPAY_API: `http://127.0.0.1:${ai.address().port}/rzp`, RAZORPAY_KEY_ID: 'rzp_test_local', RAZORPAY_KEY_SECRET: 'local-rzp-secret',
     GOOGLE_CLIENT_ID: 'local-google-client', GOOGLE_CLIENT_SECRET: 'local-google-secret',
+    // Only when asked (S9_FAKE_GOOGLE_AUTH=1, by tests/web_site_smoke.py): a fake Google page, so a real browser can sign in.
+    ...(process.env.S9_FAKE_GOOGLE_AUTH === '1' ? { GOOGLE_AUTH_URL: `http://127.0.0.1:${ai.address().port}/google/auth` } : {}),
     GOOGLE_TOKEN_URL: `http://127.0.0.1:${ai.address().port}/google/token`, PUBLIC_URL: `http://127.0.0.1:${port}`,
     GOOGLE_DRIVE_API: `http://127.0.0.1:${ai.address().port}` },
 });
@@ -86,6 +104,24 @@ for (const stmt of schema) await db.prepare(stmt).run();
 const ldb = await mf.getD1Database('LESSONS');
 for (const stmt of lessonsSchema) await ldb.prepare(stmt).run();
 const url = (await mf.ready).toString().replace(/\/$/, '');
+// Only when asked (S9_SEED_LESSONS=1): models for every level, the tutor's words, one topic and the topic list, published the way Studio does it.
+if (process.env.S9_SEED_LESSONS === '1') {
+  const { RULES, lesson } = await import('./lesson_fixture.mjs');
+  const send = async (path, method, body) => {
+    const r = await mf.dispatchFetch(`${url}${path}`, { method, headers: { 'x-admin-key': ADMIN_KEY, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (!r.ok) throw new Error(`seeding ${path} failed: ${r.status} ${await r.text()}`);
+    return r.json();
+  };
+  const st = await send('/v1/admin/settings', 'GET');
+  st.levels = st.levels.map((l) => ({ ...l, models: { MATH: 'test/math', ENG: 'test/eng', SCI: 'test/sci' } }));
+  await send('/v1/admin/settings', 'PUT', { ...st, topup_enabled: true });
+  await send('/v1/admin/lessons/instructions', 'PUT', { part: 'rules', body: RULES });
+  const { version } = await send('/v1/admin/lessons/begin', 'POST', {});
+  await send('/v1/admin/lessons/objectives', 'POST', { version, objectives: [lesson('M2.1', { lo_text: 'Add two whole numbers', topic_name: 'Number' }), lesson('DEMO-M1.1', { lo_text: 'Index laws for multiplication and division', topic_name: 'Powers and roots' })] });
+  await send('/v1/admin/lessons/menu', 'PUT', { version, menu: { edition: 'test', prerequisites: [], subjects: [{ subject_code: 'MATH', topics: [
+    { topic_name: 'Number', topic_code: 'N', objectives: [{ lo_code: 'M2.1', lo_text: 'Add two whole numbers', required: true }] }] }] } });
+  await send('/v1/admin/lessons/commit', 'POST', { version, expect: 2, counts: {} });
+}
 process.stdout.write(JSON.stringify({ url, admin_key: ADMIN_KEY, fake: `http://127.0.0.1:${ai.address().port}` }) + '\n');
 
 process.stdin.resume();

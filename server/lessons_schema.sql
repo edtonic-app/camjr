@@ -63,3 +63,21 @@ CREATE TABLE IF NOT EXISTS picture_file (
   id   TEXT PRIMARY KEY,               -- made from the picture's bytes
   data TEXT NOT NULL                   -- base64 JPEG
 );
+
+-- 21 Dec 2026: the content pack for the website (the pack the Windows app installs), as base64 text in chunks.
+-- Studio uploads it under a new upload number; the commit makes it the live one (pack_meta.version = the upload number).
+CREATE TABLE IF NOT EXISTS pack_meta (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  version      INTEGER NOT NULL,
+  sha256       TEXT NOT NULL,           -- of the zip
+  size         INTEGER NOT NULL,        -- bytes of the zip
+  chunks       INTEGER NOT NULL,
+  published_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pack_chunk (
+  upload INTEGER NOT NULL,
+  seq    INTEGER NOT NULL,
+  data   TEXT NOT NULL,
+  PRIMARY KEY (upload, seq)
+);
