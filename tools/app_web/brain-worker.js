@@ -58,6 +58,7 @@ async function installContent() {
   if (py.FS.analyzePath("/data/pack_version").exists) return;
   note("Downloading the lessons (once)…");
   const r = await fetch("/v1/pack", { credentials: "same-origin", headers: { "X-CamJr-Web": "1" } });
+  if (r.status === 404) throw new Error("The lessons are not ready on the website yet. Please try again later.");
   if (!r.ok) throw new Error("The lessons could not be downloaded (" + r.status + ").");
   // The server sends the pack as base64 text; check it is the pack that was published, then unpack it.
   const text = await r.text();
