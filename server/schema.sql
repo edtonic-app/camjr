@@ -228,3 +228,57 @@ CREATE TABLE IF NOT EXISTS paper_holds (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS paper_holds_account ON paper_holds(account_id);
+
+-- Records on the server, slice 1 (owner, 20 Dec 2026: progress and marks live on the server for Windows, Mac and web).
+-- Kept per student account, never the child's typed questions or the tutor's replies. Switched off by the records_enabled
+-- setting. Deleted at once when a parent takes consent back (parentWithdraw); the 2-year deletion job comes later.
+-- Slice 1 stores what the app sends. The rules that work the numbers out move to the server in slice 2.
+CREATE TABLE IF NOT EXISTS lo_progress (
+  account_id        TEXT NOT NULL REFERENCES accounts(id),
+  lo_code           TEXT NOT NULL,                -- the published menu's objective code
+  status            TEXT NOT NULL DEFAULT 'not_started',   -- not_started, introduced, practising, demonstrated_understanding, needs_review
+  mastery_stage     TEXT NOT NULL DEFAULT 'none',          -- none, provisional, confirmed
+  activity_count    INTEGER NOT NULL DEFAULT 0,
+  evidence_count    INTEGER NOT NULL DEFAULT 0,
+  total_time_sec    INTEGER NOT NULL DEFAULT 0,
+  last_activity_at  INTEGER,
+  last_evidence_at  INTEGER,
+  latest_score_pct  REAL,
+  overall_score_pct REAL,
+  provisional_at    INTEGER,
+  confirmed_at      INTEGER,
+  ever_confirmed    INTEGER NOT NULL DEFAULT 0,
+  retention_status  TEXT NOT NULL DEFAULT 'n/a',           -- n/a, scheduled, due, retained, declined
+  retention_days    INTEGER,
+  next_review_at    INTEGER,
+  consecutive_low   INTEGER NOT NULL DEFAULT 0,
+  conflict_flag     INTEGER NOT NULL DEFAULT 0,
+  pending_reviews   INTEGER NOT NULL DEFAULT 0,
+  status_reason     TEXT,
+  rule_version      TEXT,
+  updated_at        INTEGER NOT NULL,
+  PRIMARY KEY (account_id, lo_code)
+);
+
+CREATE TABLE IF NOT EXISTS study_sessions (
+  ref           TEXT PRIMARY KEY,                -- S + 16 hex
+  account_id    TEXT NOT NULL REFERENCES accounts(id),
+  subject       TEXT NOT NULL,                   -- MATH, ENG, SCI
+  session_type  TEXT NOT NULL,                   -- tutoring, practice, diagnosis, reassessment, retrieval
+  status        TEXT NOT NULL DEFAULT 'prepared', -- prepared, in_progress, awaiting_report, completed, partial, abandoned
+  plan_json     TEXT,
+  summary_json  TEXT,
+  started_at    INTEGER,
+  ended_at      INTEGER,
+  total_time_sec INTEGER,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS study_sessions_account ON study_sessions(account_id, created_at);
+
+CREATE TABLE IF NOT EXISTS study_session_objectives (
+  session_ref TEXT NOT NULL REFERENCES study_sessions(ref),
+  lo_code     TEXT NOT NULL,
+  role        TEXT NOT NULL DEFAULT 'primary',   -- primary, prerequisite, retrieval
+  PRIMARY KEY (session_ref, lo_code)
+);

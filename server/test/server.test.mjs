@@ -1651,3 +1651,75 @@ test('a child signs out of one browser: only that browser, cookie cleared, heade
   const view = (await call('/v1/parent/me', { token: parent })).data.students[0];
   assert.equal(view.computers.length, 2);                             // the parent sees the Windows computer and the other browser only
 });
+
+test('records on the server: switched off by default, then progress and study sessions are kept per child and deleted on withdrawal', async () => {
+  const f = await enroll(hex('win-R1'), hex('board-R1'), { name: 'Rhea' });
+  const { account, parent, token } = f.data;
+  const g = await enroll(hex('win-R2'), hex('board-R2'), { name: 'Other' });
+  const row = { lo_code: 'MATH.1.1', status: 'practising', mastery_stage: 'none', activity_count: 3, evidence_count: 2, total_time_sec: 600,
+    last_activity_at: 1800000000, latest_score_pct: 65.5, overall_score_pct: 70, retention_status: 'n/a', rule_version: 'mastery-rule/1' };
+  const put = (tok, rows) => call('/v1/records/progress', { method: 'POST', token: tok, body: { rows } });
+  // off by default: a refusal that names the switch, and nothing is stored
+  assert.equal((await call('/v1/records/progress', { token })).status, 403);
+  assert.equal((await call('/v1/records/progress', { token })).data.error, 'records_off');
+  assert.equal((await put(token, [row])).status, 403);
+  const s0 = (await call('/v1/admin/settings', { admin: ADMIN })).data;
+  assert.equal(s0.records_enabled, false);
+  await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...s0, records_enabled: true } });
+  try {
+    assert.equal((await call('/v1/records/progress')).status, 401);                          // not signed in
+    assert.deepEqual((await call('/v1/records/progress', { token })).data.progress, []);
+    // progress: saved, read back, saved again (an update, not a second row)
+    assert.equal((await put(token, [row])).status, 200);
+    assert.equal((await put(token, [{ ...row, activity_count: 4, status: 'needs_review' }, { lo_code: 'ENG.2.3' }])).data.saved, 2);
+    const got = (await call('/v1/records/progress', { token })).data.progress;
+    assert.equal(got.length, 2);
+    const m = got.find((x) => x.lo_code === 'MATH.1.1');
+    assert.equal(m.activity_count, 4);
+    assert.equal(m.status, 'needs_review');
+    assert.equal(m.latest_score_pct, 65.5);
+    assert.equal(got.find((x) => x.lo_code === 'ENG.2.3').status, 'not_started');
+    assert.equal('account_id' in m, false);
+    // refused: bad values, repeats, too many rows
+    for (const bad of [{ ...row, status: 'mastered' }, { ...row, lo_code: 'no spaces!' }, { ...row, latest_score_pct: 101 }, { ...row, activity_count: -1 }, { ...row, last_activity_at: 1.5 }]) {
+      assert.equal((await put(token, [bad])).status, 400);
+    }
+    assert.equal((await put(token, [row, row])).status, 400);
+    assert.equal((await put(token, [])).status, 400);
+    assert.equal((await put(token, Array.from({ length: 101 }, (_, i) => ({ lo_code: `MATH.9.${i}` })))).status, 400);
+    // another child never sees these
+    assert.deepEqual((await call('/v1/records/progress', { token: g.data.token })).data.progress, []);
+    // study sessions
+    const made = await call('/v1/records/sessions', { method: 'POST', token, body: { subject: 'MATH', session_type: 'tutoring',
+      objectives: [{ lo_code: 'MATH.1.1' }, { lo_code: 'MATH.1.0', role: 'prerequisite' }], plan: { minutes: 20 } } });
+    assert.equal(made.status, 201);
+    const ref = made.data.ref;
+    assert.match(ref, /^S[0-9a-f]{16}$/);
+    assert.equal(made.data.status, 'prepared');
+    assert.deepEqual(made.data.plan, { minutes: 20 });
+    assert.equal(made.data.objectives.length, 2);
+    const upd = await call(`/v1/records/sessions/${ref}`, { method: 'POST', token, body: { status: 'completed', started_at: 1800000000, ended_at: 1800001200, total_time_sec: 1200, summary: { right: 7, of: 10 } } });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.data.status, 'completed');
+    assert.deepEqual(upd.data.summary, { right: 7, of: 10 });
+    assert.equal((await call(`/v1/records/sessions/${ref}`, { token })).data.total_time_sec, 1200);
+    assert.equal((await call('/v1/records/sessions', { token })).data.sessions.length, 1);
+    assert.equal((await call(`/v1/records/sessions/${ref}`, { token: g.data.token })).status, 404);               // not their child
+    assert.equal((await call(`/v1/records/sessions/${ref}`, { method: 'POST', token: g.data.token, body: { status: 'abandoned' } })).status, 404);
+    assert.equal((await call('/v1/records/sessions', { method: 'POST', token, body: { subject: 'ART', session_type: 'tutoring' } })).status, 400);
+    assert.equal((await call('/v1/records/sessions', { method: 'POST', token, body: { subject: 'MATH', session_type: 'tutoring', plan: 'x'.repeat(21000) } })).status, 400);
+    assert.equal((await call(`/v1/records/sessions/${ref}`, { method: 'POST', token, body: { status: 'done' } })).status, 400);
+    // a typed question or reply is never part of what is kept
+    assert.equal(JSON.stringify((await call('/v1/records/sessions', { token })).data).includes('question'), false);
+    // taking consent back deletes all of it, and only that child's
+    await put(g.data.token, [{ lo_code: 'MATH.5.5' }]);
+    assert.equal((await call('/v1/parent/withdraw', { method: 'POST', token: parent, body: { student: account } })).status, 200);
+    const db = await mf.getD1Database('DB');
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM lo_progress WHERE account_id = ?').bind(account).first()).n, 0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_sessions WHERE account_id = ?').bind(account).first()).n, 0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_session_objectives WHERE session_ref = ?').bind(ref).first()).n, 0);
+    assert.equal((await call('/v1/records/progress', { token: g.data.token })).data.progress.length, 1);
+  } finally {
+    await call('/v1/admin/settings', { method: 'PUT', admin: ADMIN, body: { ...s0, records_enabled: false } });
+  }
+});

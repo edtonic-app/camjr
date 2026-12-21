@@ -46,6 +46,8 @@ const DEFAULTS = {
   // Web 0.1 (owner, 20 Dec 2026): a parent can add a child and give consent on the website. OFF until the consent notice's wording
   // has been updated for the new way of working (records on the server) and approved. It does not affect the Windows app.
   web_consent_enabled: false,
+  // Records on the server (slice 1, 21 Dec 2026): progress and study sessions kept per child. OFF until consent covers it.
+  records_enabled: false,
   offer_paise: 5000,       // ₹50
   offer_month_limit: 500,
   // 0.39.0 Update my progress: the app suggests it after this many new answers, and does it by itself at the second (0 = never).
@@ -217,6 +219,7 @@ function checkSettings(s) {
   if (!Number.isInteger(s.consent_paise) || !num(s.consent_paise, 100, 100000)) return 'consent_paise must be 100 to 100000 (₹1 to ₹1000)';
   if (typeof s.offer_enabled !== 'boolean') return 'offer_enabled must be true or false';
   if (typeof s.web_consent_enabled !== 'boolean') return 'web_consent_enabled must be true or false';
+  if (typeof s.records_enabled !== 'boolean') return 'records_enabled must be true or false';
   if (!Number.isInteger(s.offer_paise) || !num(s.offer_paise, 100, 100000)) return 'offer_paise must be 100 to 100000';
   if (!Number.isInteger(s.offer_month_limit) || !num(s.offer_month_limit, 0, 100000)) return 'offer_month_limit must be 0 to 100000';
   if (![s.level_min, s.level_pass, s.level_keep, s.level_half_days].every(Number.isInteger)
@@ -1728,8 +1731,177 @@ async function parentWithdraw(request, env, parent) {
     env.DB.prepare("UPDATE consents SET status = 'withdrawn', withdrawn_at = ?1 WHERE account_id = ?2 AND status != 'withdrawn'").bind(t, stu.account_id),
     env.DB.prepare("UPDATE students SET first_name = '', birth_year = NULL, grade = NULL, withdrawn_at = ?1 WHERE account_id = ?2").bind(t, stu.account_id),
     env.DB.prepare('UPDATE accounts SET note = NULL WHERE id = ?').bind(stu.account_id),
+    ...recordsDeleteStatements(env, stu.account_id),
   ]);
   return reply(await parentView(env, parent));
+}
+
+// ------------------------------------------------------------------ records on the server (slice 1)
+// Stores what the app sends: a child's progress per objective and study sessions. The rules that work the numbers out
+// come in slice 2, so for now a client could send any numbers (it can only change its own child's records).
+// Never stored: the child's typed questions or the tutor's replies.
+const LO_CODE = /^[A-Za-z0-9.-]{3,20}$/;
+const PROGRESS_STATUS = ['not_started', 'introduced', 'practising', 'demonstrated_understanding', 'needs_review'];
+const MASTERY = ['none', 'provisional', 'confirmed'];
+const RETENTION = ['n/a', 'scheduled', 'due', 'retained', 'declined'];
+const SESSION_TYPES = ['tutoring', 'practice', 'diagnosis', 'reassessment', 'retrieval'];
+const SESSION_STATUS = ['prepared', 'in_progress', 'awaiting_report', 'completed', 'partial', 'abandoned'];
+const ROLES = ['primary', 'prerequisite', 'retrieval'];
+const MAX_PROGRESS_ROWS = 4000;
+const MAX_SESSIONS = 5000;
+const MAX_JSON = 20000;
+
+function recordsDeleteStatements(env, accountId) {
+  return [
+    env.DB.prepare('DELETE FROM study_session_objectives WHERE session_ref IN (SELECT ref FROM study_sessions WHERE account_id = ?)').bind(accountId),
+    env.DB.prepare('DELETE FROM study_sessions WHERE account_id = ?').bind(accountId),
+    env.DB.prepare('DELETE FROM lo_progress WHERE account_id = ?').bind(accountId),
+  ];
+}
+
+async function recordsAccount(request, env) {
+  const acc = await accountFromRequest(request, env);
+  await requireActive(env.DB, acc);
+  const settings = await loadSettings(env.DB);
+  if (!settings.records_enabled) throw new HttpError(403, 'records_off', 'Study records are not switched on yet.');
+  return acc;
+}
+
+const bad = (m) => new HttpError(400, 'bad_record', m);
+const oneOf = (v, list, what) => { if (!list.includes(v)) throw bad(`${what} is not one of: ${list.join(', ')}.`); return v; };
+const intIn = (v, lo, hi, what, nullable = true) => {
+  if (v === undefined || v === null) { if (nullable) return null; throw bad(`${what} is needed.`); }
+  if (!Number.isInteger(v) || v < lo || v > hi) throw bad(`${what} must be a whole number from ${lo} to ${hi}.`);
+  return v;
+};
+const pct = (v, what) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'number' || !(v >= 0 && v <= 100)) throw bad(`${what} must be from 0 to 100.`);
+  return v;
+};
+const jsonText = (v, what) => {
+  if (v === undefined || v === null) return null;
+  const t = JSON.stringify(v);
+  if (t.length > MAX_JSON) throw bad(`${what} is too large.`);
+  return t;
+};
+const TIME_MAX = 4102444800;      // 1 Jan 2100, in seconds
+
+async function recordsProgressGet(request, env) {
+  const acc = await recordsAccount(request, env);
+  const { results } = await env.DB.prepare('SELECT * FROM lo_progress WHERE account_id = ? ORDER BY lo_code').bind(acc.id).all();
+  return reply({ progress: results.map(({ account_id, ...row }) => row) });
+}
+
+async function recordsProgressPut(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 100) throw bad('Send 1 to 100 rows.');
+  const t = now();
+  const stmts = [];
+  const codes = new Set();
+  for (const r of body.rows) {
+    if (!r || typeof r.lo_code !== 'string' || !LO_CODE.test(r.lo_code)) throw bad('Each row needs a topic code.');
+    if (codes.has(r.lo_code)) throw bad('A topic code is repeated.');
+    codes.add(r.lo_code);
+    const reason = r.status_reason == null ? null : String(r.status_reason).slice(0, 300);
+    const ruleVersion = r.rule_version == null ? null : String(r.rule_version).slice(0, 40);
+    stmts.push(env.DB.prepare(`INSERT INTO lo_progress (account_id, lo_code, status, mastery_stage, activity_count, evidence_count,
+        total_time_sec, last_activity_at, last_evidence_at, latest_score_pct, overall_score_pct, provisional_at, confirmed_at, ever_confirmed,
+        retention_status, retention_days, next_review_at, consecutive_low, conflict_flag, pending_reviews, status_reason, rule_version, updated_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
+      ON CONFLICT (account_id, lo_code) DO UPDATE SET status=?3, mastery_stage=?4, activity_count=?5, evidence_count=?6, total_time_sec=?7,
+        last_activity_at=?8, last_evidence_at=?9, latest_score_pct=?10, overall_score_pct=?11, provisional_at=?12, confirmed_at=?13,
+        ever_confirmed=?14, retention_status=?15, retention_days=?16, next_review_at=?17, consecutive_low=?18, conflict_flag=?19,
+        pending_reviews=?20, status_reason=?21, rule_version=?22, updated_at=?23`).bind(
+      acc.id, r.lo_code, oneOf(r.status ?? 'not_started', PROGRESS_STATUS, 'status'), oneOf(r.mastery_stage ?? 'none', MASTERY, 'mastery_stage'),
+      intIn(r.activity_count ?? 0, 0, 1e6, 'activity_count', false), intIn(r.evidence_count ?? 0, 0, 1e6, 'evidence_count', false),
+      intIn(r.total_time_sec ?? 0, 0, 1e9, 'total_time_sec', false), intIn(r.last_activity_at, 0, TIME_MAX, 'last_activity_at'),
+      intIn(r.last_evidence_at, 0, TIME_MAX, 'last_evidence_at'), pct(r.latest_score_pct, 'latest_score_pct'), pct(r.overall_score_pct, 'overall_score_pct'),
+      intIn(r.provisional_at, 0, TIME_MAX, 'provisional_at'), intIn(r.confirmed_at, 0, TIME_MAX, 'confirmed_at'), intIn(r.ever_confirmed ?? 0, 0, 1, 'ever_confirmed', false),
+      oneOf(r.retention_status ?? 'n/a', RETENTION, 'retention_status'), intIn(r.retention_days, 0, 3650, 'retention_days'), intIn(r.next_review_at, 0, TIME_MAX, 'next_review_at'),
+      intIn(r.consecutive_low ?? 0, 0, 1000, 'consecutive_low', false), intIn(r.conflict_flag ?? 0, 0, 1, 'conflict_flag', false),
+      intIn(r.pending_reviews ?? 0, 0, 1e6, 'pending_reviews', false), reason, ruleVersion, t));
+  }
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM lo_progress WHERE account_id = ?').bind(acc.id).first();
+  if (have.n + codes.size > MAX_PROGRESS_ROWS) throw new HttpError(400, 'too_many', 'Too many topics are stored for this child.');
+  await env.DB.batch(stmts);
+  return reply({ ok: true, saved: stmts.length });
+}
+
+const sessionView = (row, objectives) => ({ ref: row.ref, subject: row.subject, session_type: row.session_type, status: row.status,
+  plan: row.plan_json ? JSON.parse(row.plan_json) : null, summary: row.summary_json ? JSON.parse(row.summary_json) : null,
+  started_at: row.started_at, ended_at: row.ended_at, total_time_sec: row.total_time_sec, created_at: row.created_at, updated_at: row.updated_at,
+  objectives });
+
+async function ownSession(env, acc, ref) {
+  const row = typeof ref === 'string' && /^S[0-9a-f]{16}$/.test(ref)
+    ? await env.DB.prepare('SELECT * FROM study_sessions WHERE ref = ? AND account_id = ?').bind(ref, acc.id).first() : null;
+  if (!row) throw new HttpError(404, 'no_session', 'No such study session.');
+  return row;
+}
+
+async function recordsSessionCreate(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  const subject = oneOf(body.subject, SUBJECTS, 'subject');
+  const type = oneOf(body.session_type, SESSION_TYPES, 'session_type');
+  const status = oneOf(body.status ?? 'prepared', SESSION_STATUS, 'status');
+  const objs = Array.isArray(body.objectives) ? body.objectives : [];
+  if (objs.length > 50) throw bad('Too many objectives.');
+  const list = objs.map((o) => ({ lo_code: o && o.lo_code, role: oneOf((o && o.role) || 'primary', ROLES, 'role') }));
+  if (list.some((o) => typeof o.lo_code !== 'string' || !LO_CODE.test(o.lo_code))) throw bad('Each objective needs a topic code.');
+  if (new Set(list.map((o) => o.lo_code)).size !== list.length) throw bad('A topic code is repeated.');
+  const plan = jsonText(body.plan, 'plan');
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM study_sessions WHERE account_id = ?').bind(acc.id).first();
+  if (have.n >= MAX_SESSIONS) throw new HttpError(400, 'too_many', 'Too many study sessions are stored for this child.');
+  const ref = 'S' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO study_sessions (ref, account_id, subject, session_type, status, plan_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`)
+      .bind(ref, acc.id, subject, type, status, plan, t, t),
+    ...list.map((o) => env.DB.prepare('INSERT INTO study_session_objectives (session_ref, lo_code, role) VALUES (?,?,?)').bind(ref, o.lo_code, o.role)),
+  ]);
+  return reply(sessionView(await ownSession(env, acc, ref), list), 201);
+}
+
+async function recordsSessionUpdate(request, env, ref) {
+  const acc = await recordsAccount(request, env);
+  const row = await ownSession(env, acc, ref);
+  const body = await readJson(request);
+  const status = oneOf(body.status ?? row.status, SESSION_STATUS, 'status');
+  const summary = body.summary === undefined ? row.summary_json : jsonText(body.summary, 'summary');
+  const started = body.started_at === undefined ? row.started_at : intIn(body.started_at, 0, TIME_MAX, 'started_at');
+  const ended = body.ended_at === undefined ? row.ended_at : intIn(body.ended_at, 0, TIME_MAX, 'ended_at');
+  const secs = body.total_time_sec === undefined ? row.total_time_sec : intIn(body.total_time_sec, 0, 1e7, 'total_time_sec');
+  await env.DB.prepare('UPDATE study_sessions SET status=?, summary_json=?, started_at=?, ended_at=?, total_time_sec=?, updated_at=? WHERE ref=?')
+    .bind(status, summary, started, ended, secs, now(), ref).run();
+  return reply(await recordsSessionView(env, acc, ref));
+}
+
+async function recordsSessionView(env, acc, ref) {
+  const row = await ownSession(env, acc, ref);
+  const { results } = await env.DB.prepare('SELECT lo_code, role FROM study_session_objectives WHERE session_ref = ? ORDER BY lo_code').bind(ref).all();
+  return sessionView(row, results);
+}
+
+async function recordsSessionList(request, env) {
+  const acc = await recordsAccount(request, env);
+  const limit = Math.min(Math.max(parseInt(new URL(request.url).searchParams.get('limit') || '50', 10) || 50, 1), 200);
+  const { results } = await env.DB.prepare('SELECT * FROM study_sessions WHERE account_id = ? ORDER BY created_at DESC, ref LIMIT ?').bind(acc.id, limit).all();
+  return reply({ sessions: results.map((r) => sessionView(r, null)) });
+}
+
+async function recordsRoutes(request, env, path) {
+  const m = request.method;
+  if (path === '/v1/records/progress' && m === 'GET') return await recordsProgressGet(request, env);
+  if (path === '/v1/records/progress' && m === 'POST') return await recordsProgressPut(request, env);
+  if (path === '/v1/records/sessions' && m === 'GET') return await recordsSessionList(request, env);
+  if (path === '/v1/records/sessions' && m === 'POST') return await recordsSessionCreate(request, env);
+  const one = path.match(/^\/v1\/records\/sessions\/([A-Za-z0-9]+)$/);
+  if (one && m === 'GET') return reply(await recordsSessionView(env, await recordsAccount(request, env), one[1]));
+  if (one && m === 'POST') return await recordsSessionUpdate(request, env, one[1]);
+  return null;
 }
 
 async function parentRoutes(request, env, path) {
@@ -1968,6 +2140,7 @@ export default {
       if (path === '/v1/auth/google/callback' && request.method === 'GET') return await googleCallback(request, env);
       if (path.startsWith('/v1/auth/poll/') && request.method === 'GET') return await authPoll(request, env, decodeURIComponent(path.slice(14)));
       if (path.startsWith('/v1/parent/')) return await parentRoutes(request, env, path);
+      if (path.startsWith('/v1/records/')) { const rr = await recordsRoutes(request, env, path); if (rr) return rr; }
       if (path === '/v1/web/sign-out' && request.method === 'POST') return await webSignOut(request, env);
       if (path === '/v1/web/hello' && request.method === 'GET') return await webHello(request, env);
       if (path === '/v1/me' && request.method === 'GET') return await me(request, env);
