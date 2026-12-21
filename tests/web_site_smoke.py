@@ -30,6 +30,9 @@ try:
                 headers: { "x-camjr-web": "1", "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
                 return { status: r.status, data: await r.json().catch(() => null) }; }""", [method, path, body])
         h1 = lambda: page.locator("h1").inner_text()
+        def parent_in():   # a parent signs in (the fake Google answers at once)
+            page.goto(base + "/v1/web/parent/begin")
+            page.locator("h1", has_text="Who is studying?").wait_for()
 
         page.goto(base + "/")
         page.locator("h1", has_text="Sign in").wait_for()
@@ -118,16 +121,18 @@ try:
         check("the lesson page's security rules held (no blocked-by-policy errors)", not [e for e in lesson_errors if "Content Security Policy" in e and "meta" not in e], str(lesson_errors))
         check("the lesson page found every file it asked for", not missing, str(missing))
         check("the lesson charged the child's credit", 0 <= api("GET", "/v1/me")["data"]["balance_paise"] < paid_balance)
-        page.goto(base + "/")
-        page.locator("h1", has_text="Who is studying?").wait_for()
+        page.goto(base + "/")   # what the lesson's Exit does
+        page.locator("h1", has_text="Hello, Mira").wait_for()
+        check("leaving a lesson opens the child's page, not the parent's", h1() == "Hello, Mira")
+        check("the parent's sign-in ended when the child was linked", "camjr_parent" not in {c["name"] for c in ctx.cookies() if c["value"]})
+        page.screenshot(path=str(SHOTS / "4-child-home.png"))
 
-        # the parent signs out; the child's browser stays signed in
-        page.reload(); page.locator("h1", has_text="Who is studying?").wait_for()
+        # a parent can still sign in on that browser, and sign out again
+        page.get_by_role("button", name="A parent: sign in to change this").click() if page.get_by_role("button", name="A parent: sign in to change this").count() else page.get_by_text("A parent: sign in to change this").click()
+        page.locator("h1", has_text="Who is studying?").wait_for()
         page.get_by_role("button", name="Sign out").click()
         page.locator("h1", has_text="Hello, Mira").wait_for()
         check("after the parent signs out, the child's browser opens Mira's page", h1() == "Hello, Mira")
-        check("the parent cookie is gone", "camjr_parent" not in {c["name"] for c in ctx.cookies() if c["value"]})
-        page.screenshot(path=str(SHOTS / "4-child-home.png"))
 
         # a new browser has neither
         other = browser.new_context(); op = other.new_page(); op.goto(base + "/"); op.locator("h1", has_text="Sign in").wait_for()
@@ -190,15 +195,15 @@ try:
         page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
         check("then Kavya's browser is linked", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
         page.get_by_role("button", name="Sign out of this browser").click()
-        page.locator("h1", has_text="Who is studying?").wait_for(timeout=10000)   # the parent is still signed in
-        check("the child signs out of this browser: it is no longer linked, the parent stays signed in", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
+        page.locator("h1", has_text="Sign in").wait_for(timeout=10000)   # the parent was signed out when the child was linked
+        check("the child signs out of this browser: it is no longer linked", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
+        parent_in()
         page.locator(".kid", has_text="Kavya").get_by_role("button", name="Study on this browser").click()
         page.locator("h1", has_text="Kavya can study on this browser now").wait_for()
         switch(False)
 
         # take back consent: available even while the switch is off
-        page.goto(base + "/")
-        page.locator("h1", has_text="Who is studying?").wait_for()
+        parent_in()
         kav = page.locator(".kid", has_text="Kavya")
         check("a child with consent has a Take back consent button, even with the switch off", kav.get_by_role("button", name="Take back consent").count() == 1)
         check("a child without consent does not", page.locator(".kid", has_text="Ravi").get_by_role("button", name="Take back consent").count() == 0)

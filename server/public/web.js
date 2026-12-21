@@ -195,6 +195,8 @@
     const r = await api("/v1/parent/web-link", { method: "POST", body: { student: student.account } });
     if (r.status === 401) { signedOut(); return; }
     if (!r.ok) { btn.disabled = false; status.textContent = (r.data && r.data.message) || "That did not work. Please try again."; return; }
+    // The parent is done: end the parent session so this browser opens on the child's page from now on.
+    try { await api("/v1/web/parent/sign-out", { method: "POST" }); } catch (e) { /* the child's link is already made */ }
     childPage(r.data, true);
   }
 
