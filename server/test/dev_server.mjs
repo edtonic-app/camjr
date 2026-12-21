@@ -65,7 +65,10 @@ const ai = http.createServer((req, res) => {
     const last = body.messages ? body.messages[body.messages.length - 1] : {};
     const text = typeof last.content === 'string' ? last.content : 'your picture';
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: `Tutor (${body.model}): hint about "${text}"` }, finish_reason: 'stop' }],
+    // Only when asked (S9_SEED_LESSONS=1, by tests/web_site_smoke.py): a reply in the shape the lesson page reads.
+    const lessonReply = process.env.S9_SEED_LESSONS === '1'
+      ? '<say>Hello. Let us add.</say><notebook action="new">\n# Adding\n? What is 3 + 4? [1 mark]\n</notebook><state>open</state>' : null;
+    res.end(JSON.stringify({ model: body.model, choices: [{ message: { content: lessonReply || `Tutor (${body.model}): hint about "${text}"` }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 100, completion_tokens: 20, cost: text.includes('free') ? 0 : 0.001 } }));
   });
 });
@@ -101,6 +104,24 @@ for (const stmt of schema) await db.prepare(stmt).run();
 const ldb = await mf.getD1Database('LESSONS');
 for (const stmt of lessonsSchema) await ldb.prepare(stmt).run();
 const url = (await mf.ready).toString().replace(/\/$/, '');
+// Only when asked (S9_SEED_LESSONS=1): models for every level, the tutor's words, one topic and the topic list, published the way Studio does it.
+if (process.env.S9_SEED_LESSONS === '1') {
+  const { RULES, lesson } = await import('./lesson_fixture.mjs');
+  const send = async (path, method, body) => {
+    const r = await mf.dispatchFetch(`${url}${path}`, { method, headers: { 'x-admin-key': ADMIN_KEY, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (!r.ok) throw new Error(`seeding ${path} failed: ${r.status} ${await r.text()}`);
+    return r.json();
+  };
+  const st = await send('/v1/admin/settings', 'GET');
+  st.levels = st.levels.map((l) => ({ ...l, models: { MATH: 'test/math', ENG: 'test/eng', SCI: 'test/sci' } }));
+  await send('/v1/admin/settings', 'PUT', { ...st, topup_enabled: true });
+  await send('/v1/admin/lessons/instructions', 'PUT', { part: 'rules', body: RULES });
+  const { version } = await send('/v1/admin/lessons/begin', 'POST', {});
+  await send('/v1/admin/lessons/objectives', 'POST', { version, objectives: [lesson('M2.1', { lo_text: 'Add two whole numbers', topic_name: 'Number' })] });
+  await send('/v1/admin/lessons/menu', 'PUT', { version, menu: { edition: 'test', prerequisites: [], subjects: [{ subject_code: 'MATH', topics: [
+    { topic_name: 'Number', topic_code: 'N', objectives: [{ lo_code: 'M2.1', lo_text: 'Add two whole numbers', required: true }] }] }] } });
+  await send('/v1/admin/lessons/commit', 'POST', { version, expect: 1, counts: {} });
+}
 process.stdout.write(JSON.stringify({ url, admin_key: ADMIN_KEY, fake: `http://127.0.0.1:${ai.address().port}` }) + '\n');
 
 process.stdin.resume();

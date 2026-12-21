@@ -61,3 +61,17 @@ form .btn { margin-top: 8px; }
 .btn.danger { background: #fff; color: var(--warn); border: 2px solid var(--warn); }
 .btn.danger:hover { background: #fdf1ef; }
 .kid .takeback { margin-left: 4px; }
+
+/* The child's home page */
+.home { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; margin: 8px 0 20px; }
+.home h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.credit-panel { background: var(--mist); border: 1px solid var(--line); border-radius: 14px; padding: 20px; position: sticky; top: 24px; }
+.credit-panel .big { font-size: 1.8rem; margin: 4px 0 12px; }
+.amounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.subject { border: 1px solid var(--line); border-radius: 12px; padding: 4px 16px; margin: 0 0 12px; background: #fff; }
+.subject summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; padding: 10px 0; }
+.topic h3 { font-size: 1rem; margin: 14px 0 6px; color: var(--slate); }
+.objectives { list-style: none; margin: 0 0 10px; padding: 0; }
+.objectives li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.btn.small { min-height: 36px; padding: 6px 14px; font-size: .9rem; text-decoration: none; display: inline-block; white-space: nowrap; }
+@media (max-width: 860px) { .home { grid-template-columns: 1fr; } .credit-panel { position: static; } }

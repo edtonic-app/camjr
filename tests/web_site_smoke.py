@@ -3,6 +3,7 @@
 Needs: node and `npm ci` in server/, python playwright, and Chrome (set CHROME if it is not google-chrome).
 Prints PASS/FAIL lines; screenshots go to the folder given as the first argument (default /tmp/web-site-shots)."""
 import json, os, re, shutil, subprocess, sys, time
+import urllib.request as urllib_request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -13,7 +14,7 @@ def check(name, ok, extra=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  [{extra}]" if (extra and not ok) else ""), flush=True)
     if not ok: failed.append(name)
 
-srv = subprocess.Popen(["node", "test/dev_server.mjs"], cwd=ROOT / "server", env={**os.environ, "S9_FAKE_GOOGLE_AUTH": "1"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+srv = subprocess.Popen(["node", "test/dev_server.mjs"], cwd=ROOT / "server", env={**os.environ, "S9_FAKE_GOOGLE_AUTH": "1", "S9_SEED_LESSONS": "1"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 try:
     info = json.loads(srv.stdout.readline()); base, admin, fake = info["url"], info["admin_key"], info["fake"]
     with sync_playwright() as pw:
@@ -82,13 +83,43 @@ try:
         page.locator("h1", has_text="Mira can study on this browser now").wait_for()
         check("picking Mira links this browser (the server knows it)", api("GET", "/v1/web/hello")["data"]["state"] == "linked")
         txt = page.locator("#view").inner_text()
-        check("the page shows the credit and says lessons are not here yet", "Credit: ₹" in txt and "not on the website yet" in txt, txt)
+        check("the page shows the credit and the topics to pick from", "Credit" in txt and "₹" in txt and "Pick a topic" in txt, txt)
+        page.locator(".subject .topic").first.wait_for()
+        check("the topic list shows the published topic and its objective", "Number" in page.locator("#view").inner_text() and "Add two whole numbers" in page.locator("#view").inner_text())
         cookies = {c["name"]: c for c in ctx.cookies()}
         check("the child's cookie is HttpOnly, Secure, 90 days",
               cookies.get("camjr_session", {}).get("httpOnly") is True and cookies["camjr_session"]["secure"] is True
               and 89 * 86400 < cookies["camjr_session"]["expires"] - time.time() <= 90 * 86400 + 60, str(cookies.get("camjr_session")))
         check("no stray 'null' or 'undefined' text on the child's page", "null" not in txt and "undefined" not in txt, txt)
         page.screenshot(path=str(SHOTS / "3-child-linked.png"))
+
+        # top up from the child's page
+        page.get_by_role("button", name="Add ₹").first.wait_for()
+        before = api("GET", "/v1/me")["data"]["balance_paise"]
+        page.get_by_role("button", name="Add ₹").first.click()
+        pl2 = page.get_by_role("link", name="Open the payment page")
+        pl2.wait_for()
+        urllib_request.urlopen(fake + "/control/pay/" + pl2.get_attribute("href").rsplit("/", 1)[1], timeout=10).read()
+        page.locator("#view", has_text="Paid. Your credit is now").wait_for(timeout=20000)
+        check("topping up on the website adds the credit", api("GET", "/v1/me")["data"]["balance_paise"] > before)
+
+        # a lesson: the real lesson page, driven by the website's adapter
+        lesson_errors, missing = [], []
+        page.on("console", lambda m: m.type == "error" and lesson_errors.append(m.text))
+        page.on("response", lambda r: r.status == 404 and missing.append(r.url))
+        paid_balance = api("GET", "/v1/me")["data"]["balance_paise"]
+        page.locator(".objectives a", has_text="Start").first.click()
+        page.wait_for_url("**/study/**")
+        page.locator("#voice", has_text="Hello. Let us add.").wait_for(timeout=30000)
+        check("the lesson page opens and the tutor's first words appear", True)
+        page.locator("#sheet", has_text="What is 3 + 4?").wait_for(timeout=10000)
+        check("the question is on the notebook page", True)
+        page.screenshot(path=str(SHOTS / "12-lesson.png"))
+        check("the lesson page's security rules held (no blocked-by-policy errors)", not [e for e in lesson_errors if "Content Security Policy" in e and "meta" not in e], str(lesson_errors))
+        check("the lesson page found every file it asked for", not missing, str(missing))
+        check("the lesson charged the child's credit", 0 <= api("GET", "/v1/me")["data"]["balance_paise"] < paid_balance)
+        page.goto(base + "/")
+        page.locator("h1", has_text="Who is studying?").wait_for()
 
         # the parent signs out; the child's browser stays signed in
         page.reload(); page.locator("h1", has_text="Who is studying?").wait_for()
@@ -189,7 +220,7 @@ try:
         check("Kavya is gone from the list", page.locator(".kid", has_text="Kavya").count() == 0, page.locator("#view").inner_text()[:200])
 
         noise = [p for p in problems if "status of 401" not in p and "status of 403" not in p]   # the two refusals this test makes on purpose
-        check("no console errors or policy violations", not noise, "; ".join(noise)[:300])
+        check("no console errors or policy violations", not noise, "; ".join(noise)[:300] + " 404s: " + str(missing))
         browser.close()
 finally:
     try: srv.stdin.close(); srv.wait(timeout=10)

@@ -204,18 +204,74 @@
   }
 
   // ---- A child's page. The lessons themselves are not on the website yet.
+  const SUBJECT_NAMES = { MATH: "Mathematics", ENG: "English", SCI: "Science" };
+
+  // The child's home: topics to study on the left, credit and top-up on the right.
   function childPage(h, justLinked) {
     const name = (h.student && h.student.first_name) || "";
     document.title = name + " · CamJr";
     const offer = h.offer;
+    const balance = el("strong", { text: rupees(h.balance_paise || 0) });
+    const topics = el("div", { class: "topics" }, el("p", { class: "muted", text: "Loading the topics..." }));
+    const money = el("aside", { class: "credit-panel", "aria-label": "Credit" },
+      el("h2", { text: "Credit" }),
+      el("p", { class: "big" }, balance),
+      offer && offer.paise ? el("p", { class: "note small", text: "Welcome credit of " + rupees(offer.paise) + " has been added." }) : null,
+      offer && offer.refused && OFFER_NOTE[offer.refused] ? el("p", { class: "note small", text: OFFER_NOTE[offer.refused] }) : null);
+    wide = true;
     show(el("h1", { text: justLinked ? name + " can study on this browser now" : "Hello, " + name }),
-      el("p", { class: "muted", text: "Credit: " + rupees(h.balance_paise || 0) + "." }),
-      offer && offer.paise ? el("p", { class: "note", text: "Welcome credit of " + rupees(offer.paise) + " has been added." }) : null,
-      offer && offer.refused && OFFER_NOTE[offer.refused] ? el("p", { class: "note small", text: OFFER_NOTE[offer.refused] }) : null,
-      el("p", { class: "note", text: "The lessons are not on the website yet. They are coming next." }),
+      el("div", { class: "home" },
+        el("section", { class: "study", "aria-label": "Topics" }, el("h2", { text: "Pick a topic" }), topics),
+        money),
       el("div", { class: "row" },
         el("button", { class: "link", type: "button", text: "A parent: sign in to change this", onclick: () => { location.href = "/v1/web/parent/begin"; } }),
         el("button", { class: "link", type: "button", text: "Sign out of this browser", onclick: childSignOut })));
+    loadTopics(topics);
+    loadCredit(money, balance);
+  }
+
+  async function loadTopics(box) {
+    const r = await api("/v1/menu");
+    if (!r.ok || !r.data || !r.data.menu) {
+      box.replaceChildren(el("p", { class: "note", text: r.status === 404 ? "The topics have not been published yet." : "The topics could not be loaded. Please refresh the page." }));
+      return;
+    }
+    const subjects = (r.data.menu.subjects || []).filter((s) => SUBJECT_NAMES[s.subject_code]);
+    const parts = subjects.map((s, i) => el("details", { class: "subject", ...(i === 0 ? { open: "" } : {}) },
+      el("summary", { text: SUBJECT_NAMES[s.subject_code] }),
+      ...(s.topics || []).map((t) => el("div", { class: "topic" },
+        el("h3", { text: t.topic_name || t.topic_code || "Topic" }),
+        el("ul", { class: "objectives" }, ...(t.objectives || []).map((o) => el("li", {},
+          el("span", { text: o.lo_text }),
+          el("a", { class: "btn small", href: "/study/?" + new URLSearchParams({ subject: s.subject_code, lo: o.lo_code, title: SUBJECT_NAMES[s.subject_code] + " · " + (t.topic_name || "") }).toString(), text: "Start" }))))))));
+    box.replaceChildren(...(parts.length ? parts : [el("p", { class: "note", text: "There are no topics yet." })]));
+  }
+
+  // Top up: the amounts the server offers, a payment page in a new tab, and a check until it is paid.
+  async function loadCredit(panel, balance) {
+    const me = await api("/v1/me");
+    const info = me.ok && me.data && me.data.topup;
+    if (me.ok && me.data && typeof me.data.balance_paise === "number") balance.textContent = rupees(me.data.balance_paise);
+    if (!info || !info.enabled) { panel.append(el("p", { class: "muted small", text: "Adding credit is not switched on yet." })); return; }
+    const msg = el("p", { class: "muted small", role: "status" });
+    const buttons = (info.amounts_paise || []).map((p) => el("button", { class: "btn secondary", type: "button", text: "Add " + rupees(p), onclick: () => topUp(p, msg, balance) }));
+    panel.append(el("div", { class: "amounts" }, ...buttons), msg);
+  }
+
+  async function topUp(paise, msg, balance) {
+    msg.textContent = "Opening the payment page...";
+    const r = await api("/v1/topup", { method: "POST", body: { amount_paise: paise } });
+    if (!r.ok || !r.data || !r.data.url) { msg.textContent = (r.data && r.data.message) || "That did not work. Please try again."; return; }
+    const link = el("a", { href: r.data.url, target: "_blank", rel: "noopener noreferrer", text: "Open the payment page" });
+    msg.replaceChildren("Pay " + rupees(paise) + " on the payment page, then come back here. ", link);
+    const until = Date.now() + 60 * 60 * 1000;
+    const check = async () => {
+      if (!document.body.contains(msg) || Date.now() > until) return;
+      const s = await api("/v1/topup/" + encodeURIComponent(r.data.id));
+      if (s.ok && s.data && s.data.status === "paid") { balance.textContent = rupees(s.data.balance_paise); msg.textContent = "Paid. Your credit is now " + rupees(s.data.balance_paise) + "."; return; }
+      setTimeout(check, 4000);
+    };
+    setTimeout(check, 4000);
   }
 
   async function childSignOut() {
