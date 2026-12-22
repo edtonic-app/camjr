@@ -23,6 +23,28 @@ class _Any:
     def emit(self, *a, **k): pass
 
 
+class _Signal:
+    """A Qt signal: what is connected runs when it is emitted (right away; there is only one thread here)."""
+    def __init__(self, *a, **k): self._name = None
+    def __set_name__(self, owner, name): self._name = "_signal_" + name
+    def __get__(self, obj, owner=None):
+        if obj is None:
+            return self
+        bound = obj.__dict__.get(self._name)
+        if bound is None:
+            bound = obj.__dict__[self._name] = _BoundSignal()
+        return bound
+
+
+class _BoundSignal:
+    def __init__(self): self._slots = []
+    def connect(self, fn, *a, **k): self._slots.append(fn)
+    def disconnect(self, *a, **k): self._slots.clear()
+    def emit(self, *a):
+        for fn in list(self._slots):
+            fn(*a)
+
+
 class _QObject:
     def __init__(self, *a, **k): pass
 
@@ -71,7 +93,7 @@ class _Mod(types.ModuleType):
     def __getattr__(self, name):
         if name == "QTimer": return _QTimer
         if name == "QObject": return _QObject
-        if name == "Signal": return lambda *a, **k: _Any()
+        if name == "Signal": return _Signal
         if name == "Slot": return lambda *a, **k: (lambda f: f)
         if name.startswith("__"): raise AttributeError(name)
         return _Any

@@ -154,6 +154,9 @@ try:
             check(f"{screen} opens for a signed-in child with no server error", not bad and not page.locator(".toast").count(), f"{bad} {page.locator('.toast').all_inner_texts()}")
             bad.clear()
         page.screenshot(path=str(SHOTS / "3b2-app-parents.png"))
+        page.locator("#side").get_by_text("Practice papers", exact=True).first.click(); page.wait_for_timeout(2000)
+        page.get_by_role("button", name="English").first.click(); page.get_by_role("button", name="Paper 1").first.click()
+        page.screenshot(path=str(SHOTS / "3b3-papers.png"))
 
         # a lesson: the real lesson page, driven by the website's adapter
         lesson_errors, missing = [], []
