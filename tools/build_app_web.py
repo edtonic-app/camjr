@@ -62,6 +62,9 @@ def brain_files() -> list[tuple[Path, str]]:
             continue
         out.append((p, rel))
     out.append((MINE / "headless.py", "hb/headless.py"))
+    # the QR code maker (pure Python, copied from the segno package that the Windows app also uses)
+    for p in sorted((MINE / "vendor" / "segno").rglob("*.py")):
+        out.append((p, "hb/" + p.relative_to(MINE / "vendor").as_posix()))
     return out
 
 

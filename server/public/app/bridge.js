@@ -75,7 +75,12 @@
       const r = await server("/v1/topup", { method: "POST", body: { amount_paise: Number(a.amount_paise) } });
       if (!r.ok) throw new Error((r.data && r.data.message) || "The payment code could not be made.");
       lastTopup = r.data;
-      return { id: String(r.data.id), amount_paise: Number(r.data.amount_paise || a.amount_paise), upi: false, url: !!r.data.url, qr: "", seconds: 3600 };
+      let qr = "";
+      try {
+        const q = JSON.parse(await toWorker("qr", JSON.stringify({ text: r.data.upi || r.data.url || "" })));
+        if (q.ok) qr = q.data;
+      } catch (e) { /* the payment page link still works */ }
+      return { id: String(r.data.id), amount_paise: Number(r.data.amount_paise || a.amount_paise), upi: !!r.data.upi, url: !!r.data.url, qr, seconds: 3600 };
     },
     async topup_check(a) {
       const r = await server("/v1/topup/" + encodeURIComponent(a.topup_id));

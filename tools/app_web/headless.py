@@ -222,6 +222,11 @@ class WebBridge(Bridge):
         self.send("navigate", {"lesson": {"subject": subject, "lo": o.get("lo_code") or str(lo_id), "title": title, "type": session_type or ""}})
         return True
 
+    def api_qr(self, text):
+        import segno
+        text = str(text or "")
+        return segno.make(text, error="m").svg_data_uri(scale=6, border=2) if text else ""
+
     def api_start_again(self, session_id):
         from app.core import sessions
         s = sessions.get_session(self.ctx.db, int(session_id))
