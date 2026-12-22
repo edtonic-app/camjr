@@ -1,0 +1,41 @@
+name: Test QR image_content
+on:
+  push:
+    branches: [claude/test-qr-image-content]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create a 1 rupee UPI QR and look at the reply
+        env:
+          KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+          KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+        run: |
+          set -u
+          CLOSE=$(( $(date +%s) + 900 ))
+          CODE=$(curl -sS -o resp.json -w '%{http_code}' -u "$KEY_ID:$KEY_SECRET" -H 'Content-Type: application/json' \
+            -X POST https://api.razorpay.com/v1/payments/qr_codes \
+            -d "{\"type\":\"upi_qr\",\"name\":\"CamJr test\",\"usage\":\"single_use\",\"fixed_amount\":true,\"payment_amount\":100,\"description\":\"CamJr test\",\"close_by\":$CLOSE}")
+          echo "HTTP status: $CODE"
+          python3 - <<'PY'
+          import json
+          r = json.load(open("resp.json"))
+          if "error" in r:
+              e = r["error"]
+              print("Razorpay error:", e.get("code"), "-", e.get("description"))
+          else:
+              print("fields returned:", sorted(r.keys()))
+              ic = r.get("image_content")
+              print("image_content present:", isinstance(ic, str))
+              if isinstance(ic, str):
+                  print("starts with upi://pay:", ic.startswith("upi://pay"))
+                  from urllib.parse import urlparse, parse_qs
+                  q = parse_qs(urlparse(ic).query)
+                  print("payee name (pn):", q.get("pn"))
+                  print("UPI handle after @:", (q.get("pa", [""])[0].split("@") + [""])[1])
+              print("image_url present:", bool(r.get("image_url")))
+              open("qrid", "w").write(r.get("id", ""))
+          PY
+          if [ -s qrid ]; then
+            echo "closing the test QR:"; curl -sS -o /dev/null -w '%{http_code}\n' -u "$KEY_ID:$KEY_SECRET" -X POST "https://api.razorpay.com/v1/payments/qr_codes/$(cat qrid)/close"
+          fi
