@@ -1711,12 +1711,26 @@ test('records on the server: switched off by default, then progress and study se
     assert.equal((await call(`/v1/records/sessions/${ref}`, { method: 'POST', token, body: { status: 'done' } })).status, 400);
     // a typed question or reply is never part of what is kept
     assert.equal(JSON.stringify((await call('/v1/records/sessions', { token })).data).includes('question'), false);
+    // the website's saved copy of a child's records: put, info, get; private to the child; size limit; deleted on withdrawal
+    const snap = (tok, method, body, tail = '') => call(`/v1/records/snapshot${tail}`, { method, token: tok, body });
+    assert.equal((await snap(token, 'GET', undefined, '/info')).data.exists, false);
+    assert.equal((await snap(token, 'GET')).status, 404);
+    assert.equal((await snap(token, 'PUT', { data: 'eJzLSM3JyQcABiwCFQ==' })).status, 200);
+    assert.equal((await snap(token, 'PUT', { data: '' })).status, 400);
+    assert.equal((await snap(token, 'PUT', { data: 'A'.repeat(1500001) })).status, 413);
+    assert.equal((await snap(token, 'PUT', { data: '<script>' })).status, 400);
+    const info = (await snap(token, 'GET', undefined, '/info')).data;
+    assert.equal(info.exists, true);
+    assert.equal(info.size, 20);
+    assert.equal((await snap(token, 'GET')).data.data, 'eJzLSM3JyQcABiwCFQ==');
+    assert.equal((await snap(g.data.token, 'GET')).status, 404);                                  // another child has none
     // taking consent back deletes all of it, and only that child's
     await put(g.data.token, [{ lo_code: 'MATH.5.5' }]);
     assert.equal((await call('/v1/parent/withdraw', { method: 'POST', token: parent, body: { student: account } })).status, 200);
     const db = await mf.getD1Database('DB');
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM lo_progress WHERE account_id = ?').bind(account).first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_sessions WHERE account_id = ?').bind(account).first()).n, 0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM records_snapshot WHERE account_id = ?').bind(account).first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_session_objectives WHERE session_ref = ?').bind(ref).first()).n, 0);
     assert.equal((await call('/v1/records/progress', { token: g.data.token })).data.progress.length, 1);
   } finally {

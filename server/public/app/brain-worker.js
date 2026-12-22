@@ -28,13 +28,54 @@ async function init() {
   if (!DEMO) await keepOnlyThisChildsData();
   py.runPython("import sys; sys.path[:0] = ['/', '/hb']");
   const headless = py.pyimport("headless");
+  if (!DEMO) await restoreFromServer(headless);
   note("Opening your lessons…");
   shell = headless.start("/data", DEMO, self.location.origin, childName);
   shell.set_push(py.pyimport("pyodide.ffi").create_proxy((name, payload) => {
     postMessage({ event: true, name, payload });
-    if (name === "data" || name === "shell") scheduleSave();
+    if (name === "data" || name === "shell") { scheduleSave(); scheduleUpload(15000); }
   }));
-  if (!DEMO) await installContent();
+  if (!DEMO) { await installContent(); scheduleUpload(5000); }
+}
+
+// ---- the child's records follow the child. The working copy is in this browser; a copy is kept on the server
+// (only while the server's records switch is on, which stays off until the consent notice is approved).
+let uploadTimer = null, syncOff = false, lastSent = "";
+const WEB = { credentials: "same-origin", headers: { "X-CamJr-Web": "1", "content-type": "application/json" } };
+function readNumber(file) { try { return py.FS.analyzePath(file).exists ? Number(new TextDecoder().decode(py.FS.readFile(file))) || 0 : 0; } catch (e) { return 0; } }
+
+async function restoreFromServer(headless) {
+  try {
+    const info = await fetch("/v1/records/snapshot/info", WEB);
+    if (info.status === 403) { syncOff = true; return; }
+    const meta = info.ok ? await info.json() : null;
+    if (!meta || !meta.exists || meta.updated_at <= readNumber("/data/sync_at")) return;
+    note("Getting your progress…");
+    const r = await fetch("/v1/records/snapshot", WEB);
+    if (!r.ok) return;
+    const got = await r.json();
+    if (headless.restore_snapshot("/data", got.data)) { py.FS.writeFile("/data/sync_at", String(got.updated_at)); lastSent = got.data; scheduleSave(); }
+  } catch (e) { console.warn("Your saved progress could not be fetched.", e); }
+}
+
+function scheduleUpload(ms) {
+  if (syncOff || DEMO) return;
+  clearTimeout(uploadTimer);
+  uploadTimer = setTimeout(upload, ms);
+}
+
+async function upload() {
+  if (syncOff || !shell) return;
+  try {
+    const out = JSON.parse(shell.call("snapshot_export", "{}"));
+    if (!out.ok || out.data === lastSent) return;
+    const r = await fetch("/v1/records/snapshot", { ...WEB, method: "PUT", body: JSON.stringify({ data: out.data }) });
+    if (r.status === 403) { syncOff = true; return; }
+    if (!r.ok) return;
+    lastSent = out.data;
+    py.FS.writeFile("/data/sync_at", String((await r.json()).updated_at));
+    scheduleSave();
+  } catch (e) { console.warn("Your progress could not be saved to the server just now.", e); }
 }
 
 // One browser, one child at a time: data kept here for another child is cleared before this child's is used.

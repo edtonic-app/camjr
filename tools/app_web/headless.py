@@ -195,6 +195,85 @@ class Ctx:
             self.on_change(what)
 
 
+# ------------------------------------------------------------------ a copy of the child's records for the server
+# What is copied: the learner database (progress, sessions, marks, mistakes) without the lesson prompts, drafts and
+# event log, the Power Up and practice paper files, and a few settings. What is never copied: the chat.
+SNAP_DROP = ("session_prompts", "session_drafts", "app_events")
+SNAP_FOLDERS = ("villains", "papers")
+SNAP_SETTINGS = ("planner", "wellbeing", "power_sessions", "theme", "level", "lesson_tools", "per_day")
+SNAP_MAX_FILES = 200
+
+
+def export_snapshot(data_dir="/data") -> str:
+    import base64, sqlite3, zlib
+    from pathlib import Path
+    root = Path(data_dir)
+    out = {"v": 1, "db": "", "files": {}, "settings": {}}
+    path = root / "student.db"
+    if path.exists():
+        src = sqlite3.connect(str(path)); mem = sqlite3.connect(":memory:")
+        try:
+            src.backup(mem)
+        finally:
+            src.close()
+        for t in SNAP_DROP:
+            try:
+                mem.execute(f"DELETE FROM {t}")
+            except sqlite3.Error:
+                pass
+        mem.commit(); mem.execute("VACUUM")
+        out["db"] = base64.b64encode(zlib.compress(mem.serialize(), 9)).decode()
+        mem.close()
+    n = 0
+    for folder in SNAP_FOLDERS:
+        for f in sorted((root / folder).glob("*.json")) if (root / folder).is_dir() else []:
+            if n >= SNAP_MAX_FILES:
+                break
+            out["files"][f"{folder}/{f.name}"] = f.read_text(encoding="utf-8")
+            n += 1
+    sf = root / "settings.json"
+    if sf.exists():
+        try:
+            cur = json.loads(sf.read_text(encoding="utf-8"))
+            out["settings"] = {k: cur[k] for k in SNAP_SETTINGS if k in cur}
+        except ValueError:
+            pass
+    return json.dumps(out)
+
+
+def restore_snapshot(data_dir, text) -> bool:
+    """Put a copy made by export_snapshot back. Run before start(): it replaces the learner database."""
+    import base64, zlib
+    from pathlib import Path
+    root = Path(data_dir)
+    snap = json.loads(text)
+    if snap.get("v") != 1:
+        return False
+    root.mkdir(parents=True, exist_ok=True)
+    if snap.get("db"):
+        for ext in ("", "-wal", "-shm"):
+            q = root / ("student.db" + ext)
+            if q.exists():
+                q.unlink()
+        (root / "student.db").write_bytes(zlib.decompress(base64.b64decode(snap["db"])))
+    for rel, body in (snap.get("files") or {}).items():
+        folder, _, name = rel.partition("/")
+        if folder not in SNAP_FOLDERS or "/" in name or ".." in name or not name.endswith(".json"):
+            continue
+        (root / folder).mkdir(exist_ok=True)
+        (root / folder / name).write_text(body, encoding="utf-8")
+    sf = root / "settings.json"
+    cur = {}
+    if sf.exists():
+        try:
+            cur = json.loads(sf.read_text(encoding="utf-8"))
+        except ValueError:
+            cur = {}
+    cur.update({k: v for k, v in (snap.get("settings") or {}).items() if k in SNAP_SETTINGS})
+    sf.write_text(json.dumps(cur), encoding="utf-8")
+    return True
+
+
 class WebBridge(Bridge):
     """Bridge with the window, dialog and thread parts replaced."""
 
@@ -221,6 +300,9 @@ class WebBridge(Bridge):
         title = o.get("title") or o.get("lo_code") or "Lesson"
         self.send("navigate", {"lesson": {"subject": subject, "lo": o.get("lo_code") or str(lo_id), "title": title, "type": session_type or ""}})
         return True
+
+    def api_snapshot_export(self):
+        return export_snapshot(str(self.ctx.db.student_path.parent))
 
     def api_qr(self, text):
         import segno

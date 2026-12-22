@@ -282,3 +282,12 @@ CREATE TABLE IF NOT EXISTS study_session_objectives (
   role        TEXT NOT NULL DEFAULT 'primary',   -- primary, prerequisite, retrieval
   PRIMARY KEY (session_ref, lo_code)
 );
+
+-- A copy of one child's study records for the website, so progress follows the child to another browser (interim, 22 Dec 2026:
+-- the browser keeps the working copy; this is deleted with the child). One row per child, at most 1.5 million characters.
+CREATE TABLE IF NOT EXISTS records_snapshot (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id),
+  data        TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);

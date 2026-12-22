@@ -1,3 +1,4 @@
+window.CAMJR_WEB = true;
 /* The website's stand-in for Qt's web channel, so the app's own screens (app.js and the rest) run unchanged.
    The app's Python brain runs in a background worker (brain-worker.js). bridge.call(method, json, callback) goes
    to it; its events come back through bridge.event.connect(handler). Credits and top-up are answered from the

@@ -129,11 +129,40 @@ try:
         page.screenshot(path=str(SHOTS / "3b-app-study.png"))
         check("no stray 'null' or 'undefined' text in the app", "null" not in page.locator("#page").inner_text() and "undefined" not in page.locator("#page").inner_text())
 
+        # records follow the child: with the server's records switch on, the browser sends a copy; an emptied browser gets it back
+        cur = ctx.request.get(base + "/v1/admin/settings", headers=ASET).json()
+        ctx.request.put(base + "/v1/admin/settings", headers=ASET, data=json.dumps({**cur, "records_enabled": True}))
+        try:
+            page.reload(); page.wait_for_selector("body[data-ready='1']", timeout=120000)
+            page.wait_for_timeout(9000)           # the copy goes up a few seconds after the app opens
+            sent = api("GET", "/v1/records/snapshot/info")["data"]
+            check("the browser sent a copy of the child's records to the server", sent.get("exists") is True and sent.get("size", 0) > 500, sent)
+            fetched = []
+            page.on("request", lambda r: "/v1/records/snapshot" in r.url and r.method == "GET" and fetched.append(r.url))
+            page.evaluate("""async () => { for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }""")
+            page.reload(); page.wait_for_selector("body[data-ready='1']", timeout=120000)
+            check("an emptied browser gets the saved copy back", any(u.endswith("/v1/records/snapshot") for u in fetched), fetched)
+            check("the app still shows the child's name after getting the copy", page.evaluate("S.shell.name") == "Mira")
+        finally:
+            ctx.request.put(base + "/v1/admin/settings", headers=ASET, data=json.dumps({**cur, "records_enabled": False}))
+
+        # screens that ask the server through the app's own code (a signed-in child)
+        bad = []
+        page.on("response", lambda r: r.status >= 400 and "/v1/" in r.url and "/records/" not in r.url and bad.append(f"{r.status} {r.url[-40:]}"))
+        for screen in ("Practice papers", "My progress", "For parents", "Power Up"):
+            page.locator("#side").get_by_text(screen, exact=True).first.click(); page.wait_for_timeout(2500)
+            check(f"{screen} opens for a signed-in child with no server error", not bad and not page.locator(".toast").count(), f"{bad} {page.locator('.toast').all_inner_texts()}")
+            bad.clear()
+        page.screenshot(path=str(SHOTS / "3b2-app-parents.png"))
+
         # a lesson: the real lesson page, driven by the website's adapter
         lesson_errors, missing = [], []
         page.on("console", lambda m: m.type == "error" and lesson_errors.append(m.text))
         page.on("response", lambda r: r.status == 404 and missing.append(r.url))
         paid_balance = api("GET", "/v1/me")["data"]["balance_paise"]
+        page.locator("#side").get_by_text("Study", exact=True).first.click()
+        page.get_by_text("Mathematics", exact=True).first.click()
+        page.locator("tr", has_text="Index laws").first.wait_for()
         page.locator("tr", has_text="Index laws").get_by_role("button", name="Open").click()
         page.wait_for_timeout(1500); page.screenshot(path=str(SHOTS / "3c-topic.png"))
         page.get_by_role("button", name="Start learning →").click()

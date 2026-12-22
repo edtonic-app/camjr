@@ -1807,6 +1807,7 @@ function recordsDeleteStatements(env, accountId) {
     env.DB.prepare('DELETE FROM study_session_objectives WHERE session_ref IN (SELECT ref FROM study_sessions WHERE account_id = ?)').bind(accountId),
     env.DB.prepare('DELETE FROM study_sessions WHERE account_id = ?').bind(accountId),
     env.DB.prepare('DELETE FROM lo_progress WHERE account_id = ?').bind(accountId),
+    env.DB.prepare('DELETE FROM records_snapshot WHERE account_id = ?').bind(accountId),
   ];
 }
 
@@ -1943,8 +1944,36 @@ async function recordsSessionList(request, env) {
   return reply({ sessions: results.map((r) => sessionView(r, null)) });
 }
 
+// The website keeps the child's working copy in the browser and sends a copy here, so progress follows the child.
+const MAX_SNAPSHOT = 1500000;      // characters (one D1 row may hold up to 2 MB)
+async function recordsSnapshotInfo(request, env) {
+  const acc = await recordsAccount(request, env);
+  const row = await env.DB.prepare('SELECT size, updated_at FROM records_snapshot WHERE account_id = ?').bind(acc.id).first();
+  return reply(row ? { exists: true, size: row.size, updated_at: row.updated_at } : { exists: false });
+}
+async function recordsSnapshotGet(request, env) {
+  const acc = await recordsAccount(request, env);
+  const row = await env.DB.prepare('SELECT data, updated_at FROM records_snapshot WHERE account_id = ?').bind(acc.id).first();
+  if (!row) throw new HttpError(404, 'no_snapshot', 'No saved copy yet.');
+  return reply({ updated_at: row.updated_at, data: row.data });
+}
+async function recordsSnapshotPut(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  if (typeof body.data !== 'string' || !body.data.length) throw bad('Send the copy as text.');
+  if (body.data.length > MAX_SNAPSHOT) throw new HttpError(413, 'too_large', 'The saved copy is too large.');
+  if (!/^[A-Za-z0-9+/=_\-{}\[\]":,. ]+$/.test(body.data.slice(0, 200))) throw bad('That is not a copy this server knows.');
+  const t = now();
+  await env.DB.prepare('INSERT INTO records_snapshot (account_id, data, size, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (account_id) DO UPDATE SET data=?2, size=?3, updated_at=?4')
+    .bind(acc.id, body.data, body.data.length, t).run();
+  return reply({ ok: true, updated_at: t });
+}
+
 async function recordsRoutes(request, env, path) {
   const m = request.method;
+  if (path === '/v1/records/snapshot/info' && m === 'GET') return await recordsSnapshotInfo(request, env);
+  if (path === '/v1/records/snapshot' && m === 'GET') return await recordsSnapshotGet(request, env);
+  if (path === '/v1/records/snapshot' && m === 'PUT') return await recordsSnapshotPut(request, env);
   if (path === '/v1/records/progress' && m === 'GET') return await recordsProgressGet(request, env);
   if (path === '/v1/records/progress' && m === 'POST') return await recordsProgressPut(request, env);
   if (path === '/v1/records/sessions' && m === 'GET') return await recordsSessionList(request, env);
