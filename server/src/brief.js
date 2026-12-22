@@ -136,6 +136,8 @@ function prereqLines(objs, req) {
 // ------------------------------------------------------------------ one path (14 Dec 2026)
 export const LEVELS = ['Remember', 'Understand', 'Apply', 'Analyse', 'Evaluate', 'Create'];
 export const DEFAULT_TOP = 'Analyse';
+// A lesson has no finish line: the learner decides when to stop (22 Dec 2026: the tutor stopped asking once the top level was reached).
+const TOP_NOT_THE_END = 'This is the highest level of question to set, not a finish line. When they reach it, keep going with fresh questions at that level (new situations, mixed with earlier ideas of this topic). Never wrap up, summarise the lesson or suggest stopping unless they ask to stop.';
 export const NOTE_HEAD = '[CamJr to the tutor. The learner did not write this and cannot see it.]';
 
 export const ONE_LAYOUT = [
@@ -149,6 +151,7 @@ export const ONE_LAYOUT = [
   'notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).',
   'Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.',
   'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. Write powers with raised figures (4⁻¹, 3⁵), never with ^.',
+  'There is always a question on the page unless the state is finished. A lesson has no end of its own.',
   'state: open = they still have to answer; solved = just got it right; shown = you wrote the full solution; finished = only when they ask to stop, or a Power Up mistake is cracked.',
   'heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.',
   'Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).',
@@ -211,7 +214,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
   if (!req.powerUp) topic.push(tagged('levels', [r.levels]));
   for (const o of objs) {
     const t = (parts.topics || {})[o.lo_code] || {};
-    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}.`);
+    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}. ${TOP_NOT_THE_END}`);
     const notes = String(t.notes || '').trim();
     if (notes) topic.push(notes);
     if (String(t.add || '').trim()) topic.push(tagged('owner_additions', [r.additions_head, String(t.add).trim()]));

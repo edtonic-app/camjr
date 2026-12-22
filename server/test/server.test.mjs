@@ -1303,6 +1303,8 @@ test('lesson notes: their own publish, the owner\'s additions and level, and und
   await ldb.prepare('DELETE FROM topic_history').run();
   const a = await child('NT1');
   assert.ok(system(await a.send()).includes('Highest level for M2.1: Analyse.'));
+  assert.ok(system(await a.send()).includes('not a finish line'));                       // the top level is not the end of a lesson
+  assert.ok(system(await a.send()).includes('A lesson has no end of its own.'));
   assert.equal((await admin('instructions')).data.topics_undo, false);
   assert.equal((await admin('topics/undo', 'POST', {})).status, 409);
   assert.equal((await admin('topics', 'PUT', { topics: [{ lo_code: 'M2.1', notes: '<lesson_notes>\nFIRST-NOTES\n</lesson_notes>', mark: 'm1' }] })).status, 200);
