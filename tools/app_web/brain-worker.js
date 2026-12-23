@@ -123,5 +123,6 @@ onmessage = async (m) => {
   try { reply = shell ? shell.call(method, args || "{}") : JSON.stringify({ ok: false, error: "CamJr did not start." }); }
   catch (e) { reply = JSON.stringify({ ok: false, error: String((e && e.message) || e) }); }
   postMessage({ id, reply });
-  try { if (shell) shell.run_deferred(); } catch (e) { console.error(e); }      // background work the call started
+  // background work the call started, one piece at a time, so other calls (how far is the paper?) are answered in between
+  try { while (shell && shell.run_one()) await new Promise((r) => setTimeout(r, 0)); } catch (e) { console.error(e); }
 };

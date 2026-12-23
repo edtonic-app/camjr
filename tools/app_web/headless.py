@@ -75,18 +75,31 @@ class _InlineThread:
     def is_alive(self): return False
 
 
+def run_one() -> bool:
+    """Run one piece of queued work. True while more is waiting. The page calls this between messages, so a screen
+    that asks "how far is it?" is answered between the pieces instead of after the whole paper is written."""
+    if not _later:
+        return False
+    fn, a, k = _later.pop(0)
+    try:
+        fn(*a, **k)
+    except Exception as exc:  # noqa: BLE001 - the screen already has its reply
+        from app.logging_setup import log_error
+        log_error("Background work failed", exc)
+    return bool(_later)
+
+
 def run_deferred() -> int:
-    """Run what was queued, including what that work queues in turn. One failure does not stop the rest."""
+    """Run everything queued, including what that work queues in turn (used by the tests)."""
     n = 0
     while _later:
-        fn, a, k = _later.pop(0)
         n += 1
-        try:
-            fn(*a, **k)
-        except Exception as exc:  # noqa: BLE001 - the screen already has its reply
-            from app.logging_setup import log_error
-            log_error("Background work failed", exc)
+        run_one()
     return n
+
+
+class _MoreToDo(Exception):
+    """A piece of background work finished one step and asks to be run again."""
 
 
 class _Mod(types.ModuleType):
@@ -306,6 +319,60 @@ class WebBridge(Bridge):
 
     def run_deferred(self) -> int:
         return run_deferred()
+
+    def run_one(self) -> bool:
+        return run_one()
+
+    # A practice paper is written a batch at a time; between batches the page can ask how far it is.
+    def _qp_start(self, key, job, work, tag=""):
+        from app.core import papers
+        from app.premium.client import PremiumError
+        from app.logging_setup import log_error
+        busy = self.__dict__.setdefault("_qp_busy", set())
+        if (key, job, tag) in busy:
+            return
+        busy.add((key, job, tag))
+
+        def step():
+            error = ""
+            try:
+                work()
+            except _MoreToDo:
+                _defer(step)
+                return
+            except papers.Stopped:
+                pass
+            except PremiumError as exc:
+                error = "Your credits are used up. Top up and press Try again. Nothing you typed is lost." if exc.code == "no_credits" else str(exc)
+            except papers.BadReply:
+                error = "Some questions didn't come out right. Press Try again." if job == "write" else "The marking didn't come out right. Press Try again. Your answers are safe."
+            except Exception as exc:  # noqa: BLE001
+                log_error(f"Generate QP: {job} failed", exc)
+                error = "That didn't work just now. Press Try again. Nothing you typed is lost."
+            busy.discard((key, job, tag))
+            self._qp_emit({"key": key, "job": job, "error": error, "finished": True})
+        _defer(step)
+
+    def _qp_resume(self, p):
+        from app.core import papers
+        from app.premium.client import client_for
+        if not p:
+            return
+        paths, key = self.ctx.db.paths, p["key"]
+        hold = p.get("hold") or ""
+        send = lambda *a: client_for(self.ctx).send(*a, **({"hold_id": hold} if hold else {}))  # noqa: E731
+
+        def changed():
+            self._qp_emit({"key": key, "job": "write"})
+            raise _MoreToDo()           # one batch written: let the page ask how far it is, then carry on
+
+        def mark():
+            papers.mark_paper(send, paths, key)
+            self._qp_release(hold)
+        if p["status"] == "sitting" and any(q is None for q in p["questions"]):
+            self._qp_start(key, "write", lambda: papers.write_paper(send, paths, key, changed))
+        elif p["status"] == "marking":
+            self._qp_start(key, "mark", mark)
 
     # events go to JavaScript
     def set_push(self, fn) -> None:
