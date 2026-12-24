@@ -687,7 +687,11 @@ class Bridge(QObject):
                 raise Notice(str(again)) from None
             if balance < need * 100:
                 raise Notice(f"This paper needs about {need} credits and you have {balance / 100:.0f}. Ask for a top-up first.") from None
-        p = papers.create(paths, bp, tutor_level(self.ctx.settings), hold=hold)
+        try:
+            p = papers.create(paths, bp, tutor_level(self.ctx.settings), hold=hold)
+        except Exception:
+            self._qp_release(hold)          # no paper was made, so nothing may stay kept aside
+            raise
         self._qp_resume(p)
         return papers.public(p)
 

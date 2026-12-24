@@ -50,7 +50,7 @@ WHATS_NEW = {
     ],
     "0.65.0": [
         "For parents is now about credit and account. It shows your credit, a Recharge button with amounts, and what each top-up bought: credit used, answers practised and topics she can use.",
-        "You choose the AI tutor level there too, and can hide it from Asha's menu. Hidden, she cannot change it.",
+        "You choose the AI tutor level there too, and can hide it from your child's menu. Hidden, they cannot change it.",
         "See every charge opens the full Credit usage page, and Session history is one button away. Progress is in My progress.",
     ],
     "0.64.3": [

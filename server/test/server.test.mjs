@@ -263,6 +263,31 @@ test('credits kept aside for a practice paper can only be used by that paper (0.
   await setModels();
 });
 
+test('a hold no paper owns any more can be released, keeping the named ones', async () => {
+  const a = await enroll(hex('win-orphan'), hex('board-orphan'));
+  const b = await enroll(hex('win-orphan2'), hex('board-orphan2'));
+  const token = a.data.token;
+  const hold = async (t, paise) => (await call('/v1/holds', { method: 'POST', token: t, body: { paise } })).data.id;
+  const kept = await hold(token, 2000);
+  await hold(token, 3000);
+  await hold(b.data.token, 1000);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 5000);
+  assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { keep: [kept] } })).status, 200);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 2000);
+  assert.equal((await call('/v1/me', { token: b.data.token })).data.held_paise, 1000);   // another account is untouched
+  assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } })).status, 200);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 0);
+  // Another computer of the same child keeps its paper's credits, until it is signed out.
+  const pc = await call('/v1/parent/link', { method: 'POST', token: a.data.parent, body: { student: a.data.account, win: hex('win-second'), board: hex('board-second'), label: 'Second PC' } });
+  await hold(pc.data.token, 700);
+  await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } });
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 700);
+  const second = (await call('/v1/parent/me', { token: a.data.parent })).data.students[0].computers.find((c) => c.label === 'Second PC');
+  await call('/v1/parent/unlink', { method: 'POST', token: a.data.parent, body: { link: second.id } });
+  await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } });
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 0);
+});
+
 test('each subject has its own model in each level; the subject must be given', async () => {
   const s = (await call('/v1/admin/settings', { admin: ADMIN })).data;
   assert.deepEqual(s.levels.map((l) => [l.id, l.name]), [['lite', 'Lite'], ['standard', 'Standard'], ['premium', 'Premium']]);
@@ -1303,6 +1328,8 @@ test('lesson notes: their own publish, the owner\'s additions and level, and und
   await ldb.prepare('DELETE FROM topic_history').run();
   const a = await child('NT1');
   assert.ok(system(await a.send()).includes('Highest level for M2.1: Analyse.'));
+  assert.ok(system(await a.send()).includes('not a finish line'));                       // the top level is not the end of a lesson
+  assert.ok(system(await a.send()).includes('A lesson has no end of its own.'));
   assert.equal((await admin('instructions')).data.topics_undo, false);
   assert.equal((await admin('topics/undo', 'POST', {})).status, 409);
   assert.equal((await admin('topics', 'PUT', { topics: [{ lo_code: 'M2.1', notes: '<lesson_notes>\nFIRST-NOTES\n</lesson_notes>', mark: 'm1' }] })).status, 200);
@@ -1711,12 +1738,26 @@ test('records on the server: switched off by default, then progress and study se
     assert.equal((await call(`/v1/records/sessions/${ref}`, { method: 'POST', token, body: { status: 'done' } })).status, 400);
     // a typed question or reply is never part of what is kept
     assert.equal(JSON.stringify((await call('/v1/records/sessions', { token })).data).includes('question'), false);
+    // the website's saved copy of a child's records: put, info, get; private to the child; size limit; deleted on withdrawal
+    const snap = (tok, method, body, tail = '') => call(`/v1/records/snapshot${tail}`, { method, token: tok, body });
+    assert.equal((await snap(token, 'GET', undefined, '/info')).data.exists, false);
+    assert.equal((await snap(token, 'GET')).status, 404);
+    assert.equal((await snap(token, 'PUT', { data: 'eJzLSM3JyQcABiwCFQ==' })).status, 200);
+    assert.equal((await snap(token, 'PUT', { data: '' })).status, 400);
+    assert.equal((await snap(token, 'PUT', { data: 'A'.repeat(1500001) })).status, 413);
+    assert.equal((await snap(token, 'PUT', { data: '<script>' })).status, 400);
+    const info = (await snap(token, 'GET', undefined, '/info')).data;
+    assert.equal(info.exists, true);
+    assert.equal(info.size, 20);
+    assert.equal((await snap(token, 'GET')).data.data, 'eJzLSM3JyQcABiwCFQ==');
+    assert.equal((await snap(g.data.token, 'GET')).status, 404);                                  // another child has none
     // taking consent back deletes all of it, and only that child's
     await put(g.data.token, [{ lo_code: 'MATH.5.5' }]);
     assert.equal((await call('/v1/parent/withdraw', { method: 'POST', token: parent, body: { student: account } })).status, 200);
     const db = await mf.getD1Database('DB');
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM lo_progress WHERE account_id = ?').bind(account).first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_sessions WHERE account_id = ?').bind(account).first()).n, 0);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM records_snapshot WHERE account_id = ?').bind(account).first()).n, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM study_session_objectives WHERE session_ref = ?').bind(ref).first()).n, 0);
     assert.equal((await call('/v1/records/progress', { token: g.data.token })).data.progress.length, 1);
   } finally {

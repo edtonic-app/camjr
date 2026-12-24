@@ -420,8 +420,9 @@ async function me(request, env) {
   const levels = publicLevels(settings).map((p) => ({ ...p, models: Object.fromEntries(
     p.subjects.map((s) => [s, modelFor(settings.levels.find((l) => l.id === p.id), s)])) }));
   const blocked = await isBlocked(env.DB, acc.id);
+  const held = await keptAside(env.DB, acc.id);
   watch.mark('state');
-  return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results, topups,
+  return reply({ account: acc.id, balance_paise: acc.balance, held_paise: held, levels, recent: recent.results, topups,
     blocked, topup: topupInfo(settings, env),
     progress: { suggest: settings.progress_suggest, auto: settings.progress_auto, level_min: settings.level_min,
       level_pass: settings.level_pass, level_keep: settings.level_keep, level_half_days: settings.level_half_days },
@@ -664,7 +665,19 @@ async function paperHold(request, env, release) {
   const acc = await accountFromRequest(request, env);
   const body = await readJson(request);
   if (release) {
-    await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
+    if (Array.isArray(body.keep)) {
+      // The website names the holds of the papers it still has. It may drop only holds made by this browser, by a
+      // computer or browser since signed out, or from before holds were marked with who made them; a paper being
+      // written on another computer of the same account keeps its credits.
+      const keep = body.keep.filter((x) => typeof x === 'string').slice(0, 20);
+      const not = keep.length ? ` AND id NOT IN (${keep.map(() => '?').join(',')})` : '';
+      const mine = (acc.link_id || 'acct') + '.%';
+      await env.DB.prepare(`DELETE FROM paper_holds WHERE account_id = ?${not} AND (id NOT LIKE '%.%' OR id LIKE ?
+          OR EXISTS (SELECT 1 FROM links l WHERE l.removed_at IS NOT NULL AND paper_holds.id LIKE l.id || '.%'))`)
+        .bind(acc.id, ...keep, mine).run();
+    } else {
+      await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
+    }
     return reply({ ok: true });
   }
   await requireActive(env.DB, acc);
@@ -672,7 +685,7 @@ async function paperHold(request, env, release) {
   const paise = body.paise;
   if (!Number.isInteger(paise) || paise < 1 || paise > 1000000) throw new HttpError(400, 'bad_amount', 'Say how many paise to keep aside.');
   const t = now();
-  const id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const id = (acc.link_id || 'acct') + '.' + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
   await env.DB.prepare('DELETE FROM paper_holds WHERE account_id = ? AND created_at <= ?').bind(acc.id, t - HOLD_DAYS * 86400).run();
   // One statement, so two papers started at once cannot both take the same credits.
   const done = await env.DB.prepare(`INSERT INTO paper_holds (id, account_id, left, created_at)
@@ -1807,6 +1820,7 @@ function recordsDeleteStatements(env, accountId) {
     env.DB.prepare('DELETE FROM study_session_objectives WHERE session_ref IN (SELECT ref FROM study_sessions WHERE account_id = ?)').bind(accountId),
     env.DB.prepare('DELETE FROM study_sessions WHERE account_id = ?').bind(accountId),
     env.DB.prepare('DELETE FROM lo_progress WHERE account_id = ?').bind(accountId),
+    env.DB.prepare('DELETE FROM records_snapshot WHERE account_id = ?').bind(accountId),
   ];
 }
 
@@ -1943,8 +1957,36 @@ async function recordsSessionList(request, env) {
   return reply({ sessions: results.map((r) => sessionView(r, null)) });
 }
 
+// The website keeps the child's working copy in the browser and sends a copy here, so progress follows the child.
+const MAX_SNAPSHOT = 1500000;      // characters (one D1 row may hold up to 2 MB)
+async function recordsSnapshotInfo(request, env) {
+  const acc = await recordsAccount(request, env);
+  const row = await env.DB.prepare('SELECT size, updated_at FROM records_snapshot WHERE account_id = ?').bind(acc.id).first();
+  return reply(row ? { exists: true, size: row.size, updated_at: row.updated_at } : { exists: false });
+}
+async function recordsSnapshotGet(request, env) {
+  const acc = await recordsAccount(request, env);
+  const row = await env.DB.prepare('SELECT data, updated_at FROM records_snapshot WHERE account_id = ?').bind(acc.id).first();
+  if (!row) throw new HttpError(404, 'no_snapshot', 'No saved copy yet.');
+  return reply({ updated_at: row.updated_at, data: row.data });
+}
+async function recordsSnapshotPut(request, env) {
+  const acc = await recordsAccount(request, env);
+  const body = await readJson(request);
+  if (typeof body.data !== 'string' || !body.data.length) throw bad('Send the copy as text.');
+  if (body.data.length > MAX_SNAPSHOT) throw new HttpError(413, 'too_large', 'The saved copy is too large.');
+  if (!/^[A-Za-z0-9+/=_\-{}\[\]":,. ]+$/.test(body.data.slice(0, 200))) throw bad('That is not a copy this server knows.');
+  const t = now();
+  await env.DB.prepare('INSERT INTO records_snapshot (account_id, data, size, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (account_id) DO UPDATE SET data=?2, size=?3, updated_at=?4')
+    .bind(acc.id, body.data, body.data.length, t).run();
+  return reply({ ok: true, updated_at: t });
+}
+
 async function recordsRoutes(request, env, path) {
   const m = request.method;
+  if (path === '/v1/records/snapshot/info' && m === 'GET') return await recordsSnapshotInfo(request, env);
+  if (path === '/v1/records/snapshot' && m === 'GET') return await recordsSnapshotGet(request, env);
+  if (path === '/v1/records/snapshot' && m === 'PUT') return await recordsSnapshotPut(request, env);
   if (path === '/v1/records/progress' && m === 'GET') return await recordsProgressGet(request, env);
   if (path === '/v1/records/progress' && m === 'POST') return await recordsProgressPut(request, env);
   if (path === '/v1/records/sessions' && m === 'GET') return await recordsSessionList(request, env);

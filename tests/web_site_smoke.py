@@ -129,11 +129,43 @@ try:
         page.screenshot(path=str(SHOTS / "3b-app-study.png"))
         check("no stray 'null' or 'undefined' text in the app", "null" not in page.locator("#page").inner_text() and "undefined" not in page.locator("#page").inner_text())
 
+        # records follow the child: with the server's records switch on, the browser sends a copy; an emptied browser gets it back
+        cur = ctx.request.get(base + "/v1/admin/settings", headers=ASET).json()
+        ctx.request.put(base + "/v1/admin/settings", headers=ASET, data=json.dumps({**cur, "records_enabled": True}))
+        try:
+            page.reload(); page.wait_for_selector("body[data-ready='1']", timeout=120000)
+            page.wait_for_timeout(9000)           # the copy goes up a few seconds after the app opens
+            sent = api("GET", "/v1/records/snapshot/info")["data"]
+            check("the browser sent a copy of the child's records to the server", sent.get("exists") is True and sent.get("size", 0) > 500, sent)
+            fetched = []
+            page.on("request", lambda r: "/v1/records/snapshot" in r.url and r.method == "GET" and fetched.append(r.url))
+            page.evaluate("""async () => { for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }""")
+            page.reload(); page.wait_for_selector("body[data-ready='1']", timeout=120000)
+            check("an emptied browser gets the saved copy back", any(u.endswith("/v1/records/snapshot") for u in fetched), fetched)
+            check("the app still shows the child's name after getting the copy", page.evaluate("S.shell.name") == "Mira")
+        finally:
+            ctx.request.put(base + "/v1/admin/settings", headers=ASET, data=json.dumps({**cur, "records_enabled": False}))
+
+        # screens that ask the server through the app's own code (a signed-in child)
+        bad = []
+        page.on("response", lambda r: r.status >= 400 and "/v1/" in r.url and "/records/" not in r.url and bad.append(f"{r.status} {r.url[-40:]}"))
+        for screen in ("Practice papers", "My progress", "For parents", "Power Up"):
+            page.locator("#side").get_by_text(screen, exact=True).first.click(); page.wait_for_timeout(2500)
+            check(f"{screen} opens for a signed-in child with no server error", not bad and not page.locator(".toast").count(), f"{bad} {page.locator('.toast').all_inner_texts()}")
+            bad.clear()
+        page.screenshot(path=str(SHOTS / "3b2-app-parents.png"))
+        page.locator("#side").get_by_text("Practice papers", exact=True).first.click(); page.wait_for_timeout(2000)
+        page.get_by_role("button", name="English").first.click(); page.get_by_role("button", name="Paper 1").first.click()
+        page.screenshot(path=str(SHOTS / "3b3-papers.png"))
+
         # a lesson: the real lesson page, driven by the website's adapter
         lesson_errors, missing = [], []
         page.on("console", lambda m: m.type == "error" and lesson_errors.append(m.text))
         page.on("response", lambda r: r.status == 404 and missing.append(r.url))
         paid_balance = api("GET", "/v1/me")["data"]["balance_paise"]
+        page.locator("#side").get_by_text("Study", exact=True).first.click()
+        page.get_by_text("Mathematics", exact=True).first.click()
+        page.locator("tr", has_text="Index laws").first.wait_for()
         page.locator("tr", has_text="Index laws").get_by_role("button", name="Open").click()
         page.wait_for_timeout(1500); page.screenshot(path=str(SHOTS / "3c-topic.png"))
         page.get_by_role("button", name="Start learning →").click()
@@ -150,16 +182,38 @@ try:
         check("the lesson page's security rules held (no blocked-by-policy errors)", not [e for e in lesson_errors if "Content Security Policy" in e and "meta" not in e], str(lesson_errors))
         check("the lesson page found every file it asked for", not missing, str(missing))
         check("the lesson charged the child's credit", 0 <= api("GET", "/v1/me")["data"]["balance_paise"] < paid_balance)
-        page.goto(base + "/")   # what the lesson's Exit does
+        page.locator("#answer").fill("7"); page.locator("#send").click()
+        page.wait_for_timeout(5000)
+        before = api("GET", "/v1/me")["data"]["balance_paise"]
+        page.reload(); page.locator("#sheet", has_text="What is 3 + 4?").wait_for(timeout=30000); page.wait_for_timeout(1500)
+        check("reloading the lesson keeps the chat and charges nothing", api("GET", "/v1/me")["data"]["balance_paise"] == before
+              and page.evaluate("window.lessonState.messages.length") >= 4)
+        page.locator("#later").click()   # the lesson's Exit
         page.wait_for_url("**/app/**")
         page.wait_for_selector("body[data-ready='1']", timeout=120000)
         check("leaving a lesson opens the child's app, not the parent's page", page.locator("#side").is_visible() and page.evaluate("S.shell.name") == "Mira")
+        page.wait_for_timeout(2000)
+        check("the lesson was saved into the child's records", page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('camjr_saved_')).length") == 0)
+        page.locator("#side").get_by_text("My progress", exact=True).first.click(); page.wait_for_timeout(2500)
+        check("My progress shows the answer waiting to be checked", "waiting to be checked" in page.locator("#page").inner_text(), page.locator("#page").inner_text()[:200])
+        page.screenshot(path=str(SHOTS / "4b-progress-waiting.png"))
+        check("no parent sign-in or sign-out links float over the app", page.locator("#web-account").count() == 0)
+        page.locator("#side").get_by_text("For parents", exact=True).first.click(); page.wait_for_timeout(2500)
+        t = page.locator("#page").inner_text()
+        check("For parents uses the child's own name", "Mira's menu" in t and "Asha" not in t, t[:400])
+        check("For parents does not push taking back consent", "consent" not in t.lower(), t[:400])
+        page.screenshot(path=str(SHOTS / "4c-parents.png"))
+        page.locator("#side").get_by_text("Help", exact=True).first.click(); page.wait_for_timeout(1500)
+        page.locator("[data-video=student]").click(); page.locator("video").wait_for()
+        page.wait_for_timeout(4000)
+        check("the help video loads in the page", page.evaluate("document.querySelector('video').readyState") >= 1 and not page.locator(".toast").count(), page.evaluate("[document.querySelector('video').readyState, String(document.querySelector('video').error && document.querySelector('video').error.code)]"))
+        page.screenshot(path=str(SHOTS / "4d-video.png"))
+        page.get_by_role("button", name="Close").click()
         check("the parent's sign-in ended when the child was linked", "camjr_parent" not in {c["name"] for c in ctx.cookies() if c["value"]})
         page.screenshot(path=str(SHOTS / "4-app-after-lesson.png"))
 
         # a parent can sign in again on that browser, and sign out again
-        page.get_by_role("button", name="A parent: sign in").click()
-        page.locator("h1", has_text="Who is studying?").wait_for()
+        parent_in()
         page.get_by_role("button", name="Sign out").click()
         page.wait_for_url("**/app/**")
         page.wait_for_selector("body[data-ready='1']", timeout=120000)
@@ -169,8 +223,7 @@ try:
         other = browser.new_context(); op = other.new_page(); op.goto(base + "/"); op.locator("h1", has_text="Sign in").wait_for()
         check("a different browser is signed out", op.locator("h1").inner_text() == "Sign in")
         # the parent removes the browser: the child is signed out at once
-        page.get_by_role("button", name="A parent: sign in").click()
-        page.locator("h1", has_text="Who is studying?").wait_for()
+        parent_in()
         me = api("GET", "/v1/parent/me")["data"]
         mine = next(s for s in me["students"] if s["account"] == mira)["computers"]
         check("the parent's list shows the browser", any(c["label"] == "Web browser" for c in mine))
@@ -233,7 +286,8 @@ try:
             raise
         side = page.locator("#side").inner_text()
         check("the app shows Kavya, not the child who used this browser before", page.evaluate("S.shell.name") == "Kavya", page.evaluate("S.shell.name"))
-        page.get_by_role("button", name="Sign out of this browser").click()
+        page.locator("#side").get_by_text("For parents", exact=True).first.click()
+        page.locator("[data-setting=web_signout]").click()
         page.locator("h1", has_text="Sign in").wait_for(timeout=10000)   # the parent was signed out when the child was linked
         check("the child signs out of this browser: it is no longer linked", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
         parent_in()
@@ -241,27 +295,26 @@ try:
         page.wait_for_url("**/app/**")
         switch(False)
 
-        # take back consent: available even while the switch is off
+        # withdrawing consent: possible, but only inside Account settings
         parent_in()
+        kt = page.locator("ul.kids").inner_text().lower()
+        check("the child list does not offer to take back consent", "take back" not in kt and "withdraw" not in kt, kt)
+        page.screenshot(path=str(SHOTS / "9b-who.png"))
+        page.get_by_role("button", name="Account settings").click()
         kav = page.locator(".kid", has_text="Kavya")
-        check("a child with consent has a Take back consent button, even with the switch off", kav.get_by_role("button", name="Take back consent").count() == 1)
-        check("a child without consent does not", page.locator(".kid", has_text="Ravi").get_by_role("button", name="Take back consent").count() == 0)
-        kav.get_by_role("button", name="Take back consent").click()
+        check("Account settings offers it for a child with consent", kav.get_by_role("button", name="Delete profile and withdraw consent").count() == 1)
+        check("and not for a child without", page.locator(".kid", has_text="Ravi").count() == 0)
+        page.screenshot(path=str(SHOTS / "10a-settings.png"))
+        kav.get_by_role("button", name="Delete profile and withdraw consent").click()
         page.locator("h1", has_text="Take back consent for Kavya?").wait_for()
         text = page.locator("#view").inner_text()
         check("it says what is deleted and what is kept", "profile" in text and "payment and credit records" in text and "cannot be undone" in text)
-        page.screenshot(path=str(SHOTS / "10-take-back.png"))
-        page.get_by_role("button", name="Keep consent and go back").click()
-        page.locator("h1", has_text="Who is studying?").wait_for()
-        check("going back changes nothing", page.locator(".kid", has_text="Kavya").count() == 1)
-        page.locator(".kid", has_text="Kavya").get_by_role("button", name="Take back consent").click()
         page.get_by_role("button", name="Take back consent for Kavya").click()
         page.locator("h1", has_text="Consent taken back").wait_for()
-        page.screenshot(path=str(SHOTS / "11-taken-back.png"))
         check("the browser Kavya was studying on is signed out", api("GET", "/v1/web/hello")["data"]["state"] != "linked")
         page.get_by_role("button", name="Back").click()
         page.locator("h1", has_text="Who is studying?").wait_for()
-        check("Kavya is gone from the list", page.locator(".kid", has_text="Kavya").count() == 0, page.locator("#view").inner_text()[:200])
+        check("Kavya is gone from the list", page.locator(".kid", has_text="Kavya").count() == 0)
 
         noise = [p for p in problems if "status of 401" not in p and "status of 403" not in p]   # the two refusals this test makes on purpose
         check("no console errors or policy violations", not noise, "; ".join(noise)[:300] + " 404s: " + str(missing))

@@ -23,6 +23,28 @@ class _Any:
     def emit(self, *a, **k): pass
 
 
+class _Signal:
+    """A Qt signal: what is connected runs when it is emitted (right away; there is only one thread here)."""
+    def __init__(self, *a, **k): self._name = None
+    def __set_name__(self, owner, name): self._name = "_signal_" + name
+    def __get__(self, obj, owner=None):
+        if obj is None:
+            return self
+        bound = obj.__dict__.get(self._name)
+        if bound is None:
+            bound = obj.__dict__[self._name] = _BoundSignal()
+        return bound
+
+
+class _BoundSignal:
+    def __init__(self): self._slots = []
+    def connect(self, fn, *a, **k): self._slots.append(fn)
+    def disconnect(self, *a, **k): self._slots.clear()
+    def emit(self, *a):
+        for fn in list(self._slots):
+            fn(*a)
+
+
 class _QObject:
     def __init__(self, *a, **k): pass
 
@@ -53,25 +75,38 @@ class _InlineThread:
     def is_alive(self): return False
 
 
+def run_one() -> bool:
+    """Run one piece of queued work. True while more is waiting. The page calls this between messages, so a screen
+    that asks "how far is it?" is answered between the pieces instead of after the whole paper is written."""
+    if not _later:
+        return False
+    fn, a, k = _later.pop(0)
+    try:
+        fn(*a, **k)
+    except Exception as exc:  # noqa: BLE001 - the screen already has its reply
+        from app.logging_setup import log_error
+        log_error("Background work failed", exc)
+    return bool(_later)
+
+
 def run_deferred() -> int:
-    """Run what was queued, including what that work queues in turn. One failure does not stop the rest."""
+    """Run everything queued, including what that work queues in turn (used by the tests)."""
     n = 0
     while _later:
-        fn, a, k = _later.pop(0)
         n += 1
-        try:
-            fn(*a, **k)
-        except Exception as exc:  # noqa: BLE001 - the screen already has its reply
-            from app.logging_setup import log_error
-            log_error("Background work failed", exc)
+        run_one()
     return n
+
+
+class _MoreToDo(Exception):
+    """A piece of background work finished one step and asks to be run again."""
 
 
 class _Mod(types.ModuleType):
     def __getattr__(self, name):
         if name == "QTimer": return _QTimer
         if name == "QObject": return _QObject
-        if name == "Signal": return lambda *a, **k: _Any()
+        if name == "Signal": return _Signal
         if name == "Slot": return lambda *a, **k: (lambda f: f)
         if name.startswith("__"): raise AttributeError(name)
         return _Any
@@ -136,7 +171,7 @@ def _xhr_open(req, timeout=None):
     return _Reply(text.encode("utf-8"), status)
 
 
-def install_web_client(origin: str) -> None:
+def install_web_client(origin: str, name: str = "") -> None:
     from app.premium import client as pc
 
     class WebClient(pc.PremiumClient):
@@ -145,8 +180,8 @@ def install_web_client(origin: str) -> None:
             super().__init__(origin, Path("/data/premium.json"), "web", opener=_xhr_open, hashes={"web": "1"})
 
         def is_linked(self): return True
-        def saved_account(self): return "web"
-        def student_name(self): return ""
+        def saved_account(self): return name or "your child"
+        def student_name(self): return name
         def _authed(self, method, path, body=None): return self._call(method, path, body, None)
 
     pc.client_for = lambda ctx: WebClient()
@@ -158,6 +193,7 @@ class _Page:
 
 class Window:
     """What Bridge reads from the Windows main window; nothing here draws anything."""
+    bridge = None
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -166,6 +202,16 @@ class Window:
         self.updating_progress = False
         self.web_ready = False
         self.pages = {"session": _Page()}
+
+    # The two ways the app's own code opens a lesson. On the website the lesson is its own page (/study/).
+    def start_session(self, subject: str, lo_id: int, session_type: str | None, fresh: bool = False):
+        from app.core import sessions
+        paused = None if fresh else sessions.open_session_for(self.ctx.db, lo_id, session_type)
+        self.bridge.open_lesson(paused if paused is not None else self.bridge.new_lesson(subject, lo_id, session_type))
+
+    def show_page(self, key: str, args=None):
+        if key == "session" and (args or {}).get("resume"):
+            self.bridge.open_lesson(int(args["resume"]))
 
 
 class Ctx:
@@ -195,6 +241,85 @@ class Ctx:
             self.on_change(what)
 
 
+# ------------------------------------------------------------------ a copy of the child's records for the server
+# What is copied: the learner database (progress, sessions, marks, mistakes) without the lesson prompts, drafts and
+# event log, the Power Up and practice paper files, and a few settings. What is never copied: the chat.
+SNAP_DROP = ("session_prompts", "session_drafts", "app_events")
+SNAP_FOLDERS = ("villains", "papers")
+SNAP_SETTINGS = ("planner", "wellbeing", "power_sessions", "theme", "level", "lesson_tools", "per_day")
+SNAP_MAX_FILES = 200
+
+
+def export_snapshot(data_dir="/data") -> str:
+    import base64, sqlite3, zlib
+    from pathlib import Path
+    root = Path(data_dir)
+    out = {"v": 1, "db": "", "files": {}, "settings": {}}
+    path = root / "student.db"
+    if path.exists():
+        src = sqlite3.connect(str(path)); mem = sqlite3.connect(":memory:")
+        try:
+            src.backup(mem)
+        finally:
+            src.close()
+        for t in SNAP_DROP:
+            try:
+                mem.execute(f"DELETE FROM {t}")
+            except sqlite3.Error:
+                pass
+        mem.commit(); mem.execute("VACUUM")
+        out["db"] = base64.b64encode(zlib.compress(mem.serialize(), 9)).decode()
+        mem.close()
+    n = 0
+    for folder in SNAP_FOLDERS:
+        for f in sorted((root / folder).glob("*.json")) if (root / folder).is_dir() else []:
+            if n >= SNAP_MAX_FILES:
+                break
+            out["files"][f"{folder}/{f.name}"] = f.read_text(encoding="utf-8")
+            n += 1
+    sf = root / "settings.json"
+    if sf.exists():
+        try:
+            cur = json.loads(sf.read_text(encoding="utf-8"))
+            out["settings"] = {k: cur[k] for k in SNAP_SETTINGS if k in cur}
+        except ValueError:
+            pass
+    return json.dumps(out)
+
+
+def restore_snapshot(data_dir, text) -> bool:
+    """Put a copy made by export_snapshot back. Run before start(): it replaces the learner database."""
+    import base64, zlib
+    from pathlib import Path
+    root = Path(data_dir)
+    snap = json.loads(text)
+    if snap.get("v") != 1:
+        return False
+    root.mkdir(parents=True, exist_ok=True)
+    if snap.get("db"):
+        for ext in ("", "-wal", "-shm"):
+            q = root / ("student.db" + ext)
+            if q.exists():
+                q.unlink()
+        (root / "student.db").write_bytes(zlib.decompress(base64.b64decode(snap["db"])))
+    for rel, body in (snap.get("files") or {}).items():
+        folder, _, name = rel.partition("/")
+        if folder not in SNAP_FOLDERS or "/" in name or ".." in name or not name.endswith(".json"):
+            continue
+        (root / folder).mkdir(exist_ok=True)
+        (root / folder / name).write_text(body, encoding="utf-8")
+    sf = root / "settings.json"
+    cur = {}
+    if sf.exists():
+        try:
+            cur = json.loads(sf.read_text(encoding="utf-8"))
+        except ValueError:
+            cur = {}
+    cur.update({k: v for k, v in (snap.get("settings") or {}).items() if k in SNAP_SETTINGS})
+    sf.write_text(json.dumps(cur), encoding="utf-8")
+    return True
+
+
 class WebBridge(Bridge):
     """Bridge with the window, dialog and thread parts replaced."""
 
@@ -206,6 +331,60 @@ class WebBridge(Bridge):
     def run_deferred(self) -> int:
         return run_deferred()
 
+    def run_one(self) -> bool:
+        return run_one()
+
+    # A practice paper is written a batch at a time; between batches the page can ask how far it is.
+    def _qp_start(self, key, job, work, tag=""):
+        from app.core import papers
+        from app.premium.client import PremiumError
+        from app.logging_setup import log_error
+        busy = self.__dict__.setdefault("_qp_busy", set())
+        if (key, job, tag) in busy:
+            return
+        busy.add((key, job, tag))
+
+        def step():
+            error = ""
+            try:
+                work()
+            except _MoreToDo:
+                _defer(step)
+                return
+            except papers.Stopped:
+                pass
+            except PremiumError as exc:
+                error = "Your credits are used up. Top up and press Try again. Nothing you typed is lost." if exc.code == "no_credits" else str(exc)
+            except papers.BadReply:
+                error = "Some questions didn't come out right. Press Try again." if job == "write" else "The marking didn't come out right. Press Try again. Your answers are safe."
+            except Exception as exc:  # noqa: BLE001
+                log_error(f"Generate QP: {job} failed", exc)
+                error = "That didn't work just now. Press Try again. Nothing you typed is lost."
+            busy.discard((key, job, tag))
+            self._qp_emit({"key": key, "job": job, "error": error, "finished": True})
+        _defer(step)
+
+    def _qp_resume(self, p):
+        from app.core import papers
+        from app.premium.client import client_for
+        if not p:
+            return
+        paths, key = self.ctx.db.paths, p["key"]
+        hold = p.get("hold") or ""
+        send = lambda *a: client_for(self.ctx).send(*a, **({"hold_id": hold} if hold else {}))  # noqa: E731
+
+        def changed():
+            self._qp_emit({"key": key, "job": "write"})
+            raise _MoreToDo()           # one batch written: let the page ask how far it is, then carry on
+
+        def mark():
+            papers.mark_paper(send, paths, key)
+            self._qp_release(hold)
+        if p["status"] == "sitting" and any(q is None for q in p["questions"]):
+            self._qp_start(key, "write", lambda: papers.write_paper(send, paths, key, changed))
+        elif p["status"] == "marking":
+            self._qp_start(key, "mark", mark)
+
     # events go to JavaScript
     def set_push(self, fn) -> None:
         self._push = fn
@@ -214,13 +393,103 @@ class WebBridge(Bridge):
         if self._push is not None:
             self._push(name, json.dumps(payload, default=str) if payload is not None else "")
 
-    # ------------------------------------------------- opening a lesson is the website's lesson page
+    # ------------------------------------------------- lessons: made and kept by the app's own code, shown on /study/
+    def new_lesson(self, subject, lo_id, session_type=None) -> int:
+        """The same record the Windows app makes before a lesson (pages_learn._create)."""
+        from app.core import curriculum, session_plan, sessions
+        from app.core.prompts import ENGLISH_SPEC_DEFAULT
+        from app.premium.lesson import LESSON_PROVIDER
+        kind = session_type or "tutoring"
+        return sessions.create_session(
+            self.ctx.db, subject, kind, [int(lo_id)], LESSON_PROVIDER, session_plan.get_plan(self.ctx.settings, subject, kind),
+            dict(ENGLISH_SPEC_DEFAULT) if subject == "ENG" else None, "Chosen by the student.")
+
+    def open_lesson(self, session_id: int) -> None:
+        """Hand the lesson page everything it needs: the child's records, the plan, the level and any chat so far."""
+        from app.core import curriculum, sessions
+        from app.premium import lesson
+        from app.premium.client import client_for
+        from app.ui import web_api
+        db = self.ctx.db
+        chat = lesson.LessonChat(db, self.ctx.settings, client_for(self.ctx), int(session_id))
+        if chat.record is None:
+            chat.record = lesson.snapshot(db, chat.session_id)
+        chat.level = web_api.tutor_level(self.ctx.settings)
+        chat.save()
+        s = sessions.get_session(db, chat.session_id)
+        body = lesson.lesson_body(db, chat.session_id, chat.level, [], chat.record)
+        first = s["objectives"][0]
+        o = curriculum.objective(db, lo_id=first["lo_id"]) or first
+        self.send("navigate", {"lesson": {
+            "subject": body["subject"], "lo": ",".join(body["lo_codes"]), "title": web_api.short_title(o),
+            "body": body, "chat": chat.messages, "marks": chat.marks, "owner": _owner(self.ctx)}})
+
     def api_start(self, subject, lo_id, session_type=None):
-        from app.core import curriculum
-        o = curriculum.objective(self.ctx.db, lo_id=int(lo_id)) or {}
-        title = o.get("title") or o.get("lo_code") or "Lesson"
-        self.send("navigate", {"lesson": {"subject": subject, "lo": o.get("lo_code") or str(lo_id), "title": title, "type": session_type or ""}})
+        self.window.start_session(subject, int(lo_id), session_type)
         return True
+
+    def api_resume(self, session_id):
+        self.open_lesson(int(session_id))
+        return True
+
+    def api_lesson_saved(self, ref, chat=None, marks=None, level="lite", owner=""):
+        """What the lesson page kept while the child worked: save it, then count answers as after Exit on Windows."""
+        from app.core import mistakes, sessions
+        from app.premium import lesson
+        from app.premium.client import client_for
+        db = self.ctx.db
+        if owner and owner != _owner(self.ctx):
+            return False                                    # another child's lesson: not ours to record
+        row = db.student.execute("SELECT session_id FROM learning_sessions WHERE session_ref=?", (str(ref),)).fetchone()
+        messages = [m for m in (chat or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+                    and isinstance(m.get("content"), str)]
+        if not row or not messages:
+            return False
+        talk = lesson.LessonChat(db, self.ctx.settings, client_for(self.ctx), row[0])
+        if len(messages) <= len(talk.messages):
+            return True                                     # already saved
+        talk.messages, talk.level = messages, str(level)
+        talk.marks = marks if isinstance(marks, dict) else {}
+        sessions.note_lesson_brief(db, talk.session_id)
+        talk.save()
+        error_id = sessions.get_session(db, talk.session_id).get("power_error_id")
+        if error_id:
+            mistakes.follow(db, error_id, talk.messages)
+        self.ctx.notify("session")
+        try:
+            self.auto_progress()
+        except Notice:
+            pass
+        return True
+
+    # ------------------------------------------------- credits a paper kept aside and no longer needs
+    def api_release_orphans(self):
+        """Give back credits kept aside for a paper this browser no longer has (a paper that failed or was lost)."""
+        from app.core import papers
+        from app.premium.client import client_for
+        keep = []
+        for subject in ("MATH", "SCI", "ENG"):
+            for n in "12":
+                p = papers.load(self.ctx.db.paths, f"{subject}-{n}")
+                if p and p.get("hold") and p.get("status") != "done":
+                    keep.append(p["hold"])
+        try:
+            client_for(self.ctx)._authed("POST", "/v1/holds/release", {"keep": keep})
+        except Exception:  # noqa: BLE001 - offline: they stay, and end by themselves after 14 days
+            return False
+        return True
+
+    def api_qp_start(self, key):
+        self.api_release_orphans()
+        return super().api_qp_start(key)
+
+    def api_snapshot_export(self):
+        return export_snapshot(str(self.ctx.db.student_path.parent))
+
+    def api_qr(self, text):
+        import segno
+        text = str(text or "")
+        return segno.make(text, error="m").svg_data_uri(scale=6, border=2) if text else ""
 
     def api_start_again(self, session_id):
         from app.core import sessions
@@ -317,15 +586,19 @@ class WebBridge(Bridge):
     # ------------------------------------------------- things that belong to Windows or to the Studio
     def api_set_data(self, demo): raise Notice(WEBSITE_ONLY)
     def api_set_role(self, role): raise Notice(WEBSITE_ONLY)
-    def api_play_video(self, kind="student"): raise Notice(WEBSITE_ONLY)
     def api_open_update(self): return True
     def api_install_update(self): return False
     def api_open_content(self): return True
 
 
+def _owner(ctx) -> str:
+    f = ctx.paths.root / "owner"
+    return f.read_text(encoding="utf-8").strip() if f.exists() else ""
+
+
 def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: str = "") -> WebBridge:
     if origin:
-        install_web_client(origin)
+        install_web_client(origin, name)
     paths = Paths(Path(data_dir))
     paths.ensure()
     settings = Settings(paths.settings)
@@ -340,4 +613,6 @@ def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: s
     if demo:
         from app.core import demo as demo_data
         demo_data.load_demo(db, settings)
-    return WebBridge(ctx)
+    bridge = WebBridge(ctx)
+    bridge.window.ctx, bridge.window.bridge = ctx, bridge
+    return bridge

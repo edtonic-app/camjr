@@ -1,5 +1,5 @@
 /* A JavaScript copy of app/premium/notebook.py (reads a tutor reply into what the lesson screen shows).
-   Same rules, same names. Pure functions, no screens. Checked against the Python version in tests/test_study_web_parity.py. */
+   Same rules, same names. Pure functions, no screens. Checked against the Python version in tests/study_web_parity.py. */
 "use strict";
 const Notebook = (() => {
   const REPORT = /<session_report>.*?(<\/session_report>|$)/gis;

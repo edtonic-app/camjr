@@ -10,7 +10,48 @@
 <script src="icons.js"></script>
 </head>
 <body class="t-light">
-<div id="boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#f0e4cc;color:#3b2a1c;font:500 16px Inter,system-ui,sans-serif;z-index:50"><div style="text-align:center"><div style="font-size:30px;font-weight:700;margin-bottom:10px">CamJr</div><div id="boot-note">Starting CamJr…</div></div></div>
+<div id="boot" role="status">
+<style>
+  #boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; text-align: center;
+          background: radial-gradient(circle at 50% 38%, #f8efd8, #ecdcb9 70%); color: #3b2a1c; font: 500 16px Inter, system-ui, sans-serif; }
+  #boot .orbit { position: relative; width: 168px; height: 168px; margin: 0 auto 22px; }
+  #boot .ring { position: absolute; inset: 14px; border: 2px dashed #c2a97d; border-radius: 50%; animation: cj-turn 18s linear infinite; }
+  #boot .core { position: absolute; inset: 46px; border-radius: 22px; background: #49331f; color: #f6ebd0; display: grid; place-items: center;
+                font-size: 30px; font-weight: 700; animation: cj-breathe 2.4s ease-in-out infinite; }
+  #boot .spin { position: absolute; inset: 0; animation: cj-turn 7s linear infinite; }
+  #boot .dot { position: absolute; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: #f8f1df;
+               box-shadow: 0 6px 16px rgba(60,40,20,.18); font-weight: 700; font-size: 18px; }
+  #boot .dot i { font-style: normal; animation: cj-back 7s linear infinite; }
+  #boot .d1 { left: 63px; top: -7px; color: #2d5a80; } #boot .d2 { right: 2px; bottom: 20px; color: #6d4a86; } #boot .d3 { left: 2px; bottom: 20px; color: #3f6a2c; }
+  #boot .name { font-size: 30px; font-weight: 700; margin-bottom: 8px; }
+  #boot .bar { width: 220px; height: 6px; margin: 18px auto 0; border-radius: 3px; background: #ddc99f; overflow: hidden; }
+  #boot .bar b { display: block; width: 40%; height: 100%; border-radius: 3px; background: #49331f; animation: cj-slide 1.5s ease-in-out infinite; }
+  #boot .more { display: none; margin-top: 20px; }
+  #boot.pack .more { display: block; }
+  #boot .lead { font-size: 19px; font-weight: 600; max-width: 30em; margin: 0 auto 14px; }
+  #boot .cycle { position: relative; height: 3em; color: #5a4129; }
+  #boot .cycle span { position: absolute; inset: 0; opacity: 0; animation: cj-line 12s linear infinite; }
+  #boot .cycle span:nth-child(2) { animation-delay: 3s; } #boot .cycle span:nth-child(3) { animation-delay: 6s; } #boot .cycle span:nth-child(4) { animation-delay: 9s; }
+  @keyframes cj-turn { to { transform: rotate(360deg); } }
+  @keyframes cj-back { to { display: inline-block; transform: rotate(-360deg); } }
+  #boot .dot i { display: inline-block; }
+  @keyframes cj-breathe { 50% { transform: scale(1.07); } }
+  @keyframes cj-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+  @keyframes cj-line { 0% { opacity: 0; transform: translateY(8px); } 4%, 22% { opacity: 1; transform: none; } 26%, 100% { opacity: 0; transform: translateY(-8px); } }
+  @media (prefers-reduced-motion: reduce) { #boot * { animation: none !important; } #boot .cycle span:first-child { opacity: 1; } }
+</style>
+<div>
+  <div class="orbit" aria-hidden="true"><div class="ring"></div>
+    <div class="spin"><span class="dot d1"><i>Σ</i></span><span class="dot d2"><i>Aa</i></span><span class="dot d3"><i>⚗</i></span></div>
+    <div class="core">C</div></div>
+  <div class="name">CamJr</div>
+  <div id="boot-note">Starting CamJr…</div>
+  <div class="more"><p class="lead">A carefully curated collection of lessons for Maths, English and Science</p>
+    <div class="cycle"><span>Topics matched to Cambridge Lower Secondary objectives</span><span>A tutor that asks you to think before it tells</span>
+      <span>Practice papers written for you and marked at the end</span><span>Downloaded once, so next time opens faster</span></div></div>
+  <div class="bar" aria-hidden="true"><b></b></div>
+</div>
+</div>
 <div id="app">
   <nav id="side" aria-label="Main"></nav>
   <div id="view" tabindex="-1">

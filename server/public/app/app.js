@@ -346,7 +346,9 @@ function pvCards(b, all, d) {
 function renderPreparation() {
   const d = S.prep, head = `<h1>My progress</h1><p class="sub">A look at how you are getting on.</p>`;
   const wrap = (x) => put(`<div class="pv">${x}</div>`);
-  if (!d || !d.has) return wrap(head + `<div class="pv-card" style="margin-top:24px"><div class="pv-head" style="cursor:default"><span class="pv-headline">Nothing to show yet.</span><span class="pv-text">Study a topic and your progress will appear here.</span></div></div>`);
+  if (!d || !d.has) return wrap(head + `<div class="pv-card" style="margin-top:24px"><div class="pv-head" style="cursor:default">` + (d && d.lesson && d.update && d.update.answers
+    ? `<span class="pv-headline">${plural(d.update.answers, "answer is", "answers are")} waiting to be checked.</span><span class="pv-text">Your tutor marks them, then your progress appears here. Uses a little credit.</span><button class="pv-upd" data-act="update-progress">Update now</button>`
+    : `<span class="pv-headline">Nothing to show yet.</span><span class="pv-text">Study a topic and your progress will appear here.</span>`) + `</div></div>`);
   const code = d.order.includes(S.pSubject) ? S.pSubject : "all", b = d.blocks[code];
   const tabs = `<div class="pv-tabs" role="group" aria-label="Subject">${d.order.map((k) => `<button data-psubject="${k}" aria-pressed="${k === code}">${esc(d.names[k])}</button>`).join("")}</div>`;
   const u = d.update || { answers: 0, auto: 0 };
@@ -590,6 +592,7 @@ function topupRows(w) {
 }
 const FAM_AMOUNTS = [50000, 100000, 200000, 300000];
 function renderFamily() {
+  const kid = esc((S.shell || {}).name || "your child");
   const w = S.wallet || {}, f = S.fam || {}, v = f.view || null, sh = S.shell || {};
   const level = sh.tutor_level || "lite", show = sh.show_level !== false;
   const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -604,7 +607,8 @@ function renderFamily() {
     const pick = amounts.includes(S.famPick) ? S.famPick : amounts[Math.min(1, amounts.length - 1)];
     credit = `<article class="card"><div class="row">${cardHead("Credit", "", isLow(w) ? chipS("Low balance", "warning") : "")}</div>` +
       `<div class="fam-balance">${rupees(w.balance_paise)}</div><p class="subtle">${w.blocked ? "This account is paused." :
-        isLow(w) ? "Under ₹50, so Asha's menu asks her to tell a parent. Credit never expires." : "Credit never expires."}</p>` +
+        isLow(w) ? `Under ₹50, so ${kid}'s menu asks them to tell a parent. Credit never expires.` : "Credit never expires."}</p>` +
+      (w.held_paise ? `<p class="subtle">${rupees(w.held_paise)} more is kept aside for a practice paper that isn't finished.</p>` : "") +
       `<div class="filter-bar">${amounts.map((a) => `<button class="tab-btn ${a === pick ? "active" : ""}" data-fam-amt="${a}" aria-pressed="${a === pick}">${rupees(a).replace(".00", "")}</button>`).join("")}</div>` +
       `<div class="row wrap"><button class="btn" data-act="topup-amt" data-v="${pick}" ${w.topup ? "" : "disabled"}>Recharge ${rupees(pick).replace(".00", "")}</button>` +
       `<span class="subtle">${w.topup ? "Pay with UPI." : "Top-ups are not switched on just now."}</span></div></article>`;
@@ -612,7 +616,7 @@ function renderFamily() {
   const level_card = `<article class="card">${cardHead("AI tutor level")}<div class="seg" role="group" aria-label="Tutor level">` +
     TIERS.map(([id, n]) => `<button type="button" data-level="${id}" aria-pressed="${id === level}">${n}</button>`).join("") + `</div>` +
     `<p class="subtle">${{ lite: "The lightest tutor. Uses credit slowest.", standard: "In between. Uses credit at a middle rate.", premium: "The strongest tutor. Uses credit fastest." }[level]}</p>` +
-    `<label class="toggle-card"><span><strong>Show the AI tutor level in Asha's menu</strong><small>${show ? "Asha can change the level herself from her menu." : "Asha cannot change the level. It stays on " + esc(tierName(level)) + "."}</small></span>` +
+    `<label class="toggle-card"><span><strong>Show the AI tutor level in ${kid}'s menu</strong><small>${show ? `${kid} can change the level from the menu.` : `${kid} cannot change the level. It stays on ` + esc(tierName(level)) + "."}</small></span>` +
     `<input type="checkbox" id="famShowLevel" ${show ? "checked" : ""}></label></article>`;
   const rows = topupRows(w), nowT = v ? v.topics_now : null;
   const body = rows.map((r, i) => {
@@ -626,10 +630,15 @@ function renderFamily() {
       `<td><b>${v ? v.answers[key] : "…"}</b></td><td>${topics}</td></tr>`;
   }).join("");
   const bought = `<article class="card">${cardHead("What your credit bought", "Each top-up, newest first. Oldest credit is spent first.")}` +
-    table(["Top-up", "Credit used", "Answers practised", "Topics she can use"], body, w.state === "ok" ? "No top-up in the latest records yet." : "Waiting for your credits.") +
-    `<p class="subtle">Topics she can use: topics where she can use what she knows, before the top-up and now. A top-up made before this version shows “not recorded then”. </p>` +
+    table(["Top-up", "Credit used", "Answers practised", "Topics they can use"], body, w.state === "ok" ? "No top-up in the latest records yet." : "Waiting for your credits.") +
+    `<p class="subtle">Topics they can use: topics where ${kid} can use what they know, before the top-up and now. A top-up made before this version shows “not recorded then”. </p>` +
     `<div class="row wrap"><button class="btn secondary sm" data-nav="credits">See every charge</button><button class="btn secondary sm" data-nav="history">Session history</button></div></article>`;
-  const account = `<article class="card">${cardHead("Account")}` +
+  const links = `<button class="link-btn" data-setting="privacy">Privacy notice</button><button class="link-btn" data-setting="terms">Terms</button>`;
+  // On the website, consent is given once; managing it sits quietly behind the parent's own sign-in.
+  const account = ON_WEB ? `<article class="card">${cardHead("Account")}<div class="row wrap">${links}</div>` +
+    `<div class="row wrap gap-top"><button class="link-btn" data-setting="web_account">Parent account settings</button>` +
+    `<button class="link-btn" data-setting="web_signout">Sign out</button></div></article>` :
+    `<article class="card">${cardHead("Account")}` +
     `<p>${f.consent ? `Consent given for <b>${esc(f.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google."}</p>` +
     `<p class="subtle">Computers linked (up to 3), the parent sign-in and removing a computer are in the account window.</p>` +
     `<div class="row wrap"><button class="btn secondary sm" data-setting="account">Computers and sign-in… ↗</button></div>` +
@@ -683,6 +692,7 @@ function renderCredits() {
 
 // ------------------------------------------------------------------ settings
 const toggle = (id, title, note, on) => `<label class="toggle-card"><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""}></label>`;
+const ON_WEB = !!window.CAMJR_WEB;      // the website sets this; the Windows app does not
 const action = (name, text, cls = "secondary") => `<button class="btn ${cls} sm" data-setting="${name}">${text}</button>`;
 // which tools the lesson screen offers, subject by subject
 function toolsCard(d) {
@@ -726,20 +736,21 @@ function renderSettings() {
   put(header("Control centre", "Settings", "Updates, display, data, consent, session plan and revision planning.") +
     `<div class="settings-grid">` +
     `<article class="card">${cardHead("Updates")}<p><button class="plain" data-setting="version_tap"><b>${esc(d.app_name)} ${esc(d.version)}</b></button></p>` +
-    `<div id="updateBox">${updateBox()}</div>${action("updates", "Check for updates", "")}${newsPart(d)}</article>` +
+    `<div id="updateBox">${updateBox()}</div>${ON_WEB ? "" : action("updates", "Check for updates", "")}${newsPart(d)}</article>` +
     `<article class="card">${cardHead("Profile and display")}<div class="form-grid"><div class="field"><label for="pName">Display name</label><input class="input-control" id="pName" value="${esc(d.name)}" placeholder="No full legal name needed"></div>` +
     `<div class="field"><label for="pFont">Text size (pt)</label><input class="input-control" id="pFont" type="number" min="9" max="22" value="${d.font_size}"></div>` +
     `<div class="field"><label for="pDate">Date format</label><select class="input-control" id="pDate">${d.date_formats.map((f) => `<option value="${esc(f.value)}" ${f.value === d.date_format ? "selected" : ""}>${f.label}</option>`).join("")}</select></div></div>` +
     `<div class="modal-actions"><button class="btn" data-act="profile-save">Apply</button></div></article>` +
+    (ON_WEB ? `<article class="card">${cardHead("Your data")}<p>Your lessons and progress are kept safely for you. A parent can see and manage them.</p></article>` :
     `<article class="card">${cardHead("Data", d.demo ? "Using DEMO data (separate files; invented content)." : "Using real student data.")}<div class="folder-box">${esc(d.data_folder)}</div>` +
     `<div class="row wrap">${action("data_folder", "Open data folder")}${action("change_folder", "Change data folder…")}${action("integrity", "Check data integrity")}${action("switch_data", "Switch real / demo data")}${action("reset_demo", "Reset demo data")}</div></article>` +
-    `<article class="card">${cardHead("Consent")}<p>${d.consent ? `Consent given for <b>${esc(d.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google under Account."}</p>${action("account", "Account… ↗")}</article>` +
+    `<article class="card">${cardHead("Consent")}<p>${d.consent ? `Consent given for <b>${esc(d.consent)}</b>.` : "No consent yet. A parent or guardian signs in with Google under Account."}</p>${action("account", "Account… ↗")}</article>`) +
     toolsCard(d) +
     `<article class="card">${cardHead("Revision planner")}<div class="task-list">${toggle("plOn", "Show a weekly plan in My progress that mixes new objectives with due revision", "", d.planner)}` +
     `<div class="field"><label for="plN">Sessions per study day</label><input class="input-control" id="plN" type="number" min="1" max="4" value="${d.per_day}"></div></div>` +
     `<p class="subtle">Revision checks are placed on the day they fall due; the rest is filled from the recommended next objectives.</p><div class="modal-actions"><button class="btn" data-act="planner-save">Save</button></div></article>` +
-    `<article class="card">${cardHead("Diagnostics and deletion")}<div class="row wrap">${action("log_folder", "Open log folder")}${action("export_logs", "Export logs…")}</div>` +
-    `<div class="danger-zone"><span class="subtle">Removes every learning record on this computer.</span>${action("delete_all", "Delete all student data…", "danger")}</div></article></div>` +
+    (ON_WEB ? "" : `<article class="card">${cardHead("Diagnostics and deletion")}<div class="row wrap">${action("log_folder", "Open log folder")}${action("export_logs", "Export logs…")}</div>` +
+    `<div class="danger-zone"><span class="subtle">Removes every learning record on this computer.</span>${action("delete_all", "Delete all student data…", "danger")}</div></article>`) + `</div>` +
     `<div class="settings-footer"><button class="link-btn" data-setting="privacy">Privacy</button> · <button class="link-btn" data-setting="tutor_note">About the AI tutor and disclaimer</button>` +
     `${d.support || d.more ? ` · <button class="link-btn" data-act="sharing">${d.support ? "Support tools" : "More settings"}</button>` : ""}</div>`);
 }
@@ -752,7 +763,7 @@ function renderHelp() {
     helpCard("Student video", "A short tour of your tutor. You can pause or skip it.", "student") +
     helpCard("Parent video", "What your child gets, what you can see and what it costs.", "parent") +
     helpCard("How a lesson works", "Read the question and answer in your own words or with maths. Press <b>Hint</b> for a small clue, <b>I don't know this</b> to be shown how, or <b>New question</b> for a different one. <b>Exit</b> saves your work, and you can carry on later. Your new answers are counted by themselves, or when you press <b>Update now</b>. See how you are doing in <b>My progress</b>.") +
-    helpCard("For parents", "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account. <b>For parents</b> is where you add credit, choose the tutor level and see what each top-up bought.") +
+    helpCard("For parents", (ON_WEB ? "You set CamJr up once by signing in with Google. Parent account settings are on the For parents page." : "You set CamJr up once by signing in with Google. You can link up to 3 computers for a child, remove them, and take your consent back under Settings, Account.") + " <b>For parents</b> is where you add credit, choose the tutor level and see what each top-up bought.") +
     helpCard("Credits and payments", "Lessons use credit. A stronger tutor uses more for each answer. Credits never expire and cannot be cashed out.") +
     helpCard("Privacy and complaints", "Write to privacy@edtonic.com.") + `</div>`);
 }
