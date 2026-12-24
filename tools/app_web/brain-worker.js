@@ -32,7 +32,9 @@ async function init() {
   note("Opening your lessons…");
   shell = headless.start("/data", DEMO, self.location.origin, childName);
   shell.set_push(py.pyimport("pyodide.ffi").create_proxy((name, payload) => {
-    postMessage({ event: true, name, payload });
+    const send = () => postMessage({ event: true, name, payload });
+    // Going to the lesson page ends this worker, so the new lesson is written to the browser's storage first.
+    if (name === "navigate" && !DEMO) py.FS.syncfs(false, send); else send();
     if (name === "data" || name === "shell") { scheduleSave(); scheduleUpload(15000); }
   }));
   if (!DEMO) { await installContent(); scheduleUpload(5000); }

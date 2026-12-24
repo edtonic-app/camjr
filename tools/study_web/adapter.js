@@ -6,21 +6,17 @@
      host -> page  Lesson.set / controls / ending / loading / restore / hush, and the host signals started/done/silent/read
 
    Signed in by the browser's own cookie (the child's browser link); every request carries X-CamJr-Web: 1.
-   NOT here yet: saving records (the snapshot is always empty), the end-of-lesson report, Power Up, the session plan,
-   handwriting reading, the quick-reference picture. Ending a lesson goes back to the child's home page. */
+   The app's brain (on /app/) prepares the lesson (records, plan, level, earlier chat) and leaves it in sessionStorage.
+   This page keeps the chat in localStorage after every reply; /app/ saves it into the child's records when it opens.
+   NOT here yet: handwriting reading, the quick-reference picture. */
 "use strict";
 (() => {
-  const q = new URLSearchParams(location.search);
-  const cfg = {
-    subject: q.get("subject") || "MATH",
-    lo: (q.get("lo") || "").split(",").filter(Boolean),
-    level: "",
-    tier: "",
-    title: q.get("title") || "Lesson",
-  };
-  const home = () => { location.href = "/"; };
-  const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const ref = "W" + hex();                                            // this lesson, for the one charge a lesson gets
+  const home = () => { location.href = "/app/"; };
+  let brief = null;
+  try { brief = JSON.parse(sessionStorage.getItem("camjr_lesson")); } catch (e) { /* none */ }
+  const asked = new URLSearchParams(location.search).get("lo");
+  if (!brief || !brief.body || (asked && asked !== brief.lo)) { home(); return; }     // lessons start from the app
+  const cfg = { subject: brief.subject, level: brief.body.level, tier: "", title: brief.title };
   const api = (path, options) => fetch(path, { credentials: "same-origin", ...options,
     headers: { "X-CamJr-Web": "1", ...(options && options.body ? { "Content-Type": "application/json" } : {}) } });
   async function who() {
@@ -28,8 +24,7 @@
       const r = await api("/v1/web/hello");
       const d = await r.json();
       if (d.state === "linked" && Array.isArray(d.levels) && d.levels.length) {
-        const want = new URLSearchParams(location.search).get("level");
-        const l = d.levels.find((x) => x.id === want) || d.levels[0];
+        const l = d.levels.find((x) => x.id === cfg.level) || d.levels[0];
         cfg.level = l.id; cfg.tier = l.name || "";
         return true;
       }
@@ -41,7 +36,15 @@
                   SCI: ["pen", "high", "type", "erase", "table", "graph", "explore", "science", "calc", "keys"],
                   ENG: ["pen", "high", "type", "erase", "table", "explore", "terms", "keys"] };
 
-  const st = { messages: [], busy: false, theme: "light", marks: {}, voiceOn: false, ready: false, fresh: true, note: "" };
+  const st = { messages: brief.chat || [], busy: false, theme: "light", marks: brief.marks || {}, voiceOn: false, ready: false, fresh: true, note: "" };
+  function keep() {
+    if (!st.messages.length) return;
+    try {
+      localStorage.setItem("camjr_saved_" + brief.body.session_ref, JSON.stringify({ ref: brief.body.session_ref,
+        chat: st.messages, marks: st.marks, level: cfg.level, owner: brief.owner }));
+      sessionStorage.setItem("camjr_lesson", JSON.stringify({ ...brief, chat: st.messages, marks: st.marks }));
+    } catch (e) { st.note = "This browser cannot keep your lesson. Free some space, then open it again."; }
+  }
   window.lessonState = st;                                            // for the test
 
   // ---- the host object lesson.js expects (what Qt's web channel gives it)
@@ -69,9 +72,7 @@
 
   // ---- one message: the body the server expects (app/premium/lesson.py: lesson_body + prepare)
   function body(sent, text) {
-    const b = { level: cfg.level, subject: cfg.subject, lo_codes: cfg.lo, session_type: "tutoring", session_ref: ref, plan: [],
-      snapshot: { evidence: {}, prereq_status: {}, open_errors: [], last_session: {}, approach_change: false },   // no records on the website yet
-      messages: sent, screen: SCREEN };
+    const b = { ...brief.body, level: cfg.level, messages: sent, screen: SCREEN };
     const tries = Notebook.triesAfter(st.messages, text);
     if (tries >= 2) b.stuck = tries;
     return b;
@@ -94,6 +95,7 @@
       st.messages.push({ role: "user", content: text }, { role: "assistant", content: String(d.reply) });
       st.ready = true;
       st.busy = false;
+      keep();
       render(null, false);
     } catch (e) {
       st.busy = false; st.ready = true; st.note = String(e.message || e);
@@ -116,10 +118,10 @@
   // ---- what the learner did
   function handle(m) {
     switch (m.type) {
-      case "ready": who().then((ok) => { if (!ok) { st.note = "This browser is not signed in. Go back to the home page."; st.ready = false; render(null, false); return; } st.ready = true; render(null, true); ask(START); }); break;
+      case "ready": who().then((ok) => { if (!ok) { st.note = "This browser is not signed in. Go back to the home page."; st.ready = false; render(null, false); return; } st.ready = true; if (st.messages.length) { render(null, false); return; } render(null, true); ask(START); }); break;
       case "send": if (typeof m.text === "string") ask(m.text.slice(0, 4000), typeof m.picture === "string" ? m.picture : ""); break;
       case "theme": st.theme = m.theme === "dark" ? "dark" : "light"; Lesson.controls({ theme: st.theme }); break;
-      case "marks": st.marks = m.marks || {}; break;
+      case "marks": st.marks = m.marks || {}; keep(); break;
       case "voice": st.voiceOn = !!m.on && "speechSynthesis" in window; Lesson.controls({ voiceOn: st.voiceOn, voice: "speechSynthesis" in window }); break;
       case "speak": speak(m); break;
       case "hush": if ("speechSynthesis" in window) speechSynthesis.cancel(); break;

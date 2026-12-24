@@ -24,7 +24,7 @@ OUT = ROOT / "server" / "public" / "app"
 PYODIDE_VERSION = "314.0.8"
 PYODIDE_FILES = ("pyodide.js", "pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json")
 # Screens that belong to the Studio, the lesson window or the intro video are not part of the learner's website.
-SKIP_WEB = re.compile(r"^(studio.*|lesson\.(html|js|css)|intro\.html|media|index\.html)$")
+SKIP_WEB = re.compile(r"^(studio.*|lesson\.(html|js|css)|intro\.html|index\.html)$")
 # Python that stays out of the browser: the Studio, Qt screens, the voice, the PDF and OCR tools.
 SKIP_PY = ("app/studio", "app/knowledge", "app/speech", "app/cloud", "app/web", "app/web-src", "app/data")
 KEEP_UI = {"__init__.py", "web_api.py", "web_pages.py", "webshell.py", "theme.py", "icons.py"}
@@ -93,9 +93,7 @@ def page() -> str:
     html = html.replace('<script src="qrc:///qtwebchannel/qwebchannel.js"></script>', '<script src="bridge.js"></script>')
     html = html.replace("<title>CamJr</title>", '<title>CamJr</title>\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
                         '<link rel="icon" href="/favicon.svg" type="image/svg+xml">', 1)
-    boot = ('<div id="boot" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#f0e4cc;'
-            'color:#3b2a1c;font:500 16px Inter,system-ui,sans-serif;z-index:50"><div style="text-align:center">'
-            '<div style="font-size:30px;font-weight:700;margin-bottom:10px">CamJr</div><div id="boot-note">Starting CamJr…</div></div></div>\n')
+    boot = (MINE / "boot.html").read_text(encoding="utf-8")
     return html.replace('<div id="app">', boot + '<div id="app">', 1)
 
 

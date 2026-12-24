@@ -263,6 +263,22 @@ test('credits kept aside for a practice paper can only be used by that paper (0.
   await setModels();
 });
 
+test('a hold no paper owns any more can be released, keeping the named ones', async () => {
+  const a = await enroll(hex('win-orphan'), hex('board-orphan'));
+  const b = await enroll(hex('win-orphan2'), hex('board-orphan2'));
+  const token = a.data.token;
+  const hold = async (t, paise) => (await call('/v1/holds', { method: 'POST', token: t, body: { paise } })).data.id;
+  const kept = await hold(token, 2000);
+  await hold(token, 3000);
+  await hold(b.data.token, 1000);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 5000);
+  assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { keep: [kept] } })).status, 200);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 2000);
+  assert.equal((await call('/v1/me', { token: b.data.token })).data.held_paise, 1000);   // another account is untouched
+  assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } })).status, 200);
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 0);
+});
+
 test('each subject has its own model in each level; the subject must be given', async () => {
   const s = (await call('/v1/admin/settings', { admin: ADMIN })).data;
   assert.deepEqual(s.levels.map((l) => [l.id, l.name]), [['lite', 'Lite'], ['standard', 'Standard'], ['premium', 'Premium']]);

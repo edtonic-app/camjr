@@ -51,18 +51,31 @@
       if (ready) control = el("button", { class: "btn", type: "button", text: "Study on this browser", onclick: () => link(s, control, status) });
       else if (open) control = el("button", { class: "btn secondary", type: "button", text: "Give consent", onclick: () => consentStep(s) });
       else control = el("span", { class: "muted small", text: "Consent is needed first" });
-      const takeBack = ready ? el("button", { class: "link small takeback", type: "button", text: "Take back consent", onclick: () => withdrawStep(me, s) }) : null;
-      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, takeBack, ready ? status : null));
+      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }), control, ready ? status : null));
     }
     const closedNote = !open && (!kids.length || kids.some((s) => s.consent !== "active"));
     wide = true;
     show(el("h1", { text: "Who is studying?" }),
-      el("p", { class: "muted", text: "Pick the child who will study on this browser. You can remove a browser later from the CamJr app." }),
+      el("p", { class: "muted", text: "Pick the child who will study on this browser." }),
       kids.length ? list : el("p", { class: "note", text: open ? "No child has been added yet." : "No child has been added yet. Adding a child and giving consent is done in the CamJr app for now." }),
       closedNote && kids.length ? el("p", { class: "note small", text: "Giving consent is done in the CamJr app for now." }) : null,
       open ? el("p", {}, el("button", { class: "btn secondary", type: "button", text: "Add a child", onclick: () => addChild(me) })) : null,
       el("div", { class: "row" }, el("span", { class: "muted small", text: me.parent && me.parent.email ? "Signed in as " + me.parent.email : "" }),
-        el("button", { class: "link", type: "button", text: "Sign out", onclick: signOut })));
+        el("span", { class: "links" },
+          kids.some((s) => s.consent === "active") ? el("button", { class: "link quiet", type: "button", text: "Account settings", onclick: () => settingsStep(me) }) : null,
+          el("button", { class: "link", type: "button", text: "Sign out", onclick: signOut }))));
+  }
+
+  // ---- Account settings: the one place where consent is managed, out of the everyday path
+  function settingsStep(me) {
+    document.title = "Account settings · CamJr";
+    const list = el("ul", { class: "kids" });
+    for (const s of (me.students || []).filter((k) => k.consent === "active")) {
+      list.append(el("li", { class: "kid" }, el("span", { class: "name", text: s.first_name }),
+        el("button", { class: "link quiet", type: "button", text: "Delete profile and withdraw consent", onclick: () => withdrawStep(me, s) })));
+    }
+    show(el("h1", { text: "Account settings" }), list,
+      el("div", { class: "row" }, el("button", { class: "link", type: "button", text: "Back", onclick: boot })));
   }
 
   // ---- Take back consent (always available, even when giving consent on the website is switched off)

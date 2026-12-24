@@ -171,7 +171,7 @@ def _xhr_open(req, timeout=None):
     return _Reply(text.encode("utf-8"), status)
 
 
-def install_web_client(origin: str) -> None:
+def install_web_client(origin: str, name: str = "") -> None:
     from app.premium import client as pc
 
     class WebClient(pc.PremiumClient):
@@ -180,8 +180,8 @@ def install_web_client(origin: str) -> None:
             super().__init__(origin, Path("/data/premium.json"), "web", opener=_xhr_open, hashes={"web": "1"})
 
         def is_linked(self): return True
-        def saved_account(self): return "web"
-        def student_name(self): return ""
+        def saved_account(self): return name or "your child"
+        def student_name(self): return name
         def _authed(self, method, path, body=None): return self._call(method, path, body, None)
 
     pc.client_for = lambda ctx: WebClient()
@@ -193,6 +193,7 @@ class _Page:
 
 class Window:
     """What Bridge reads from the Windows main window; nothing here draws anything."""
+    bridge = None
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -201,6 +202,16 @@ class Window:
         self.updating_progress = False
         self.web_ready = False
         self.pages = {"session": _Page()}
+
+    # The two ways the app's own code opens a lesson. On the website the lesson is its own page (/study/).
+    def start_session(self, subject: str, lo_id: int, session_type: str | None, fresh: bool = False):
+        from app.core import sessions
+        paused = None if fresh else sessions.open_session_for(self.ctx.db, lo_id, session_type)
+        self.bridge.open_lesson(paused if paused is not None else self.bridge.new_lesson(subject, lo_id, session_type))
+
+    def show_page(self, key: str, args=None):
+        if key == "session" and (args or {}).get("resume"):
+            self.bridge.open_lesson(int(args["resume"]))
 
 
 class Ctx:
@@ -382,13 +393,95 @@ class WebBridge(Bridge):
         if self._push is not None:
             self._push(name, json.dumps(payload, default=str) if payload is not None else "")
 
-    # ------------------------------------------------- opening a lesson is the website's lesson page
+    # ------------------------------------------------- lessons: made and kept by the app's own code, shown on /study/
+    def new_lesson(self, subject, lo_id, session_type=None) -> int:
+        """The same record the Windows app makes before a lesson (pages_learn._create)."""
+        from app.core import curriculum, session_plan, sessions
+        from app.core.prompts import ENGLISH_SPEC_DEFAULT
+        from app.premium.lesson import LESSON_PROVIDER
+        kind = session_type or "tutoring"
+        return sessions.create_session(
+            self.ctx.db, subject, kind, [int(lo_id)], LESSON_PROVIDER, session_plan.get_plan(self.ctx.settings, subject, kind),
+            dict(ENGLISH_SPEC_DEFAULT) if subject == "ENG" else None, "Chosen by the student.")
+
+    def open_lesson(self, session_id: int) -> None:
+        """Hand the lesson page everything it needs: the child's records, the plan, the level and any chat so far."""
+        from app.core import curriculum, sessions
+        from app.premium import lesson
+        from app.premium.client import client_for
+        from app.ui import web_api
+        db = self.ctx.db
+        chat = lesson.LessonChat(db, self.ctx.settings, client_for(self.ctx), int(session_id))
+        if chat.record is None:
+            chat.record = lesson.snapshot(db, chat.session_id)
+        chat.level = web_api.tutor_level(self.ctx.settings)
+        chat.save()
+        s = sessions.get_session(db, chat.session_id)
+        body = lesson.lesson_body(db, chat.session_id, chat.level, [], chat.record)
+        first = s["objectives"][0]
+        o = curriculum.objective(db, lo_id=first["lo_id"]) or first
+        self.send("navigate", {"lesson": {
+            "subject": body["subject"], "lo": ",".join(body["lo_codes"]), "title": web_api.short_title(o),
+            "body": body, "chat": chat.messages, "marks": chat.marks, "owner": _owner(self.ctx)}})
+
     def api_start(self, subject, lo_id, session_type=None):
-        from app.core import curriculum
-        o = curriculum.objective(self.ctx.db, lo_id=int(lo_id)) or {}
-        title = o.get("title") or o.get("lo_code") or "Lesson"
-        self.send("navigate", {"lesson": {"subject": subject, "lo": o.get("lo_code") or str(lo_id), "title": title, "type": session_type or ""}})
+        self.window.start_session(subject, int(lo_id), session_type)
         return True
+
+    def api_resume(self, session_id):
+        self.open_lesson(int(session_id))
+        return True
+
+    def api_lesson_saved(self, ref, chat=None, marks=None, level="lite", owner=""):
+        """What the lesson page kept while the child worked: save it, then count answers as after Exit on Windows."""
+        from app.core import mistakes, sessions
+        from app.premium import lesson
+        from app.premium.client import client_for
+        db = self.ctx.db
+        if owner and owner != _owner(self.ctx):
+            return False                                    # another child's lesson: not ours to record
+        row = db.student.execute("SELECT session_id FROM learning_sessions WHERE session_ref=?", (str(ref),)).fetchone()
+        messages = [m for m in (chat or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+                    and isinstance(m.get("content"), str)]
+        if not row or not messages:
+            return False
+        talk = lesson.LessonChat(db, self.ctx.settings, client_for(self.ctx), row[0])
+        if len(messages) <= len(talk.messages):
+            return True                                     # already saved
+        talk.messages, talk.level = messages, str(level)
+        talk.marks = marks if isinstance(marks, dict) else {}
+        sessions.note_lesson_brief(db, talk.session_id)
+        talk.save()
+        error_id = sessions.get_session(db, talk.session_id).get("power_error_id")
+        if error_id:
+            mistakes.follow(db, error_id, talk.messages)
+        self.ctx.notify("session")
+        try:
+            self.auto_progress()
+        except Notice:
+            pass
+        return True
+
+    # ------------------------------------------------- credits a paper kept aside and no longer needs
+    def api_release_orphans(self):
+        """Give back credits kept aside for a paper this browser no longer has (a paper that failed or was lost)."""
+        from app.core import papers
+        from app.premium.client import client_for
+        keep = []
+        for subject in ("MATH", "SCI", "ENG"):
+            for n in "12":
+                p = papers.load(self.ctx.db.paths, f"{subject}-{n}")
+                if p and p.get("hold") and p.get("status") != "done":
+                    keep.append(p["hold"])
+        try:
+            client_for(self.ctx)._authed("POST", "/v1/holds/release", {"keep": keep})
+        except Exception:  # noqa: BLE001 - offline: they stay, and end by themselves after 14 days
+            return False
+        return True
+
+    def api_qp_start(self, key):
+        self.api_release_orphans()
+        return super().api_qp_start(key)
 
     def api_snapshot_export(self):
         return export_snapshot(str(self.ctx.db.student_path.parent))
@@ -493,15 +586,19 @@ class WebBridge(Bridge):
     # ------------------------------------------------- things that belong to Windows or to the Studio
     def api_set_data(self, demo): raise Notice(WEBSITE_ONLY)
     def api_set_role(self, role): raise Notice(WEBSITE_ONLY)
-    def api_play_video(self, kind="student"): raise Notice(WEBSITE_ONLY)
     def api_open_update(self): return True
     def api_install_update(self): return False
     def api_open_content(self): return True
 
 
+def _owner(ctx) -> str:
+    f = ctx.paths.root / "owner"
+    return f.read_text(encoding="utf-8").strip() if f.exists() else ""
+
+
 def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: str = "") -> WebBridge:
     if origin:
-        install_web_client(origin)
+        install_web_client(origin, name)
     paths = Paths(Path(data_dir))
     paths.ensure()
     settings = Settings(paths.settings)
@@ -516,4 +613,6 @@ def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: s
     if demo:
         from app.core import demo as demo_data
         demo_data.load_demo(db, settings)
-    return WebBridge(ctx)
+    bridge = WebBridge(ctx)
+    bridge.window.ctx, bridge.window.bridge = ctx, bridge
+    return bridge

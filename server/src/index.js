@@ -420,8 +420,9 @@ async function me(request, env) {
   const levels = publicLevels(settings).map((p) => ({ ...p, models: Object.fromEntries(
     p.subjects.map((s) => [s, modelFor(settings.levels.find((l) => l.id === p.id), s)])) }));
   const blocked = await isBlocked(env.DB, acc.id);
+  const held = await keptAside(env.DB, acc.id);
   watch.mark('state');
-  return reply({ account: acc.id, balance_paise: acc.balance, levels, recent: recent.results, topups,
+  return reply({ account: acc.id, balance_paise: acc.balance, held_paise: held, levels, recent: recent.results, topups,
     blocked, topup: topupInfo(settings, env),
     progress: { suggest: settings.progress_suggest, auto: settings.progress_auto, level_min: settings.level_min,
       level_pass: settings.level_pass, level_keep: settings.level_keep, level_half_days: settings.level_half_days },
@@ -664,7 +665,14 @@ async function paperHold(request, env, release) {
   const acc = await accountFromRequest(request, env);
   const body = await readJson(request);
   if (release) {
-    await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
+    if (Array.isArray(body.keep)) {
+      // The website names the holds of the papers it still has; every other one belongs to a paper that is gone.
+      const keep = body.keep.filter((x) => typeof x === 'string').slice(0, 20);
+      const not = keep.length ? ` AND id NOT IN (${keep.map(() => '?').join(',')})` : '';
+      await env.DB.prepare(`DELETE FROM paper_holds WHERE account_id = ?${not}`).bind(acc.id, ...keep).run();
+    } else {
+      await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
+    }
     return reply({ ok: true });
   }
   await requireActive(env.DB, acc);
