@@ -666,10 +666,15 @@ async function paperHold(request, env, release) {
   const body = await readJson(request);
   if (release) {
     if (Array.isArray(body.keep)) {
-      // The website names the holds of the papers it still has; every other one belongs to a paper that is gone.
+      // The website names the holds of the papers it still has. It may drop only holds made by this browser, by a
+      // computer or browser since signed out, or from before holds were marked with who made them; a paper being
+      // written on another computer of the same account keeps its credits.
       const keep = body.keep.filter((x) => typeof x === 'string').slice(0, 20);
       const not = keep.length ? ` AND id NOT IN (${keep.map(() => '?').join(',')})` : '';
-      await env.DB.prepare(`DELETE FROM paper_holds WHERE account_id = ?${not}`).bind(acc.id, ...keep).run();
+      const mine = (acc.link_id || 'acct') + '.%';
+      await env.DB.prepare(`DELETE FROM paper_holds WHERE account_id = ?${not} AND (id NOT LIKE '%.%' OR id LIKE ?
+          OR EXISTS (SELECT 1 FROM links l WHERE l.removed_at IS NOT NULL AND paper_holds.id LIKE l.id || '.%'))`)
+        .bind(acc.id, ...keep, mine).run();
     } else {
       await env.DB.prepare('DELETE FROM paper_holds WHERE id = ? AND account_id = ?').bind(String(body.id || ''), acc.id).run();
     }
@@ -680,7 +685,7 @@ async function paperHold(request, env, release) {
   const paise = body.paise;
   if (!Number.isInteger(paise) || paise < 1 || paise > 1000000) throw new HttpError(400, 'bad_amount', 'Say how many paise to keep aside.');
   const t = now();
-  const id = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const id = (acc.link_id || 'acct') + '.' + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
   await env.DB.prepare('DELETE FROM paper_holds WHERE account_id = ? AND created_at <= ?').bind(acc.id, t - HOLD_DAYS * 86400).run();
   // One statement, so two papers started at once cannot both take the same credits.
   const done = await env.DB.prepare(`INSERT INTO paper_holds (id, account_id, left, created_at)

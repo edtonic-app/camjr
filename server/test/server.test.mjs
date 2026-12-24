@@ -277,6 +277,15 @@ test('a hold no paper owns any more can be released, keeping the named ones', as
   assert.equal((await call('/v1/me', { token: b.data.token })).data.held_paise, 1000);   // another account is untouched
   assert.equal((await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } })).status, 200);
   assert.equal((await call('/v1/me', { token })).data.held_paise, 0);
+  // Another computer of the same child keeps its paper's credits, until it is signed out.
+  const pc = await call('/v1/parent/link', { method: 'POST', token: a.data.parent, body: { student: a.data.account, win: hex('win-second'), board: hex('board-second'), label: 'Second PC' } });
+  await hold(pc.data.token, 700);
+  await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } });
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 700);
+  const second = (await call('/v1/parent/me', { token: a.data.parent })).data.students[0].computers.find((c) => c.label === 'Second PC');
+  await call('/v1/parent/unlink', { method: 'POST', token: a.data.parent, body: { link: second.id } });
+  await call('/v1/holds/release', { method: 'POST', token, body: { keep: [] } });
+  assert.equal((await call('/v1/me', { token })).data.held_paise, 0);
 });
 
 test('each subject has its own model in each level; the subject must be given', async () => {
