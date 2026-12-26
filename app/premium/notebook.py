@@ -24,7 +24,6 @@ POWERUP = re.compile(r"</?powerup\b[^>]*>", re.I)     # 0.42.0: Power Up's own m
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
 HEARD_WORDS = ("attempt", "other", "right", "wrong")      # 0.38.0: right / wrong say how the try went
-CUE = "Look at the question on the right and answer it."
 # sentences a model writes in the notebook that are really the tutor talking
 TALK = re.compile(r"^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)", re.I)
 MARKS = re.compile(r"\s*\[\s*\d+\s*marks?\s*\]", re.I)
@@ -110,9 +109,6 @@ def _tidy(p: dict, cue: bool) -> dict:
                 b["type"] = "question"
                 break
     say = plain_words(" ".join([MARKS.sub("", p["say"]).strip(), *lead]).strip())
-    if cue and p["action"] != "keep" and any(b["type"] == "question" for b in found) \
-            and not re.search(r"screen|board|on the right|\banswer\b|have a go|your turn", say, re.I):
-        say = f"{say} {CUE}".strip()
     return {**p, "say": say, "blocks": found}
 
 
@@ -149,6 +145,11 @@ def _read(content: str) -> dict:
         spoken = _plain(say.group(1)) if say else ""
         if not spoken:                               # the words were written without <say>: they are still heard
             spoken, rest = _untagged_speech(rest)
+        # some replies repeat the spoken words outside the tags: that copy must not land on the page
+        bare = lambda s: re.sub(r"[\W_]+", "", s.lower())
+        said = bare(spoken)
+        rest = "\n".join(line for line in rest.split("\n")
+                         if _PAGE_LINE.match(line.strip()) or len(bare(line)) < 20 or bare(line) not in said)
         extra = blocks(rest)                         # anything written outside the marks still reaches the learner
         found = blocks(board.group(2)) if board else []
         if extra and action == "keep":

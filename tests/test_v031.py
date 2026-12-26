@@ -16,7 +16,7 @@ def test_the_six_steps_are_gone_and_five_dots_show_the_level():
 
 
 def test_the_learner_never_meets_the_word_notebook():
-    assert "notebook" not in noted("My answer").lower() and "notebook" not in notebook.CUE.lower()
+    assert "notebook" not in noted("My answer").lower()
     said = notebook.parse("<say>Have a go in the notebook. Your notebook is ready.</say>"
                           "<notebook action=\"new\">? What is 2 + 2?</notebook><state>open</state>")["say"]
     assert said == "Have a go on the screen. The screen is ready."

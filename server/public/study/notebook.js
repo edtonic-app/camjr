@@ -17,7 +17,6 @@ const Notebook = (() => {
   const ACTIONS = ["new", "next", "add", "keep"];
   const STATES = ["open", "solved", "shown", "finished"];
   const HEARD_WORDS = ["attempt", "other", "right", "wrong"];
-  const CUE = "Look at the question on the right and answer it.";
   const TALK = /^(now\b|let'?s\b|let us\b|next,|great\b|well done\b|good (job|work)\b|okay\b|ok,|alright\b|first, let)/i;
   const MARKS_SRC = "\\s*\\[\\s*\\d+\\s*marks?\\s*\\]";
   const MARKS_G = new RegExp(MARKS_SRC, "gi");
@@ -87,8 +86,6 @@ const Notebook = (() => {
       }
     }
     let say = plainWords([p.say.replace(MARKS_G, "").trim(), ...lead].join(" ").trim());
-    if (cue && p.action !== "keep" && found.some((b) => b.type === "question")
-        && !/screen|board|on the right|\banswer\b|have a go|your turn/i.test(say)) say = `${say} ${CUE}`.trim();
     return { ...p, say, blocks: found };
   }
 
@@ -117,6 +114,10 @@ const Notebook = (() => {
       let rest = text.replace(SAY_G, "").replace(BOARD_G, "").replace(STATE_G, "").trim();
       let spoken = say ? plain(say[1]) : "";
       if (!spoken) [spoken, rest] = untaggedSpeech(rest);
+      // some replies repeat the spoken words outside the tags: that copy must not land on the page
+      const bare = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      const heardAlready = bare(spoken);
+      rest = rest.split("\n").filter((l) => PAGE_LINE.test(l.trim()) || bare(l).length < 20 || !heardAlready.includes(bare(l))).join("\n");
       const extra = blocks(rest);
       const found = board ? blocks(board[2]) : [];
       if (extra.length && action === "keep") action = "add";

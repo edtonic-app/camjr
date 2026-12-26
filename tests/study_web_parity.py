@@ -17,6 +17,7 @@ spec.loader.exec_module(nb)
 SVG = '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10"/></svg>'
 REPLIES = [
     "<say>Let's start.</say>\n<notebook action=\"new\">\n# Fractions\nA pizza is cut into 8.\n? What is 1/8 + 2/8? [1 mark]\n</notebook>\n<state>open</state>",
+    "<say>The long side faces the right angle, so it is the longest one.</say>\nThe long side faces the right angle, so it is the longest one.\n<notebook action=\"add\">\n= 10 cm\n</notebook><state>shown</state>",
     "<heard>right</heard><say>Yes, 3/8.</say><notebook action=\"keep\"></notebook><state>solved</state><learned how=\"got\">Add fractions with the same bottom number</learned>",
     "<heard>wrong</heard><say>Not yet. Look at the bottom numbers.</say><notebook action=\"keep\"></notebook><state>open</state>",
     "<heard>other</heard><say>Good question, I will explain.</say><notebook action=\"add\">\nThe bottom number says how many equal parts.\n</notebook><state>open</state>",

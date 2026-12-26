@@ -23,7 +23,7 @@ def a(text):
 
 def test_the_three_parts():
     p = notebook.parse(FIRST)
-    assert p["say"] == "Look at the two sides you know. " + notebook.CUE and p["action"] == "new" and p["state"] == "open"
+    assert p["say"] == "Look at the two sides you know." and p["action"] == "new" and p["state"] == "open"
     assert [b["type"] for b in p["blocks"]] == ["title", "diagram", "question", "table", "choices"]
     assert p["blocks"][3]["rows"] == [["a", "b"], ["6", "8"]] and p["blocks"][4]["options"] == ["10", "14"]
 
@@ -43,9 +43,9 @@ def test_keep_add_and_next():
 
 def test_replies_that_ignore_the_format_still_reach_the_learner():
     p = notebook.parse("Yes, that is right.\n---\nWhat is the Sun-centred model called?")
-    assert p["say"] == "Yes, that is right. " + notebook.CUE and p["blocks"][0]["text"].startswith("What is")
+    assert p["say"] == "Yes, that is right." and p["blocks"][0]["text"].startswith("What is")
     p = notebook.parse("What is 3 + 4?")
-    assert p["say"] == notebook.CUE and p["blocks"] == [{"type": "question", "text": "What is 3 + 4?"}]
+    assert p["say"] == "" and p["blocks"] == [{"type": "question", "text": "What is 3 + 4?"}]
     p = notebook.parse("<say>Here it is.</say>\nSolve 3x = 21")
     assert p["say"] == "Here it is." and p["blocks"][0]["text"] == "Solve 3x = 21" and p["action"] == "add"
     p = notebook.parse('<say>Cut off</say><notebook action="new">\n? Half a quest')
@@ -77,7 +77,7 @@ The scientist claimed: *"This medicine is 100% effective."*
 Why did others reject the claim? Give two reasons. [2 marks]
 </notebook><state>open</state>""")
     assert p["say"] == ("Exactly right! It disproved the geocentric model. Now, let's look at how scientists "
-                        "scrutinise new findings. " + notebook.CUE)
+                        "scrutinise new findings.")
     assert [b["type"] for b in p["blocks"]] == ["text", "text", "table", "question"]
     assert p["blocks"][1]["text"] == 'The scientist claimed: "This medicine is 100% effective."'
     assert notebook.parse('<say>Have a go.</say><notebook action="new">\n? 3 * 4 * 5\n</notebook>')["say"] == "Have a go."
@@ -205,3 +205,9 @@ def test_the_answer_on_the_page_is_marked_only_when_it_is_certain():
 
 def test_the_hint_and_dont_know_buttons_are_not_answers():
     assert not notebook.is_answer(notebook.HINT) and not notebook.is_answer(notebook.DUNNO)
+
+
+def test_a_second_copy_of_the_spoken_words_is_not_put_on_the_page():
+    words = "The long side faces the right angle, so it is the longest one here."
+    p = notebook.parse(f'<say>{words}</say>\n{words}\n<notebook action="add">= 10 cm</notebook><state>shown</state>')
+    assert p["say"] == words and [b["type"] for b in p["blocks"]] == ["result"]
