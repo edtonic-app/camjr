@@ -1,13 +1,13 @@
 """The website keeps a copy of a child's records on the server so progress follows the child to another browser."""
-import json, sys
+import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "app_web")]
-import headless  # noqa: E402
+from web_alone import alone
+
+headless = None          # set in the process that runs a case (tests/web_alone.py)
 
 
-def test_a_copy_of_the_records_restores_into_an_empty_browser(tmp_path):
+def _records_restore(tmp_path):
     a = tmp_path / "a"; a.mkdir()
     shell = headless.start(str(a), demo=True, name="Mira")
     db = shell.ctx.db
@@ -33,9 +33,17 @@ def test_a_copy_of_the_records_restores_into_an_empty_browser(tmp_path):
     c.close()
 
 
-def test_a_copy_with_a_path_in_a_file_name_is_ignored(tmp_path):
+def _path_is_ignored(tmp_path):
     snap = json.dumps({"v": 1, "db": "", "files": {"papers/../evil.json": "{}", "other/x.json": "{}", "papers/ok.json": "{}"}, "settings": {"theme": "dark", "evil": 1}})
     assert headless.restore_snapshot(str(tmp_path), snap)
     assert (tmp_path / "papers" / "ok.json").exists()
     assert not (tmp_path / "evil.json").exists() and not (tmp_path / "other").exists()
     assert json.loads((tmp_path / "settings.json").read_text()) == {"theme": "dark"}
+
+
+def test_a_copy_of_the_records_restores_into_an_empty_browser(tmp_path):
+    alone(_records_restore, tmp_path)
+
+
+def test_a_copy_with_a_path_in_a_file_name_is_ignored(tmp_path):
+    alone(_path_is_ignored, tmp_path)

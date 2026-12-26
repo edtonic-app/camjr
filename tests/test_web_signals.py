@@ -1,15 +1,14 @@
 """Work that the Windows app does on a thread and reports through a Qt signal must reach the page on the website too.
 (Practice paper writing sat on "0 of the first 5 questions ready" forever because the stand-in signal did nothing.)"""
-import json, sys
+import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "tools" / "app_web")]
-sys.path.insert(0, str(ROOT / "tests"))
-import headless  # noqa: E402
+from web_alone import alone
+
+headless = None          # set in the process that runs a case (tests/web_alone.py)
 
 
-def test_a_practice_paper_job_reports_back_to_the_page(tmp_path):
+def _job_reports_back(tmp_path):
     shell = headless.start(str(tmp_path), demo=True, name="Mira")
     got = []
     shell.set_push(lambda name, payload: got.append((name, json.loads(payload) if isinstance(payload, str) else payload)))
@@ -27,7 +26,7 @@ def test_a_practice_paper_job_reports_back_to_the_page(tmp_path):
     assert "credits are used up" in events[-1]["error"]
 
 
-def test_an_english_paper_is_written_through_the_website_shell_and_the_page_hears_every_step(tmp_path):
+def _english_paper_written(tmp_path):
     import test_generate_qp as g
     from app.core import papers
     from app.premium import client as premium_client
@@ -55,3 +54,11 @@ def test_an_english_paper_is_written_through_the_website_shell_and_the_page_hear
     assert papers.ready(p) == len(p["slots"]), (papers.ready(p), len(p["slots"]))
     steps = [x for n, x in got if n == "qp"]
     assert len(steps) >= 2 and steps[-1].get("finished") is True, steps
+
+
+def test_a_practice_paper_job_reports_back_to_the_page(tmp_path):
+    alone(_job_reports_back, tmp_path)
+
+
+def test_an_english_paper_is_written_through_the_website_shell_and_the_page_hears_every_step(tmp_path):
+    alone(_english_paper_written, tmp_path)
