@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.68.0** - Lessons: "I'm stuck" replaces "I don't know this"; no added "Look at the question" line and no repeated spoken words on the page. For parents uses the child's name and shows credit kept aside. Learner app only.
 - **0.67.0** - Studio: Publish topic list also sends the student content pack to the website (camjr.edtonic.com runs the real app screens in the browser). Learner app unchanged. Studio release.
 - **0.66.1** - Progress is counted by itself only at 15 new answers over all lessons (Start again and finished Power Up lessons no longer count earlier); Update now unchanged. The tutor's words in a lesson use the interface sans instead of Instrument Serif. Learner app only.
 - **0.66.0** - The startup video is the new voiced tour of the real screens (student and parent versions, both in Help, WebM). Top up with UPI is a web page in the app instead of a Qt window. Studio: "Choose a game for each villain" passes the library and AI in and reports `failed`.

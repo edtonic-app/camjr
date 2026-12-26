@@ -18,10 +18,10 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.67.0"
+APP_VERSION = "0.68.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
-STUDIO_RELEASE = True
+STUDIO_RELEASE = False
 # Updates and the tutor voice download come from GitHub Releases of this public, installers-only repository (no account or
 # key needed). The code repository can be private. Releases are published to both repositories while any computer
 # still has a version older than 0.50.0, which looks in the code repository.
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.68.0": [
+        "In a lesson, \"I'm stuck\" replaces \"I don't know this\". Say whether it is the question, the idea or something technical, and the tutor helps with that.",
+        "The tutor's words are no longer followed by an added \"Look at the question on the right\" line, and a repeated copy of them no longer lands on the page.",
+        "For parents uses your child's name, and shows any credit kept aside for an unfinished practice paper. If a paper cannot be made, its credit is no longer kept aside.",
+    ],
     "0.67.0": [
         "Publish topic list in CamJr Studio now also sends the student content pack to the website, so children can open the real CamJr screens at camjr.edtonic.com. The learner app is unchanged.",
     ],
