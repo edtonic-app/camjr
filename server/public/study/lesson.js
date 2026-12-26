@@ -274,7 +274,9 @@ const Lesson = (() => {
     const askedNow = ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question");
     // Power Up's proof question is answered with no help at all
     const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
-    $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof; $("dunno").hidden = !askedNow || proof;
+    $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof;
+    // stuck on an idea or a broken screen can happen with no question up
+    $("dunno").hidden = !(ready && viewing === null && data.state !== "finished") || proof;
     $("onOwn").hidden = !proof;
     // Power Up: a finished part moves on by itself
     if (data.plan && data.plan.offer) $("next").hidden = true;
@@ -439,13 +441,60 @@ const Lesson = (() => {
     work();
   }
 
+  /* ---------------------------------------------------------------- "I'm stuck": first what kind, then what exactly.
+     The words sent start with "I'm stuck with", which the screen knows is not an answer. */
+  const STUCK = [
+    { title: "The question", about: "I don't understand what it's asking me to do.", items: [
+      ["A word or phrase in it", "I'm stuck with the question: I don't understand a word or phrase in it."],
+      ["What I have to find", "I'm stuck with the question: I don't know what I have to find."],
+      ["What the numbers or drawing tell me", "I'm stuck with the question: I don't understand what the numbers or the drawing tell me."],
+      ["How to start", "I'm stuck with the question: I don't know how to start."]] },
+    { title: "The concept", about: "I don't understand the idea being explained.", items: [
+      ["What the idea means", "I'm stuck with the concept: I don't understand what the idea means."],
+      ["Why it works", "I'm stuck with the concept: I don't understand why it works."],
+      ["When to use it", "I'm stuck with the concept: I don't know when to use it."],
+      ["A step in the method", "I'm stuck with the concept: I'm lost at a step in the method."]] },
+    { title: "Something technical", about: "Something isn't loading, displaying or working properly.", items: [
+      ["A drawing isn't showing properly", "I'm stuck with something technical: the drawing isn't showing properly."],
+      ["The page looks wrong or stopped working", () => location.reload(), "Loads this lesson again"],
+      ["The voice isn't working", () => { post({ type: "voice", on: true }); setTimeout(() => Voice.say(data.say), 300); }, "Turns the voice on and repeats the last words"],
+      ["The question or the marking looks wrong", "Something is wrong with this question."]] },
+  ];
+  function stuckShut() {
+    if ($("stuck").hidden) return;
+    $("stuck").hidden = true; app.inert = false; $("dunno").focus();
+  }
+  function stuckOpen(kind) {
+    if (!data.canType || data.waiting) return;
+    $("stuckTitle").textContent = kind ? kind.title : "What are you stuck with?";
+    $("stuckSub").textContent = kind ? "Which is closest?" : "Choose one option so I can help you.";
+    $("stuckBack").hidden = !kind;
+    const list = $("stuckList"); list.textContent = "";
+    (kind ? kind.items : STUCK).forEach((item) => {
+      const b = el("button", "stuck-item");
+      const label = kind ? item[0] : item.title, note = kind ? item[2] : item.about;
+      b.append(el("b", "", label)); if (note) b.append(el("span", "", note));
+      b.addEventListener("click", () => {
+        if (!kind) { stuckOpen(item); return; }
+        stuckShut();
+        if (typeof item[1] === "string") send(item[1]); else item[1]();
+      });
+      list.appendChild(b);
+    });
+    $("stuck").hidden = false; app.inert = true; list.querySelector("button").focus();
+  }
+
   $("earlierBtn").addEventListener("click", () => openList($("earlierList").hidden));
   $("backNow").addEventListener("click", () => show(null));
   $("send").addEventListener("click", () => send(answer.value, true));
   $("next").addEventListener("click", () => send("Next, please."));
   $("change").addEventListener("click", () => send("Give me a different question."));   // the server knows these words
   $("hint").addEventListener("click", () => send("Give me a hint."));                    // ... and these
-  $("dunno").addEventListener("click", () => send("I don't know this."));
+  $("dunno").addEventListener("click", () => stuckOpen(null));
+  $("stuckBack").addEventListener("click", () => stuckOpen(null));
+  $("stuckClose").addEventListener("click", stuckShut);
+  $("stuck").addEventListener("keydown", (e) => { if (e.key === "Escape") stuckShut(); });
+  $("stuck").addEventListener("click", (e) => { if (e.target === $("stuck")) stuckShut(); });
   $("wrong").addEventListener("click", () => send("Something is wrong with this question."));
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });

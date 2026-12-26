@@ -140,7 +140,7 @@ const Notebook = (() => {
   }
 
   const parse = (content, cue = true) => tidy(read((content || "").replace(LEARNED_G, "")), cue);
-  const isAnswer = (text) => !!(text && text.trim()) && !COMMANDS.includes(text) && !text.startsWith("<correction_request");
+  const isAnswer = (text) => !!(text && text.trim()) && !COMMANDS.includes(text) && !text.startsWith("I'm stuck with ") && !text.startsWith("<correction_request");
 
   function screen(messages) {
     let board = [], say = "", state = "open", finished = false, fresh = 0, turns = 0, page = 0;

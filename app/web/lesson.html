@@ -74,7 +74,7 @@
         <button class="icon-btn" id="calcBtn" data-tip="Calculator" aria-label="Calculator" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg></button>
         <span class="grow"></span>
         <button class="box-btn" id="hint" data-tip="A small clue" hidden>Hint</button>
-        <button class="box-btn" id="dunno" data-tip="The tutor shows you how" hidden>I don't know this</button>
+        <button class="box-btn" id="dunno" data-tip="Choose what you are stuck with" aria-haspopup="dialog" hidden>I'm stuck</button>
         <button class="box-btn" id="change" data-tip="Give me a different question" hidden>New question</button>
         <button class="box-btn" id="wrong" data-tip="The question or the answer looks wrong" hidden>Something is wrong</button>
         <span class="divider"></span>
@@ -82,6 +82,14 @@
       </div>
     </div>
   </footer>
+</div>
+<div class="stuck" id="stuck" role="dialog" aria-modal="true" aria-labelledby="stuckTitle" hidden>
+  <div class="stuck-box">
+    <h1 id="stuckTitle"></h1>
+    <p class="stuck-sub" id="stuckSub"></p>
+    <div class="stuck-list" id="stuckList"></div>
+    <div class="stuck-foot"><button class="box-btn" id="stuckBack" hidden>Back</button><span class="grow"></span><button class="box-btn" id="stuckClose">Cancel</button></div>
+  </div>
 </div>
 <div class="ending loading" id="loading" role="dialog" aria-modal="true" aria-labelledby="loadTitle" hidden>
   <div class="end-box">

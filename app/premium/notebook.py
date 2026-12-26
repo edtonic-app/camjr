@@ -196,7 +196,7 @@ COMMANDS = ("END SESSION", "Next, please.", "Give me a different question.", HIN
 
 
 def is_answer(text: str) -> bool:
-    return bool(text and text.strip()) and text not in COMMANDS and not text.startswith("<correction_request")
+    return bool(text and text.strip()) and text not in COMMANDS and not text.startswith(("I'm stuck with ", "<correction_request"))
 
 
 def screen(messages: list[dict]) -> dict:
