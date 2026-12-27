@@ -78,7 +78,7 @@ class ProgressPage(Page):
         self.bloom.toggled.connect(self._bloom_cols)
         f, lay = panel("All objectives", self.bloom)
         lay.addWidget(label("Double-click an objective for its evidence.", "Small"))
-        self.table = Table(["Code", "Objective", "Strand", "Status", "Latest", "Rem.", "Und.", "App.", "Ana.", "Eval.",
+        self.table = Table(["Code", "Objective", "Strand", "Status", "Rem.", "Und.", "App.", "Ana.", "Eval.",
                             "Cre."], stretch=1)
         self.table.setMinimumHeight(380)
         self.table.doubleClicked.connect(self._open)
@@ -98,7 +98,7 @@ class ProgressPage(Page):
         return _S(self.seg.value())
 
     def _bloom_cols(self, on: bool):
-        for c in range(5, 11):
+        for c in range(4, 10):
             self.table.setColumnHidden(c, not on)
 
     def refresh(self):
@@ -198,9 +198,8 @@ class ProgressPage(Page):
         data = []
         for r_, o in zip(rows, objs):
             b = [r_["bloom_" + k].replace("Not assessed", "-") for k in scoring.BLOOM_ORDER]
-            latest = "-" if r_["latest_assessment_pct"] is None else f"{r_['latest_assessment_pct']:.0f}%"
             strand = chapters.strand_of(o["subject_code"], o["lo_code"], o.get("topic_name") or "")
-            data.append([r_["lo_code"], r_["objective"], strand, status_text(o), latest] + b)
+            data.append([r_["lo_code"], r_["objective"], strand, status_text(o)] + b)
         self.table.fill(data, objs)
         self._bloom_cols(self.bloom.isChecked())
 
@@ -446,7 +445,7 @@ class ParentPage(Page):
         self.body.addLayout(self.dyn)
         self.body.addWidget(label("<b>Readiness to move on</b> - double-click an objective to inspect the evidence, "
                                   "record a decision or see prerequisites."))
-        self.table = Table(["Code", "Status", "Latest", "Evidence", "Independent", "Open gaps", "Basis"], stretch=6)
+        self.table = Table(["Code", "Status", "Evidence", "Independent", "Open gaps", "Basis"], stretch=5)
         self.table.setMinimumHeight(320)
         self.table.doubleClicked.connect(self._open)
         self.body.addWidget(self.table)
@@ -480,7 +479,7 @@ class ParentPage(Page):
             by_sess[k] = (a + (r["awarded"] or 0), b + (r["available"] or 0), d)
         if by_sess:
             lay.addWidget(label("<b>Qualifying assessment results (trend):</b> " + "; ".join(
-                f"{self.ctx.fmt_date(d)} {lo} {100 * a / b:.0f}%" for (ref, lo), (a, b, d) in
+                f"{self.ctx.fmt_date(d)} {lo}: {a:g} of {b:g} complete" for (ref, lo), (a, b, d) in
                 sorted(by_sess.items(), key=lambda x: x[1][2]) if b)))
         self.dyn.addWidget(f)
         objs = []
@@ -528,8 +527,7 @@ class ParentPage(Page):
             indep = [r for r in acc if r["support_level"] == "independent"]
             n_err = db.student.execute("SELECT COUNT(*) FROM student_error_log WHERE lo_id=? AND status IN ('open','monitoring')",
                                        (o["lo_id"],)).fetchone()[0]
-            latest = "Not assessed" if o["latest_score_pct"] is None else f"{o['latest_score_pct']:.0f}%"
-            data.append([o["lo_code"], status_text(o), latest,
+            data.append([o["lo_code"], status_text(o),
                          f"{len(acc)} accepted ({auth} authoritative), {o['pending_review_count'] or 0} pending",
                          f"{len(indep)} of {len(acc)}", n_err, o["status_reason"] or ""])
         self.table.fill(data, objs)

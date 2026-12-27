@@ -609,6 +609,7 @@ def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: s
     try:   # answers the old zero rules scored 0 get their score back
         from app.core import recount
         recount.undo_zero_rules(db, paths, settings)
+        recount.drop_scores(db, paths, settings)
     except Exception:  # noqa: BLE001 - tried again next time; the page must open
         logging.getLogger("camjr").warning("Zeroed answers could not be restored", exc_info=True)
     from app.core import content

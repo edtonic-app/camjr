@@ -36,8 +36,12 @@ export function questionId(row) {
 
 // One stored evidence row -> the shape the rules read. (Port of evidence_rows' mapping.)
 export function prepare(raw) {
-  const awarded = raw.accepted_marks_awarded ?? null;
-  const available = raw.accepted_marks_available ?? null;
+  // complete / part / not_yet; a record with marks instead is read the same way. Rules count complete answers.
+  const max = raw.accepted_marks_available || 0;
+  const result = ['complete', 'part', 'not_yet'].includes(raw.result) ? raw.result
+    : max <= 0 ? null : (raw.accepted_marks_awarded || 0) >= max ? 'complete' : (raw.accepted_marks_awarded || 0) > 0 ? 'part' : 'not_yet';
+  const awarded = result === 'complete' ? 1 : 0;
+  const available = result ? 1 : 0;
   return {
     evidence_id: raw.evidence_id ?? 0, session_id: raw.session_id, session_date: raw.session_date ?? 0,
     purpose: raw.purpose, review_status: raw.review_status, support_level: raw.support_level,
@@ -68,7 +72,8 @@ function groupSessions(rows) {
   }
   const out = [];
   for (const g of groups.values()) {
-    g.pct = pct(g.rows);
+    g.pct = pct(g.rows);                             // used to decide only; never saved or shown
+    g.said = `${g.rows.reduce((n, r) => n + (r.awarded || 0), 0)} of ${g.rows.reduce((n, r) => n + (r.available || 0), 0)} answers complete`;
     g.qids = new Set(g.rows.map((r) => r.qid));
     g.unfamiliar = g.rows.some((r) => r.unfamiliar_context);
     if (g.pct !== null) out.push(g);
@@ -96,10 +101,9 @@ export function evaluate(inputRows, activityCount = 0, now = Math.floor(Date.now
   const accepted = rows.filter((r) => r.review_status === 'accepted');
   const pending = rows.filter((r) => r.review_status === 'pending_review').length;
   const indep = accepted.filter((r) => r.support_level === 'independent' && (r.available || 0) > 0);
-  const overall = pct(indep);
   const assess = groupSessions(accepted.filter((r) => r.eligible && r.purpose === 'assessment'));
   const res = {
-    status: 'not_started', mastery_stage: 'none', overall_score_pct: overall, latest_score_pct: null,
+    status: 'not_started', mastery_stage: 'none', overall_score_pct: null, latest_score_pct: null,
     provisional_at: null, confirmed_at: null, ever_confirmed: 0, retention_status: 'n/a', retention_interval_days: null,
     next_review_at: null, consecutive_low: 0, conflict_flag: 0, pending_review_count: pending, status_reason: '',
     evidence_count: accepted.length,
@@ -107,7 +111,6 @@ export function evaluate(inputRows, activityCount = 0, now = Math.floor(Date.now
   };
 
   const latest = assess.length ? assess[assess.length - 1] : null;
-  if (latest) res.latest_score_pct = latest.pct;
   let low = 0;
   for (let i = assess.length - 1; i >= 0; i -= 1) {
     if (assess[i].pct < 60) low += 1; else break;
@@ -136,13 +139,13 @@ export function evaluate(inputRows, activityCount = 0, now = Math.floor(Date.now
   } else if (latest) {
     if (latest.pct < 60) {
       res.status = 'needs_review';
-      res.status_reason = `Latest assessment ${whole(latest.pct)}% (below 60%): revisit the identified gaps.`;
+      res.status_reason = `Latest assessment: ${latest.said}. Revisit the identified gaps.`;
     } else if (latest.pct < 80) {
       res.status = 'practising';
-      res.status_reason = `Latest assessment ${whole(latest.pct)}% (60-79%): continue targeted practice.`;
+      res.status_reason = `Latest assessment: ${latest.said}. Continue targeted practice.`;
     } else {
       res.status = 'demonstrated_understanding';
-      res.status_reason = `Latest assessment ${whole(latest.pct)}% (80% or above).`;
+      res.status_reason = `Latest assessment: ${latest.said}.`;
     }
   } else if (indep.length) {
     res.status = 'practising';
@@ -189,7 +192,7 @@ export function evaluate(inputRows, activityCount = 0, now = Math.floor(Date.now
     if (state === 'declined') {
       res.status = 'needs_review';
       if (res.mastery_stage === 'confirmed') res.mastery_stage = 'provisional';
-      res.status_reason = 'Retention check below 80%. Historical mastery is kept on record; targeted review is recommended.';
+      res.status_reason = 'Retention check not complete enough. Historical mastery is kept on record; targeted review is recommended.';
     } else if (nextAt <= now) {
       state = 'due';
     }

@@ -65,6 +65,22 @@ def undo_zero_rules(db: Database, paths: Paths, settings: Settings) -> int:
     return len(rows)
 
 
+def drop_scores(db: Database, paths: Paths, settings: Settings) -> int:
+    """0.70.0: no scores are kept (owner, 27 Dec 2026). Percentages saved earlier are cleared and each topic is worked
+    out again from complete answers. Safe at every start."""
+    if db.demo:
+        return 0
+    rows = db.student.execute("SELECT student_id, lo_id FROM student_lo_progress "
+                              "WHERE latest_score_pct IS NOT NULL OR overall_score_pct IS NOT NULL").fetchall()
+    if not rows:
+        return 0
+    backup.create_backup(db, paths, settings, "pre-recount")
+    with db.tx(db.student):
+        for r in rows:
+            scoring.recompute_lo(db, r["student_id"], r["lo_id"])
+    return len(rows)
+
+
 def run(db: Database, paths: Paths, settings: Settings) -> int:
     """How many answers were counted now. CamJr only, never demo data."""
     if db.demo or not lesson_mode():

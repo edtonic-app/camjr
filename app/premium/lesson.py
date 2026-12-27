@@ -84,7 +84,7 @@ def lesson_body(db: Database, session_id: int, level: str, messages: list[dict],
     message (and the unchanged start of the prompt can be reused)."""
     s = sessions.get_session(db, session_id)
     body = {"level": level, "subject": s["subject_code"], "lo_codes": [o["lo_code"] for o in s["objectives"]],
-            "session_type": s["session_type"], "session_ref": s["session_ref"],
+            "session_type": s["session_type"], "session_ref": s["session_ref"], "report_version": 2,
             "plan": [{"id": a["id"], "skip": bool(a.get("skip")), "minutes": a.get("minutes")} for a in s["plan"]],
             "snapshot": record or snapshot(db, session_id), "messages": messages, "screen": SCREEN}
     if s.get("english_spec_json"):

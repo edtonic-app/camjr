@@ -123,7 +123,8 @@ def edge_cases():
 def normalise(r):         # the same mapping as scoring.evidence_rows
     d = dict(r)
     d["session_ref"] = f"S{d['session_id']}"
-    d["awarded"], d["available"] = d["accepted_marks_awarded"], d["accepted_marks_available"]
+    result = scoring.result_of(d)
+    d["awarded"], d["available"] = 1.0 if result == "complete" else 0.0, 1.0 if result else 0.0
     d["qid"] = scoring._qid(d)
     d["eligible"] = (d["review_status"] == "accepted" and d["support_level"] == "independent"
                      and bool(d["item_authoritative"]) and not d["uncertain"] and (d["available"] or 0) > 0)

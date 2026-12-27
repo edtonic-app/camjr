@@ -3,20 +3,21 @@
 Rule summary (product rules, not official Cambridge thresholds):
   * Only accepted evidence counts. Pending-review, rejected and superseded
     evidence never enters a confirmed score.
-  * Objective % = accepted marks earned / accepted marks available over
-    independent (unhinted) attempts. Hinted or worked-solution successes are
-    instructional progress, not independent evidence.
+  * No marks (owner, 27 Dec 2026). Each answer is complete, part there or not
+    yet; the rules count complete answers. No score is saved or shown.
+    Hinted or worked-solution successes are instructional progress, not
+    independent evidence.
   * A "qualifying assessment" is a session's set of accepted, independent,
     authoritative, certain items with purpose 'assessment' for the objective.
-      < 60%  -> needs_review (revisit identified gaps)
-      60-79% -> practising (targeted practice)
-      >= 80% -> demonstrated_understanding, mastery provisional
-  * Mastery is confirmed by a second qualifying assessment >= 80% on a later
+      under 3 in 5 complete -> needs_review (revisit identified gaps)
+      under 4 in 5 complete -> practising (targeted practice)
+      otherwise             -> demonstrated_understanding, mastery provisional
+  * Mastery is confirmed by a second such assessment on a later
     calendar day, with no questions shared with the first, that includes at
     least one item in an unfamiliar context.
   * After confirmation, retrieval probes are scheduled at 7, 14, 30, 60, 90
     days. A failed probe keeps the historical confirmation but flags decline.
-  * Bloom's-level percentages are computed separately from verified mappings;
+  * Bloom's-level counts are computed separately from verified mappings;
     a level with no valid evidence is 'Not assessed', never 0%.
   * Time spent is descriptive only.
 """
@@ -48,6 +49,20 @@ def _date(s: str | None) -> datetime:
     return datetime.fromisoformat(s) if s else datetime.min
 
 
+RESULTS = ("complete", "part", "not_yet")
+
+
+def result_of(row: dict) -> str | None:
+    """complete | part | not_yet. A record from before 0.70.0 has marks instead, and is read the same way."""
+    if row.get("result") in RESULTS:
+        return row["result"]
+    avail = row.get("accepted_marks_available") or 0
+    if avail <= 0:
+        return None
+    got = row.get("accepted_marks_awarded") or 0
+    return "complete" if got >= avail else "part" if got > 0 else "not_yet"
+
+
 def evidence_rows(db: Database, subject: str, lo_id: int | None = None, session_id: int | None = None,
                   include_all: bool = False) -> list[dict]:
     """Normalised view over a subject's evidence table (subject models stay separate in storage)."""
@@ -68,8 +83,9 @@ def evidence_rows(db: Database, subject: str, lo_id: int | None = None, session_
     for r in db.student.execute(sql, args):
         d = dict(r)
         d["subject"] = subject
-        d["awarded"] = d.get("accepted_marks_awarded")
-        d["available"] = d.get("accepted_marks_available")
+        d["result"] = result_of(d)
+        d["awarded"] = 1.0 if d["result"] == "complete" else 0.0     # a count of complete answers, not marks
+        d["available"] = 1.0 if d["result"] else 0.0
         d["qid"] = _qid(d)
         d["eligible"] = (d["review_status"] == "accepted" and d["support_level"] == "independent"
                          and bool(d["item_authoritative"]) and not d["uncertain"] and (d["available"] or 0) > 0)
@@ -92,7 +108,9 @@ def _group_sessions(rows) -> list[dict]:
         g["rows"].append(r)
     out = []
     for g in groups.values():
-        g["pct"] = _pct(g["rows"])
+        g["pct"] = _pct(g["rows"])                  # used to decide only; never saved or shown
+        g["said"] = (f"{sum(r['awarded'] or 0 for r in g['rows']):g} of "
+                     f"{sum(r['available'] or 0 for r in g['rows']):g} answers complete")
         g["qids"] = {r["qid"] for r in g["rows"]}
         g["unfamiliar"] = any(r["unfamiliar_context"] for r in g["rows"])
         if g["pct"] is not None:
@@ -116,23 +134,27 @@ def bloom_breakdown(rows: list[dict]) -> dict[str, float | None]:
     return out
 
 
+def bloom_count(rows: list[dict], level: str) -> str | None:
+    """"2 of 3 complete" for the answers without help at one level; None when there are none."""
+    mine = [r for r in rows if r["review_status"] == "accepted" and r["support_level"] == "independent"
+            and r.get("bloom_level") == level and r["available"]]
+    return f"{sum(r['awarded'] for r in mine):g} of {len(mine)} complete" if mine else None
+
+
 def evaluate(rows: list[dict], activity_count: int, now: datetime | None = None) -> dict:
     """Pure function: derive status fields for one objective from its evidence."""
     now = now or datetime.now()
     accepted = [r for r in rows if r["review_status"] == "accepted"]
     pending = sum(1 for r in rows if r["review_status"] == "pending_review")
     indep = [r for r in accepted if r["support_level"] == "independent" and (r["available"] or 0) > 0]
-    overall = _pct(indep)
     assess = _group_sessions([r for r in accepted if r["eligible"] and r["purpose"] == "assessment"])
-    res = {"status": "not_started", "mastery_stage": "none", "overall_score_pct": overall,
+    res = {"status": "not_started", "mastery_stage": "none", "overall_score_pct": None,
            "latest_score_pct": None, "provisional_at": None, "confirmed_at": None, "ever_confirmed": 0,
            "retention_status": "n/a", "retention_interval_days": None, "next_review_at": None,
            "consecutive_low": 0, "conflict_flag": 0, "pending_review_count": pending, "status_reason": "",
            "evidence_count": len(accepted), "last_evidence_at": max((r["session_date"] for r in accepted), default=None)}
 
     latest = assess[-1] if assess else None
-    if latest:
-        res["latest_score_pct"] = latest["pct"]
     low = 0
     for g in reversed(assess):
         if g["pct"] < 60:
@@ -165,13 +187,13 @@ def evaluate(rows: list[dict], activity_count: int, now: datetime | None = None)
     elif latest:
         if latest["pct"] < 60:
             res["status"] = "needs_review"
-            res["status_reason"] = f"Latest assessment {latest['pct']:.0f}% (below 60%): revisit the identified gaps."
+            res["status_reason"] = f"Latest assessment: {latest['said']}. Revisit the identified gaps."
         elif latest["pct"] < 80:
             res["status"] = "practising"
-            res["status_reason"] = f"Latest assessment {latest['pct']:.0f}% (60-79%): continue targeted practice."
+            res["status_reason"] = f"Latest assessment: {latest['said']}. Continue targeted practice."
         else:
             res["status"] = "demonstrated_understanding"
-            res["status_reason"] = f"Latest assessment {latest['pct']:.0f}% (80% or above)."
+            res["status_reason"] = f"Latest assessment: {latest['said']}."
     elif indep:
         res["status"] = "practising"
         res["status_reason"] = "Independent practice recorded; no qualifying assessment yet."
@@ -213,7 +235,7 @@ def evaluate(rows: list[dict], activity_count: int, now: datetime | None = None)
         if state == "declined":
             res["status"] = "needs_review"
             res["mastery_stage"] = "provisional" if res["mastery_stage"] == "confirmed" else res["mastery_stage"]
-            res["status_reason"] = ("Retention check below 80%. Historical mastery is kept on record; "
+            res["status_reason"] = ("Retention check not complete enough. Historical mastery is kept on record; "
                                     "targeted review is recommended.")
         elif next_at <= now:
             state = "due"
@@ -273,7 +295,7 @@ def summary(db: Database, student_id: str, subject: str | None = None, since: st
         "required_total": len(req),
         "by_status": by_status,
         "started": len(req) - by_status["not_started"],
-        "assessed": sum(1 for r in req if r["latest_score_pct"] is not None),
+        "assessed": sum(1 for r in req if r["status"] in ("demonstrated_understanding", "needs_review")),
         "provisional": sum(1 for r in req if r["mastery_stage"] == "provisional"),
         "confirmed": sum(1 for r in req if r["mastery_stage"] == "confirmed"),
         "ever_confirmed": sum(1 for r in req if r["ever_confirmed"]),

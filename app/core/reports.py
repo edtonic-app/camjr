@@ -77,10 +77,11 @@ MATH_ITEM = [
     f("student_working", "text", required=False),
     f("answer_correct", "tribool"),
     f("working_valid", "tribool", help="null if no working was shown"),
-    f("method_marks_awarded", "num"),
-    f("method_marks_available", "num"),
-    f("answer_marks_awarded", "num"),
-    f("answer_marks_available", "num"),
+    f("result", "enum", required=False, enum=["complete", "part", "not_yet"]),
+    f("method_marks_awarded", "num", required=False),       # only an app or server older than 0.70.0 sends marks
+    f("method_marks_available", "num", required=False),
+    f("answer_marks_awarded", "num", required=False),
+    f("answer_marks_available", "num", required=False),
     f("units_correct", "tribool", required=False, help="null if units not relevant"),
     f("calculator_used", "tribool", required=False),
     f("support_level", "enum", enum=SUPPORT_LEVELS),
@@ -94,6 +95,9 @@ MATH_ITEM = [
     f("tutor_mark_scheme", "text", required=False, help="The mark points the tutor wrote and marked against"),
     f("stretch", "bool", required=False, help="true for a stretch question beyond the scope of teaching"),
 ]
+
+RESULTS = ["complete", "part", "not_yet"]
+MET = ["yes", "part", "no"]
 
 ENGLISH_CRITERIA = ["task_fulfilment", "organisation_coherence", "vocabulary", "grammar_punctuation",
                     "ideas_evidence", "comprehension", "inference", "language_effect", "other"]
@@ -110,8 +114,10 @@ ENGLISH_ITEM = [
     f("task_instructions", "text"),
     f("student_response", "text"),
     f("criteria", "list_obj", of=[
-        f("criterion", "enum", enum=ENGLISH_CRITERIA), f("marks_awarded", "num"), f("marks_available", "num"),
+        f("criterion", "enum", enum=ENGLISH_CRITERIA), f("met", "enum", required=False, enum=["yes", "part", "no"]),
+        f("marks_awarded", "num", required=False), f("marks_available", "num", required=False),
         f("evidence", "text"), f("interpretive", "bool"), f("uncertain", "bool")]),
+    f("result", "enum", required=False, enum=["complete", "part", "not_yet"]),
     f("support_level", "enum", enum=SUPPORT_LEVELS),
     f("alignment_explanation", "text", help="How the task addressed the objective and constraints"),
     f("proposed_bloom", "enum", required=False, enum=BLOOM),
@@ -141,8 +147,10 @@ SCIENCE_ITEM = [
     f("method_elements", "text", required=False),
     f("units_correct", "tribool", required=False),
     f("criteria", "list_obj", of=[
-        f("criterion", "enum", enum=SCIENCE_CRITERIA), f("marks_awarded", "num"), f("marks_available", "num"),
+        f("criterion", "enum", enum=SCIENCE_CRITERIA), f("met", "enum", required=False, enum=["yes", "part", "no"]),
+        f("marks_awarded", "num", required=False), f("marks_available", "num", required=False),
         f("evidence", "text"), f("uncertain", "bool")]),
+    f("result", "enum", required=False, enum=["complete", "part", "not_yet"]),
     f("support_level", "enum", enum=SUPPORT_LEVELS),
     f("marking_rationale", "text"),
     f("proposed_bloom", "enum", required=False, enum=BLOOM),
@@ -168,8 +176,7 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
                 "purpose": "|".join(PURPOSES), "fresh": True, "unfamiliar_context": False,
                 "student_answer": "<student's final answer verbatim>", "student_working": "<working verbatim or null>",
                 "answer_correct": True, "working_valid": True,
-                "method_marks_awarded": 1, "method_marks_available": 1, "answer_marks_awarded": 1,
-                "answer_marks_available": 1, "units_correct": None, "calculator_used": False,
+                "result": "|".join(RESULTS), "units_correct": None, "calculator_used": False,
                 "support_level": "|".join(SUPPORT_LEVELS),
                 "error_classification": "none|calculation_slip|conceptual|procedural|reading_interpretation|uncertain",
                 "marking_rationale": "<criterion or mark-scheme point used>", "proposed_bloom": "apply",
@@ -182,7 +189,8 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
                 "modelled_on": ["<example key>"], "tutor_mark_scheme": "<your marking points>", "stretch": False,
                 "task_instructions": "<instructions given to the student>",
                 "student_response": "<student's response verbatim>",
-                "criteria": [{"criterion": "|".join(ENGLISH_CRITERIA), "marks_awarded": 2, "marks_available": 3,
+                "result": "|".join(RESULTS),
+                "criteria": [{"criterion": "|".join(ENGLISH_CRITERIA), "met": "|".join(MET),
                               "evidence": "<quote from the response>", "interpretive": False, "uncertain": False}],
                 "support_level": "|".join(SUPPORT_LEVELS),
                 "alignment_explanation": "<how this task addressed the objective and constraints>",
@@ -195,7 +203,8 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
                 "student_response": "<verbatim>", "claim": "<student's claim>",
                 "reasoning_evidence": "<reasoning/evidence used>", "method_elements": "<variables, fair test, etc. or null>",
                 "units_correct": None,
-                "criteria": [{"criterion": "|".join(SCIENCE_CRITERIA), "marks_awarded": 1, "marks_available": 2,
+                "result": "|".join(RESULTS),
+                "criteria": [{"criterion": "|".join(SCIENCE_CRITERIA), "met": "|".join(MET),
                               "evidence": "<quote>", "uncertain": False}],
                 "support_level": "|".join(SUPPORT_LEVELS), "marking_rationale": "<rubric point used>",
                 "proposed_bloom": "understand", "uncertain": False, "uncertainty_reason": None}
@@ -536,6 +545,10 @@ def validate(data: dict, ctx: SessionContext, parse_notes: list[str] | None = No
                         flags.append("repository question was not offered in this session's prompt")
                         issues.append(Issue("flag", f"{path}.question_key", f"'{key}' was not included in the prompt"))
                     _check_repo_marks(ctx.subject, it, repo_item, path, issues, flags)
+        has_marks = any((c or {}).get("marks_available") for c in it.get("criteria") or []) or \
+            bool((it.get("method_marks_available") or 0) + (it.get("answer_marks_available") or 0))
+        if not it.get("result") and not has_marks:
+            issues.append(Issue("error", f"{path}.result", "say whether the answer is complete, part or not_yet"))
         if ctx.subject == "MATH":
             if it.get("method_marks_available") not in (None, 0):
                 _marks_ok(it.get("method_marks_awarded"), it.get("method_marks_available"), f"{path}.method_marks", issues)
@@ -545,8 +558,6 @@ def validate(data: dict, ctx: SessionContext, parse_notes: list[str] | None = No
                 _marks_ok(it.get("answer_marks_awarded"), it.get("answer_marks_available"), f"{path}.answer_marks", issues)
             else:
                 _zero_ok(it, "answer", path, issues)
-            if (it.get("method_marks_available") or 0) + (it.get("answer_marks_available") or 0) <= 0:
-                issues.append(Issue("error", path, "total marks available must be more than 0"))
             if it.get("working_valid") is None and it.get("student_working"):
                 flags.append("working present but validity not judged")
         else:
@@ -556,7 +567,8 @@ def validate(data: dict, ctx: SessionContext, parse_notes: list[str] | None = No
             for j, c in enumerate(crits):
                 if not c:
                     continue
-                _marks_ok(c.get("marks_awarded"), c.get("marks_available"), f"{path}.criteria[{j}]", issues)
+                if c.get("marks_available") is not None:
+                    _marks_ok(c.get("marks_awarded"), c.get("marks_available"), f"{path}.criteria[{j}]", issues)
                 if c.get("uncertain"):
                     flags.append(f"criterion '{c.get('criterion')}' marked uncertain")
                 if ctx.subject == "ENG" and c.get("interpretive"):

@@ -89,12 +89,14 @@ def test_a_level_needs_enough_answers_without_help():
     assert _use(_row(), _row(), level_min=2) == "early"
 
 
-def test_a_level_is_kept_until_the_score_falls_and_age_counts():
-    good = [_row(10), _row(10), _row(10), _row(2)]
+def test_a_level_is_three_complete_answers_without_help_until_the_last_two_are_not():
+    good = [_row(12), _row(11), _row(10)]
+    assert _use(*good) == "reached"
+    assert _use(*good[:2]) != "reached"
     assert _use(*good, _row(marks=0)) == "reached"                       # one slip changes nothing
-    assert _use(*good, *[_row(marks=0) for _ in range(3)]) == "again"
-    assert _use(_row(95), _row(92), _row(90)) == "reached"               # still counts after three months
-    assert _use(_row(300), _row(298), _row(297)) == "again"              # not after ten
+    assert _use(*good, _row(marks=0), _row(marks=0)) == "again"
+    assert _use(*good, _row(marks=0), _row(marks=0), _row()) == "reached"
+    assert _use(_row(300), _row(298), _row(297)) == "reached"            # time alone never takes a level away
 
 
 def test_a_higher_level_counts_below_and_a_question_counts_once():

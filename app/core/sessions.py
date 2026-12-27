@@ -83,8 +83,12 @@ def evidence_summary(db: Database, lo: dict) -> dict:
     prog = curriculum.objective(db, lo_id=lo["lo_id"]) or {}
     supports = [r["support_level"] for r in acc]
     common = max(set(supports), key=supports.count) if supports else None
-    bloom = {k: f"{v:.0f}%" for k, v in scoring.bloom_breakdown(acc).items() if v is not None}
-    return {"status": prog.get("status") or "not_started", "score": prog.get("latest_score_pct"),
+    bloom = {}
+    for level in scoring.BLOOM_ORDER:
+        alone = [r for r in acc if r.get("bloom_level") == level and r["support_level"] == "independent" and r["available"]]
+        if alone:
+            bloom[level] = f"{sum(r['awarded'] for r in alone):g} of {len(alone)} complete"
+    return {"status": prog.get("status") or "not_started", "score": None,
             "attempts": len(acc), "support": common, "bloom": bloom}
 
 
@@ -572,6 +576,17 @@ def accept_provisional(db: Database, session_id: int) -> dict:
     return accept(db, session_id, res, sub["submission_id"], "provisional_after_retries")
 
 
+def result_of_item(it: dict) -> str | None:
+    """complete | part | not_yet. A report from an older server sends marks: only this word is kept from them."""
+    if it.get("result") in scoring.RESULTS:
+        return it["result"]
+    parts = [c for c in it.get("criteria") or [] if c] or [
+        {"marks_awarded": it.get(f"{k}_marks_awarded"), "marks_available": it.get(f"{k}_marks_available")}
+        for k in ("method", "answer")]
+    return scoring.result_of({"accepted_marks_awarded": sum(c.get("marks_awarded") or 0 for c in parts),
+                              "accepted_marks_available": sum(c.get("marks_available") or 0 for c in parts)})
+
+
 def generated_counts(it: dict, flags: list[str]) -> bool:
     """v0.16.6 (Engine v2; user's requirement 9: AI-made questions pass automated checks, no mandatory approval).
     Every lesson question is now written by the tutor, so a generated question counts towards progress when the
@@ -626,43 +641,26 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
                           unfamiliar_context=int(bool(it.get("unfamiliar_context"))), support_level=it.get("support_level"),
                           bloom_level=bloom, bloom_basis=basis, proposed_bloom=it.get("proposed_bloom"),
                           item_authoritative=int(authoritative), uncertain=int(bool(it.get("uncertain"))),
-                          uncertainty_reason=it.get("uncertainty_reason"), created_at=ts)
+                          uncertainty_reason=it.get("uncertainty_reason"), created_at=ts,
+                          result=result_of_item(it))
             if subject == "MATH":
-                ai_aw = (it.get("method_marks_awarded") or 0) + (it.get("answer_marks_awarded") or 0)
-                ai_av = (it.get("method_marks_available") or 0) + (it.get("answer_marks_available") or 0)
                 row = dict(common, question_key=it.get("question_key"), origin=it.get("origin"),
                            question_text=it.get("question_text"), student_answer=it.get("student_answer"),
                            student_working=it.get("student_working"), answer_correct=_b(it.get("answer_correct")),
                            working_valid=_b(it.get("working_valid")),
-                           method_marks_awarded=it.get("method_marks_awarded"),
-                           method_marks_available=it.get("method_marks_available"),
-                           answer_marks_awarded=it.get("answer_marks_awarded"),
-                           answer_marks_available=it.get("answer_marks_available"),
                            units_correct=_b(it.get("units_correct")), calculator_used=_b(it.get("calculator_used")),
                            error_classification=it.get("error_classification"),
-                           marking_rationale=it.get("marking_rationale"),
-                           ai_marks_awarded=ai_aw, ai_marks_available=ai_av,
-                           accepted_marks_awarded=ai_aw, accepted_marks_available=ai_av)
+                           marking_rationale=it.get("marking_rationale"))
             elif subject == "ENG":
-                crit = it.get("criteria") or []
-                ai_aw = sum(c.get("marks_awarded") or 0 for c in crit if c)
-                ai_av = sum(c.get("marks_available") or 0 for c in crit if c)
                 row = dict(common, task_type=it.get("task_type"), generated_text=it.get("generated_text"),
                            passage_reused=int(bool(it.get("passage_reused"))), task_instructions=it.get("task_instructions"),
-                           student_response=it.get("student_response"), alignment_explanation=it.get("alignment_explanation"),
-                           ai_marks_awarded=ai_aw, ai_marks_available=ai_av,
-                           accepted_marks_awarded=ai_aw, accepted_marks_available=ai_av)
+                           student_response=it.get("student_response"), alignment_explanation=it.get("alignment_explanation"))
             else:
-                crit = it.get("criteria") or []
-                ai_aw = sum(c.get("marks_awarded") or 0 for c in crit if c)
-                ai_av = sum(c.get("marks_available") or 0 for c in crit if c)
                 row = dict(common, question_key=it.get("question_key"), origin=it.get("origin"),
                            question_text=it.get("question_text"), student_response=it.get("student_response"),
                            claim=it.get("claim"), reasoning_evidence=it.get("reasoning_evidence"),
                            method_elements=it.get("method_elements"), units_correct=_b(it.get("units_correct")),
-                           marking_rationale=it.get("marking_rationale"),
-                           ai_marks_awarded=ai_aw, ai_marks_available=ai_av,
-                           accepted_marks_awarded=ai_aw, accepted_marks_available=ai_av)
+                           marking_rationale=it.get("marking_rationale"))
             row["review_status"] = "pending_review" if flags else "accepted"
             row["flags_json"] = json.dumps(flags) if flags else None
             ev_id = _insert(db, scoring.TABLES[subject], row)
@@ -688,7 +686,7 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
                 "INSERT INTO learning_events(session_id, student_id, lo_id, repository_item_key, event_type, outcome, "
                 "hints_used, occurred_at, metadata_json) VALUES (?,?,?,?,?,?,?,?,?)",
                 (session_id, student["student_id"], lo_id, it.get("question_key"), "question_attempt",
-                 f"{row['accepted_marks_awarded']:g}/{row['accepted_marks_available']:g}" if row["accepted_marks_available"] else None,
+                 row["result"],
                  it.get("support_level"), ts, json.dumps({"item_id": it.get("item_id"), "purpose": it.get("purpose")})))
         if subject == "ENG":
             for v in rep.get("vocabulary") or []:
@@ -782,7 +780,7 @@ def session_summary(db: Database, session_id: int) -> dict:
         av = sum(r["available"] or 0 for r in acc)
         prog = curriculum.objective(db, lo_id=o["lo_id"]) or {}
         per_lo.append({"lo_code": o["lo_code"], "lo_text": o["lo_text"], "awarded": aw, "available": av,
-                       "pct": (100 * aw / av) if av else None, "pending": sum(1 for r in lr if r["review_status"] == "pending_review"),
+                       "pending": sum(1 for r in lr if r["review_status"] == "pending_review"),
                        "independent": sum(1 for r in acc if r["support_level"] == "independent"),
                        "status": prog.get("status"), "mastery": prog.get("mastery_stage"),
                        "status_reason": prog.get("status_reason")})
@@ -873,7 +871,7 @@ def evidence_detail(db: Database, subject: str, evidence_id: int) -> dict:
 
 
 def review_evidence(db: Database, subject: str, evidence_id: int, decision: str, reviewer: str, reason: str,
-                    corrected_awarded: float | None = None, approve_item: bool = False,
+                    corrected_result: str | None = None, approve_item: bool = False,
                     bloom: str | None = None) -> int:
     """decision: accept | correct | reject. Creates a new version; never overwrites (156B, 115B)."""
     if decision in ("correct", "reject") and not reason.strip():
@@ -893,9 +891,9 @@ def review_evidence(db: Database, subject: str, evidence_id: int, decision: str,
     elif decision == "reject":
         new["review_status"] = "rejected"
     elif decision == "correct":
-        if corrected_awarded is None or corrected_awarded < 0 or corrected_awarded > (old["accepted_marks_available"] or 0):
-            raise SessionError(f"Corrected marks must be between 0 and {old['accepted_marks_available'] or 0:g}.")
-        new["accepted_marks_awarded"] = float(corrected_awarded)
+        if corrected_result not in scoring.RESULTS:
+            raise SessionError("Choose complete, part there or not yet.")
+        new["result"] = corrected_result
         new["review_status"] = "accepted"
         new["uncertain"] = 0
     else:
@@ -921,8 +919,8 @@ def review_evidence(db: Database, subject: str, evidence_id: int, decision: str,
             "INSERT INTO evidence_reviews(subject_code, evidence_id, new_evidence_id, decision, reviewer, reason, prior_json, "
             "new_json, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
             (subject, evidence_id, new_id, decision + (" + approved item" if approve_item else ""), reviewer, reason,
-             json.dumps({k: old[k] for k in ("review_status", "accepted_marks_awarded", "item_authoritative", "bloom_level")}),
-             json.dumps({k: new[k] for k in ("review_status", "accepted_marks_awarded", "item_authoritative", "bloom_level")}),
+             json.dumps({k: old[k] for k in ("review_status", "result", "item_authoritative", "bloom_level")}),
+             json.dumps({k: new[k] for k in ("review_status", "result", "item_authoritative", "bloom_level")}),
              now_iso()))
         if old["lo_id"]:
             scoring.recompute_lo(db, student["student_id"], old["lo_id"])

@@ -922,4 +922,10 @@ ALTER TABLE student_error_log ADD COLUMN example_answer TEXT;
 ALTER TABLE student_error_log ADD COLUMN cracked_at TEXT;
 ALTER TABLE learning_sessions ADD COLUMN power_error_id INTEGER;
 """),
+    # 0.70.0: a lesson answer is complete, part there or not yet. No marks or scores are kept for new answers.
+    (4, r"""
+ALTER TABLE math_evidence ADD COLUMN result TEXT;
+ALTER TABLE english_evidence ADD COLUMN result TEXT;
+ALTER TABLE science_evidence ADD COLUMN result TEXT;
+"""),
 ]

@@ -332,7 +332,7 @@ class ObjectivesPage(Page):
         self.search.textChanged.connect(self.refresh)
         self.body.addLayout(hrow(self.subject, self.topic, self.status, self.search))
         self.body.addWidget(label(f"Curriculum edition: {curriculum.CURRICULUM_EDITION['title']}", "Small"))
-        self.table = Table(["Code", "Objective", "Topic", "Status", "Latest", "Retention", "Review"], stretch=1)
+        self.table = Table(["Code", "Objective", "Topic", "Status", "Retention", "Review"], stretch=1)
         self.table.doubleClicked.connect(self.open_selected)
         self.body.addWidget(self.table, 1)
         self.body.addLayout(hrow(None, button("Open", None, self.open_selected),
@@ -355,10 +355,9 @@ class ObjectivesPage(Page):
                                      self.status.currentData(), self.search.text().strip() or None)
         data = []
         for r in rows:
-            latest = "Not assessed" if r["latest_score_pct"] is None else f"{r['latest_score_pct']:.0f}%"
             review = (f"{r['pending_review_count']} pending" if r["pending_review_count"] else "") + \
                      (" conflict" if r["conflict_flag"] else "")
-            data.append([r["lo_code"], r["lo_text"], r["topic_name"], status_text(r), latest,
+            data.append([r["lo_code"], r["lo_text"], r["topic_name"], status_text(r),
                          theme.RETENTION_LABELS.get(r["retention_status"] or "n/a", ""), review.strip()])
         self.table.fill(data, rows)
 
@@ -416,27 +415,22 @@ class ObjectiveDialog(QDialog):
                          chip(theme.RETENTION_LABELS.get(o.get("retention_status") or "n/a", ""), "due", self.ctx.hc)
                          if o.get("retention_status") not in (None, "n/a") else None, None))
         v.addWidget(label(o.get("status_reason") or "", "Muted"))
-        latest = "Not assessed" if o.get("latest_score_pct") is None else f"{o['latest_score_pct']:.0f}%"
-        overall = "Not assessed" if o.get("overall_score_pct") is None else f"{o['overall_score_pct']:.0f}%"
         f, cl = card("What the numbers mean")
         cl.addWidget(label(
-            f"<b>Latest qualifying assessment:</b> {latest}. Below 60% means revisit the gaps; 60-79% means more targeted "
-            f"practice; 80% or more is provisional understanding. Mastery is confirmed only by a second, fresh assessment "
-            f"of 80%+ on a later day that includes an unfamiliar-context question.<br>"
-            f"<b>Independent accuracy across all accepted attempts:</b> {overall}.<br>"
+            "A topic moves forward on complete answers given without help. It is confirmed by a second, fresh set on a "
+            "later day that includes an unfamiliar context.<br>"
             f"<b>Accepted evidence items:</b> {o.get('evidence_count') or 0}; <b>under review:</b> {o.get('pending_review_count') or 0} "
             f"(not counted until reviewed).<br><b>Time recorded:</b> {round((o.get('total_time_seconds') or 0) / 60)} min "
             "(descriptive only - time is not evidence of mastery).<br>"
-            "<i>These are learning indicators, not official Cambridge marks or grades.</i>"))
+            "<i>These are learning indicators, not official Cambridge grades.</i>"))
         v.addWidget(f)
         f, cl = card("By Bloom's level")
         bt = Table(["Level", "Result"])
-        bloom = scoring.bloom_breakdown(rows)
-        bt.fill([[k.capitalize(), "Not assessed" if val is None else f"{val:.0f}%"] for k, val in bloom.items()])
+        bt.fill([[k.capitalize(), scoring.bloom_count(rows, k) or "Not assessed"] for k in scoring.BLOOM_ORDER])
         bt.setMinimumHeight(bt.verticalHeader().length() + bt.horizontalHeader().height() + 8)
         cl.addWidget(bt)
         cl.addWidget(label("Levels come from verified question mappings only; a level with no valid evidence shows "
-                           "'Not assessed', never 0%.", "Small"))
+                           "'Not assessed'.", "Small"))
         v.addWidget(f)
         v.addStretch(1)
         self.tabs.addTab(w, "Overview")
@@ -444,9 +438,9 @@ class ObjectiveDialog(QDialog):
         # Evidence
         w = QWidget()
         v = QVBoxLayout(w)
-        et = Table(["Session", "Item", "Purpose", "Support", "Marks (accepted)", "Status", "Authoritative"], stretch=None)
+        et = Table(["Session", "Item", "Purpose", "Support", "Result", "Status", "Authoritative"], stretch=None)
         et.fill([[r["session_ref"], r["report_item_id"], r["purpose"], r["support_level"],
-                  f"{r['awarded'] or 0:g}/{r['available'] or 0:g}", r["review_status"].replace("_", " "),
+                  (r["result"] or "").replace("_", " "), r["review_status"].replace("_", " "),
                   "yes" if r["item_authoritative"] else "no"] for r in rows])
         v.addWidget(et)
         v.addWidget(label("Practice and formal assessment are labelled by purpose. Hinted or worked-solution successes are "
@@ -1558,14 +1552,11 @@ class SessionPage(Page):
         for o in s["objectives"]:
             f, lay = card(o["lo_code"])
             lay.addWidget(label(o["lo_text"], "Muted"))
-            if o["pct"] is None:
-                lay.addWidget(label("No accepted marks for this objective in this session."))
+            if not o["available"]:
+                lay.addWidget(label("No counted answers for this objective in this session."))
             else:
-                band = ("below 60%: the app will plan a revisit of the gaps" if o["pct"] < 60 else
-                        "60-79%: targeted practice is next" if o["pct"] < 80 else
-                        "80% or above: provisional understanding")
-                lay.addWidget(label(f"<b>{o['awarded']:g} / {o['available']:g} marks = {o['pct']:.0f}%</b> ({band}). "
-                                    f"{o['independent']} independent item(s)."))
+                lay.addWidget(label(f"<b>{o['awarded']:g} of {o['available']:g} answers complete.</b> "
+                                    f"{o['independent']} without help."))
             if o["pending"]:
                 lay.addWidget(label(f"{o['pending']} item(s) are waiting for review and are not counted yet.", "Muted"))
             lay.addWidget(label(f"Status now: <b>{status_text({'status': o['status'], 'mastery_stage': o['mastery']})}</b>. "

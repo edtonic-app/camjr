@@ -1,15 +1,13 @@
 """How prepared a learner is (0.40.0): a fixed calculation on marked answers. Nothing is "finished" or "mastered".
 
-The AI supplies the marks and the Bloom level of each question; everything below is plain arithmetic, so the same
-records always give the same result.
+The AI says whether each answer was complete, part there or not yet, and the Bloom level of the question. There are
+no marks or scores (owner, 27 Dec 2026).
 
 Five levels per topic: Recall (remember), Explain (understand), Use (apply), Work it out (analyse, evaluate) and
-Make my own (create). A Create task is long, so one answer is enough to judge it.
-For one level:  value = share of marks x help factor;  weight = 0.5 ^ (days old / half life)
-                score = (sum(weight x value) + 1) / (sum(weight) + 2)
-The level is reached with enough answers without help and score >= pass; it is kept until the score falls below keep,
-and then reads "Check again". Reached on one day only = "early". A success at a higher level also counts for the
-levels below it. The same question counts once (its first try).
+Make my own (create).
+A level is reached with 3 complete answers without help (a Create task is long, so one is enough). It reads
+"Check again" when the last 2 answers without help at that level were not complete. Reached on one day only =
+"early". A complete answer at a higher level also counts for the levels below it. The same question counts once.
 """
 from __future__ import annotations
 
@@ -19,7 +17,6 @@ from app.core import scoring
 from app.db.connection import Database
 
 COLUMNS = ("recall", "explain", "use", "work", "make")
-CREATE_PASS = 65      # one full-mark answer without help scores 2/3
 NAMES = {"recall": "Recall", "explain": "Explain", "use": "Use", "work": "Work it out", "make": "Make my own"}
 KIND = {"remember": "recall", "understand": "explain", "apply": "use", "analyse": "work", "evaluate": "work",
         "create": "make"}
@@ -51,9 +48,13 @@ def _day(row: dict) -> date | None:
     return (d.astimezone() if d.tzinfo else d).date()
 
 
-def _value(row: dict) -> float:
-    share = min(1.0, max(0.0, (row.get("awarded") or 0) / row["available"]))
-    return share * HELP.get(row.get("support_level") or "", 0.4)
+def _complete(row: dict) -> bool:
+    return (row.get("awarded") or 0) >= 1
+
+
+def _enough_help_free(row: dict) -> bool:
+    """A complete answer at a higher level counts below it when it needed no more than a nudge."""
+    return _complete(row) and HELP.get(row.get("support_level") or "", 0.4) >= 0.7
 
 
 def first_tries(rows: list[dict]) -> list[dict]:
@@ -72,65 +73,37 @@ def first_tries(rows: list[dict]) -> list[dict]:
     return out
 
 
-def score(rows: list[dict], on: date, half_days: int) -> float:
-    total = weight = 0.0
-    for r in rows:
-        day = _day(r)
-        w = 0.5 ** (max(0, (on - day).days) / half_days) if day else 0.5
-        total += w * _value(r)
-        weight += w
-    return (total + 1) / (weight + 2)
-
-
 def level_state(rows: list[dict], today: date | None = None, rules: dict | None = None,
                 level: str = "") -> dict:
-    """`rows`: the records that count for one level, oldest first. {state, answers, alone, score}.
-    good counts the answers without help that earned the marks. state: new | begun | working | early | reached | again."""
+    """`rows`: the records that count for one level, oldest first. {state, answers, alone, good}.
+    good counts the complete answers without help. state: new | begun | working | early | reached | again."""
     rules = {**RULES, **(rules or {})}
-    today = today or date.today()
-    need, passed, keep = rules["level_min"], rules["level_pass"] / 100, rules["level_keep"] / 100
-    half = max(1, rules["level_half_days"])
-    if level == "make":
-        need, passed = 1, min(passed, CREATE_PASS / 100)
-        keep = min(keep, passed)
-    reached, days, alone, good, so_far = False, set(), 0, 0, []
-    for r in rows:                                  # replayed in order, so "kept until" is the same every time
-        so_far.append(r)
-        day = _day(r) or today
-        if r.get("support_level") == "independent":
-            alone += 1
-        now = score(so_far, day, half)
-        if r.get("support_level") == "independent" and _value(r) >= keep:
+    need = 1 if level == "make" else rules["level_min"]
+    reached, days, alone, good, last = False, set(), 0, 0, []
+    for r in rows:
+        if r.get("support_level") != "independent":
+            continue
+        alone += 1
+        last = (last + [_complete(r)])[-2:]
+        if _complete(r):
             good += 1
-            days.add(day)
-        if alone >= need and now >= passed:
+            days.add(_day(r) or today or date.today())
+        slipped = last == [False, False]
+        if good >= need and not slipped:
             reached = True
-        elif now < keep:
+        elif slipped:
             reached = False
-    now = score(so_far, today, half) if so_far else 0.5
-    had = reached
-    if reached and now < keep:
-        reached = False
-    if not so_far:
+    if not rows:
         state = "new"
     elif reached:
         state = "reached" if len(days) >= 2 else "early"
-    elif had or (so_far and alone >= need and _was_reached(so_far, need, passed, half)):
+    elif good >= need:
         state = "again"
-    elif len(so_far) < need:
+    elif len(rows) < need:
         state = "begun"
     else:
         state = "working"
-    return {"state": state, "answers": len(so_far), "alone": alone, "good": good, "score": round(now, 2)}
-
-
-def _was_reached(rows: list[dict], need: int, passed: float, half: int) -> bool:
-    for i in range(need, len(rows) + 1):
-        part = rows[:i]
-        if sum(r.get("support_level") == "independent" for r in part) >= need \
-                and score(part, _day(part[-1]) or date.today(), half) >= passed:
-            return True
-    return False
+    return {"state": state, "answers": len(rows), "alone": alone, "good": good}
 
 
 def topic_state(rows: list[dict], today: date | None = None, rules: dict | None = None) -> dict:
@@ -140,7 +113,7 @@ def topic_state(rows: list[dict], today: date | None = None, rules: dict | None 
     levels = {}
     for i, level in enumerate(COLUMNS):
         own = [r for r in rows if kind_of(r) == level]
-        above = [r for r in rows if COLUMNS.index(kind_of(r)) > i and _value(r) >= rules["level_pass"] / 100]
+        above = [r for r in rows if COLUMNS.index(kind_of(r)) > i and _enough_help_free(r)]
         mine = [r for r in rows if r in own or r in above]
         levels[level] = level_state(mine, today, rules, level)
     state, early = "new", False

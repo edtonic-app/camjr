@@ -146,8 +146,8 @@ class LateReportDialog(QDialog):
             s = res.session_summary or {}
             lines = []
             for o in s.get("objectives", []):
-                pct = "no accepted marks" if o["pct"] is None else f"{o['awarded']:g}/{o['available']:g} ({o['pct']:.0f}%)"
-                lines.append(f"{o['lo_code']}: {pct}" + (f", {o['pending']} item(s) under review" if o["pending"] else ""))
+                said = f"{o['awarded']:g} of {o['available']:g} answers complete"
+                lines.append(f"{o['lo_code']}: {said}" + (f", {o['pending']} item(s) under review" if o["pending"] else ""))
             info(self, "Report attached", f"{res.message}\n\nAttached to session {s.get('session_ref')}.\n" + "\n".join(lines))
             self.accept()
             return

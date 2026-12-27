@@ -70,10 +70,7 @@ export const REPORT_EXAMPLE = {
         "student_working": "<working verbatim or null>",
         "answer_correct": true,
         "working_valid": true,
-        "method_marks_awarded": 1,
-        "method_marks_available": 1,
-        "answer_marks_awarded": 1,
-        "answer_marks_available": 1,
+        "result": "complete|part|not_yet",
         "units_correct": null,
         "calculator_used": false,
         "support_level": "independent|nudge|scaffold|worked_step|worked_solution",
@@ -131,11 +128,11 @@ export const REPORT_EXAMPLE = {
         "stretch": false,
         "task_instructions": "<instructions given to the student>",
         "student_response": "<student's response verbatim>",
+        "result": "complete|part|not_yet",
         "criteria": [
           {
             "criterion": "task_fulfilment|organisation_coherence|vocabulary|grammar_punctuation|ideas_evidence|comprehension|inference|language_effect|other",
-            "marks_awarded": 2,
-            "marks_available": 3,
+            "met": "yes|part|no",
             "evidence": "<quote from the response>",
             "interpretive": false,
             "uncertain": false
@@ -206,11 +203,11 @@ export const REPORT_EXAMPLE = {
         "reasoning_evidence": "<reasoning/evidence used>",
         "method_elements": "<variables, fair test, etc. or null>",
         "units_correct": null,
+        "result": "complete|part|not_yet",
         "criteria": [
           {
             "criterion": "knowledge|claim|reasoning|evidence_use|method_variables|data_interpretation|calculation|units|conclusion|other",
-            "marks_awarded": 1,
-            "marks_available": 2,
+            "met": "yes|part|no",
             "evidence": "<quote>",
             "uncertain": false
           }
@@ -241,3 +238,19 @@ export const REPORT_EXAMPLE = {
     "uncertainty_notes": []
   }
 };
+
+/** An app older than 0.70.0 checks for marks, so it is still asked for them; it says nothing about its version. */
+export function withMarks(example, subject) {
+  const e = JSON.parse(JSON.stringify(example));
+  for (const item of e.items) {
+    delete item.result;
+    if (subject === 'MATH') {
+      Object.assign(item, { method_marks_awarded: 1, method_marks_available: 1, answer_marks_awarded: 1, answer_marks_available: 1 });
+    }
+    for (const c of item.criteria || []) {
+      delete c.met;
+      Object.assign(c, subject === 'ENG' ? { marks_awarded: 2, marks_available: 3 } : { marks_awarded: 1, marks_available: 2 });
+    }
+  }
+  return e;
+}

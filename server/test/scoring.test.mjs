@@ -53,9 +53,9 @@ test('the same question is recognised across spelling of spaces, case and punctu
 
 // A plain story, written by hand: not from the Python run.
 const E = (over) => prepare({ evidence_id: 1, session_id: 1, purpose: 'assessment', review_status: 'accepted', support_level: 'independent',
-  item_authoritative: 1, uncertain: 0, unfamiliar_context: 0, accepted_marks_awarded: 4, accepted_marks_available: 5, question_key: 'a', session_date: 1_800_000_000, ...over });
+  item_authoritative: 1, uncertain: 0, unfamiliar_context: 0, result: 'complete', question_key: 'a', session_date: 1_800_000_000, ...over });
 const D = 86400;
-test('a hand-made story: first assessment 80%, a second on a later day with new questions and an unfamiliar one confirms mastery', () => {
+test('a hand-made story: a first assessment all complete, a second on a later day with new questions and an unfamiliar one confirms mastery', () => {
   const t0 = 1_800_000_000;
   const rows = [E({}), E({ evidence_id: 2, session_id: 2, session_date: t0 + 2 * D, question_key: 'b', unfamiliar_context: 1 })];
   const r = evaluate(rows, 2, t0 + 3 * D);
@@ -70,7 +70,7 @@ test('a hand-made story: first assessment 80%, a second on a later day with new 
   assert.equal(evaluate([E({}), E({ evidence_id: 2, session_id: 2, session_date: t0 + 60, question_key: 'b', unfamiliar_context: 1 })], 2, t0).mastery_stage, 'provisional');
   assert.equal(evaluate([E({}), E({ evidence_id: 2, session_id: 2, session_date: t0 + 2 * D, question_key: 'b' })], 2, t0).mastery_stage, 'provisional');
   // a failed retention check keeps the confirmation on record but sends the topic back for review
-  const failed = [...rows, E({ evidence_id: 3, session_id: 3, purpose: 'retrieval', session_date: t0 + 10 * D, question_key: 'c', accepted_marks_awarded: 1 })];
+  const failed = [...rows, E({ evidence_id: 3, session_id: 3, purpose: 'retrieval', session_date: t0 + 10 * D, question_key: 'c', result: 'part' })];
   const f = evaluate(failed, 3, t0 + 11 * D);
   assert.equal(f.status, 'needs_review');
   assert.equal(f.retention_status, 'declined');

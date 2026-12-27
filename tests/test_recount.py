@@ -74,17 +74,13 @@ def test_lessons_missed_earlier_are_counted_once_after_a_backup(env, monkeypatch
     no_scheme = _as_before_the_fix(db, settings, monkeypatch, code="DEMO-M1.2", tutor_mark_scheme="")
     before = [dict(r) for r in _rows(db, sid)]
     assert before and not any(r["item_authoritative"] for r in before)
-    score = lambda: db.student.execute(
-        "SELECT latest_score_pct FROM student_lo_progress WHERE lo_id=?", (before[0]["lo_id"],)).fetchone()[0]
-    assert score() is None
-
     monkeypatch.setenv("CAMJR_LESSONS", "1")
     assert recount.run(db, paths, settings) == 0                      # demo data is never touched
     db.demo = False
     n = recount.run(db, paths, settings)
     assert n == len([r for r in before if r["review_status"] == "accepted"]) and n > 0
     after = _rows(db, sid)
-    assert any(r["eligible"] for r in after) and score() is not None
+    assert any(r["eligible"] for r in after)
     assert [(r["awarded"], r["available"], r["review_status"]) for r in after] == \
            [(r["awarded"], r["available"], r["review_status"]) for r in before]     # marks never change
     assert not any(r["item_authoritative"] for r in _rows(db, no_scheme))

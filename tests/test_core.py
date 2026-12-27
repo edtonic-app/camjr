@@ -90,7 +90,7 @@ def test_good_report_accepted_and_provisional(env):
     p = lo(db, "DEMO-M1.1")
     assert p["status"] == "demonstrated_understanding"
     assert p["mastery_stage"] == "provisional"
-    assert p["latest_score_pct"] == pytest.approx(100.0)
+    assert p["latest_score_pct"] is None and p["overall_score_pct"] is None   # no score is kept
     s = sessions.get_session(db, sid)
     assert s["status"] == "completed"
     # idempotent: the same report pasted again is not counted twice
@@ -162,7 +162,7 @@ def test_unknown_ids_and_impossible_marks(env):
     body["items"][0]["lo_code"] = "NOPE-1"
     body["items"][1]["origin"] = "repository"
     body["items"][1]["question_key"] = "QST-DOESNOTEXIST"
-    body["items"][2]["answer_marks_awarded"] = 5
+    body["items"][2].update(answer_marks_awarded=5, answer_marks_available=1)
     res = sessions.submit_report(db, settings, sid, json.dumps(body))
     msgs = " ".join(i.message for i in res.validation.errors)
     assert "unknown objective code" in msgs and "does not exist" in msgs and "impossible marks" in msgs
@@ -180,11 +180,12 @@ def test_a_right_answer_is_not_zeroed_for_working_or_units(env):
     assert res.accepted
     query = "SELECT * FROM math_evidence WHERE session_id=?"
     rows = [dict(r) for r in db.student.execute(query, (sid,))]
-    assert all(r["accepted_marks_awarded"] == r["ai_marks_awarded"] for r in rows)
+    assert all(r["result"] == "complete" and r["accepted_marks_awarded"] is None for r in rows)
     assert all(r["product_rules_applied"] is None for r in rows)
 
     # an answer the old rule zeroed gets its score back, once
-    db.student.execute("UPDATE math_evidence SET accepted_marks_awarded=0, product_rules_applied='[\"89C\"]', "
+    db.student.execute("UPDATE math_evidence SET result=NULL, ai_marks_awarded=2, accepted_marks_available=2, "
+                       "accepted_marks_awarded=0, product_rules_applied='[\"89C\"]', "
                        "review_status='pending_review', flags_json=? WHERE session_id=? AND report_item_id='Q1'",
                        (json.dumps(["product rule applied to a question with a verified mark scheme - check"]), sid))
     db.student.commit()
@@ -233,13 +234,13 @@ def test_correction_creates_new_version(env):
     db, _, settings = env
     sid, _ = make_session(db, settings)
     sessions.submit_report(db, settings, sid, demo.sample_report(db, sid))
-    ev = db.student.execute("SELECT evidence_id, accepted_marks_available FROM math_evidence LIMIT 1").fetchone()
+    ev = db.student.execute("SELECT evidence_id FROM math_evidence LIMIT 1").fetchone()
     with pytest.raises(sessions.SessionError):
-        sessions.review_evidence(db, "MATH", ev[0], "correct", "parent", "", corrected_awarded=0)
-    new_id = sessions.review_evidence(db, "MATH", ev[0], "correct", "parent", "Wrong sign in line 2", corrected_awarded=0)
+        sessions.review_evidence(db, "MATH", ev[0], "correct", "parent", "", corrected_result="not_yet")
+    new_id = sessions.review_evidence(db, "MATH", ev[0], "correct", "parent", "Wrong sign in line 2", corrected_result="not_yet")
     assert new_id != ev[0]
     assert db.student.execute("SELECT is_current FROM math_evidence WHERE evidence_id=?", (ev[0],)).fetchone()[0] == 0
-    assert lo(db, "DEMO-M1.1")["latest_score_pct"] < 100
+    assert lo(db, "DEMO-M1.1")["evidence_count"] > 0 and lo(db, "DEMO-M1.1")["latest_score_pct"] is None
 
 
 # ----------------------------------------------------------------- scoring
@@ -368,3 +369,18 @@ def test_wellbeing_warnings(env):
     sunday_late = datetime(2026, 11, 8, 21, 30)
     w = sessions.wellbeing_warnings(db, settings, sunday_late)
     assert len(w) == 2
+
+
+def test_no_marks_are_saved_and_an_old_app_is_still_understood(env):
+    db, paths, settings = env
+    sid, _ = make_session(db, settings)
+    raw = demo.sample_report(db, sid)
+    assert "marks_" not in raw
+    body = json.loads(raw.split("```json")[1].split("```")[0])
+    for item in body["items"]:                                      # what an older server's tutor still sends
+        item.pop("result")
+        item.update(method_marks_awarded=1, method_marks_available=1, answer_marks_awarded=1, answer_marks_available=1)
+    res = sessions.submit_report(db, settings, sid, json.dumps(body))
+    assert res.accepted, [i.message for i in res.validation.issues]
+    for r in db.student.execute("SELECT result, ai_marks_awarded, accepted_marks_awarded FROM math_evidence"):
+        assert tuple(r) == ("complete", None, None)

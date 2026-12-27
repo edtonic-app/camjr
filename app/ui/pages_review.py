@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QVBoxLayout, QWidget)
 
 from app.config import CURRICULUM_EDITION, SUBJECT_NAMES, SUBJECTS
-from app.core import curriculum, repository, sessions
+from app.core import curriculum, repository, sessions, scoring
 from app.core.repository import BLOOM_LEVELS, ROLES, SOURCE_TYPES
 from app.ui.pages_progress import SessionDialog, subject_combo
 from app.ui.widgets import (AppContext, Page, Table, TextDialog, ask, banner, button, card, clear_layout, panel,
@@ -41,7 +41,7 @@ class EvidenceReviewPage(Page):
                          "every decision is kept as a new version.", scroll=False)
         split = QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(False)
-        self.table = Table(["Subject", "Objective", "Item", "Why it is here", "AI marks"], stretch=3)
+        self.table = Table(["Subject", "Objective", "Item", "Why it is here", "Result"], stretch=3)
         self.table.set_empty_text("Nothing to check.\nEvidence the app is unsure about waits here.")
         self.table.itemSelectionChanged.connect(self._show)
         split.addWidget(self.table)
@@ -56,9 +56,9 @@ class EvidenceReviewPage(Page):
         self.reviewer.setPlaceholderText("Your name")
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("Reason (needed to correct or reject)")
-        self.marks = QDoubleSpinBox()
-        self.marks.setDecimals(1)
-        self.marks.setPrefix("Corrected marks: ")
+        self.marks = QComboBox()
+        for word, value in (("Complete", "complete"), ("Part there", "part"), ("Not yet", "not_yet")):
+            self.marks.addItem(word, value)
         self.approve_item = QCheckBox("Also approve this question for mastery")
         self.bloom = QComboBox()
         self.bloom.addItem("Bloom's level: keep", None)
@@ -67,7 +67,7 @@ class EvidenceReviewPage(Page):
         dl.addLayout(hrow(self.reviewer, self.reason))
         dl.addLayout(hrow(self.bloom, self.approve_item, None))
         dl.addLayout(hrow(button("Reject", "Danger", self._reject), None, self.marks,
-                          button("Accept corrected", None, self._correct, "Accept with the corrected marks"),
+                          button("Accept corrected", None, self._correct, "Accept with the result chosen here"),
                           button("Accept", "Primary", self._accept)))
         rv.addWidget(self.decision)
         split.addWidget(right)
@@ -78,7 +78,7 @@ class EvidenceReviewPage(Page):
         rows = sessions.pending_evidence(self.ctx.db)
         self.table.fill([[SUBJECT_NAMES[r["subject"]], r["lo_code"], r["report_item_id"],
                           "; ".join(r["flags"]) or r.get("uncertainty_reason") or "",
-                          f"{r['ai_marks_awarded'] or 0:g}/{r['ai_marks_available'] or 0:g}"] for r in rows], rows)
+                          (r["result"] or "").replace("_", " ")] for r in rows], rows)
         self.decision.setEnabled(False)
         self.detail.setHtml("<p style='color:#8a93a5'>Choose an item on the left to see the question, the answer "
                             "and the tutor's marking.</p>" if rows else
@@ -93,8 +93,7 @@ class EvidenceReviewPage(Page):
         d = sessions.evidence_detail(self.ctx.db, r["subject"], r["evidence_id"])
         self.cur = d
         self.decision.setEnabled(True)
-        self.marks.setRange(0, d["accepted_marks_available"] or 0)
-        self.marks.setValue(d["accepted_marks_awarded"] or 0)
+        self.marks.setCurrentIndex(max(0, self.marks.findData(scoring.result_of(d))))
         self.approve_item.setChecked(r["queue"] == "authority")
         h = [f"<h3>{esc(d['lo_code'])} - item {esc(d['report_item_id'])} ({esc(d['purpose'])}, {esc(d['support_level'])})</h3>",
              f"<p><i>{esc(d.get('lo_text'))}</i></p>",
@@ -111,21 +110,19 @@ class EvidenceReviewPage(Page):
             h.append(f"<p><b>Working:</b><br>{esc(d['student_working'])}</p>")
         if r["subject"] == "MATH":
             h.append(f"<p>Answer correct: {d['answer_correct']}, working valid: {d['working_valid']}, units correct: "
-                     f"{d['units_correct']}. Method {d['method_marks_awarded']}/{d['method_marks_available']}, answer "
-                     f"{d['answer_marks_awarded']}/{d['answer_marks_available']}.</p>")
+                     f"{d['units_correct']}.</p>")
             if d.get("product_rules_applied"):
                 h.append(f"<p><b>App rules applied:</b> {esc('; '.join(json.loads(d['product_rules_applied'])))}</p>")
         for c in d.get("criteria") or []:
-            h.append(f"<p>&bull; <b>{esc(c['criterion'])}</b> {c['marks_awarded']}/{c['marks_available']} - "
+            h.append(f"<p>&bull; <b>{esc(c['criterion'])}</b> - "
                      f"{esc(c['evidence_text'])}{' <i>(interpretive)</i>' if c.get('interpretive') else ''}"
                      f"{' <i>(uncertain)</i>' if c.get('uncertain') else ''}</p>")
         if d.get("claim") or d.get("reasoning_evidence"):
             h.append(f"<p><b>Claim:</b> {esc(d.get('claim'))}<br><b>Reasoning/evidence:</b> {esc(d.get('reasoning_evidence'))}</p>")
         if d.get("alignment_explanation"):
             h.append(f"<p><b>Alignment (tutor's explanation):</b> {esc(d['alignment_explanation'])}</p>")
-        h.append(f"<p><b>Tutor's marking rationale:</b> {esc(d.get('marking_rationale'))}</p>")
-        h.append(f"<p><b>Marks:</b> AI proposed {d['ai_marks_awarded']:g}/{d['ai_marks_available']:g}; app accepted "
-                 f"{d['accepted_marks_awarded']:g}/{d['accepted_marks_available']:g}.</p>")
+        h.append(f"<p><b>Tutor's reason:</b> {esc(d.get('marking_rationale'))}</p>")
+        h.append(f"<p><b>Result:</b> {esc((scoring.result_of(d) or '-').replace('_', ' '))}.</p>")
         if d.get("mark_scheme"):
             h.append(f"<p><b>Repository mark scheme ({esc(d['mark_scheme']['review_status'])}):</b><br>"
                      f"{esc(d['mark_scheme']['body_text'])}</p>")
@@ -162,7 +159,7 @@ class EvidenceReviewPage(Page):
         self._decide("reject")
 
     def _correct(self):
-        self._decide("correct", corrected_awarded=self.marks.value())
+        self._decide("correct", corrected_result=self.marks.currentData())
 
 
 # ============================================================ REPORT ISSUES

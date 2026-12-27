@@ -3,7 +3,7 @@
 // Studio owns the wording (tutor instructions, voice, each topic's notes) and the topic list. The code here holds only
 // the order of the parts, the screen layout the app reads, and the report's data format (format.js).
 
-import { SUBJECT_NAMES, SESSION_TYPES, ENGLISH_SPEC_DEFAULT, PURPOSE_GUIDE, WORKFLOW_ID, REPORT_EXAMPLE } from './format.js';
+import { SUBJECT_NAMES, SESSION_TYPES, ENGLISH_SPEC_DEFAULT, PURPOSE_GUIDE, WORKFLOW_ID, REPORT_EXAMPLE, withMarks } from './format.js';
 
 export const MAX_OBJECTIVES = 3;
 const SUBJECTS = ['MATH', 'ENG', 'SCI'];
@@ -50,7 +50,7 @@ export function cleanRequest(body) {
   }
   return { subject, codes, sessionType, spec, sessionRef: str(body.session_ref, 60) || 'session',
     evidence, prereqStatus, openErrors, lastSession, approachChange: !!snap.approach_change,
-    powerUp: powerUpOf(body.power_up) };
+    powerUp: powerUpOf(body.power_up), reportVersion: body.report_version === 2 ? 2 : 1 };
 }
 
 const KINDS = { misconception: 'a mix-up (a wrong idea)', method: 'a method step', calculation: 'a calculation slip',
@@ -83,7 +83,6 @@ function evidenceLines(req) {
   const out = [];
   for (const [code, ev] of Object.entries(req.evidence)) {
     const bits = [`${code}: status ${ev.status.replace(/_/g, ' ')}`];
-    if (ev.score !== null) bits.push(`latest accepted score ${ev.score.toFixed(0)}%`);
     if (ev.attempts) bits.push(`${ev.attempts} accepted items`);
     if (ev.support) bits.push(`support usually needed: ${ev.support}`);
     const b = Object.entries(ev.bloom);
@@ -164,7 +163,8 @@ const tagged = (tag, lines) => `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
 
 /** The report example the tutor ends with; the app's own checker reads it afterwards. */
 function reportExample(req) {
-  const e = JSON.parse(JSON.stringify(REPORT_EXAMPLE[req.subject]).split('{{LO}}').join(req.codes[0]));
+  let e = JSON.parse(JSON.stringify(REPORT_EXAMPLE[req.subject]).split('{{LO}}').join(req.codes[0]));
+  if (req.reportVersion < 2) e = withMarks(e, req.subject);
   e.workflow = WORKFLOW_ID;
   e.session_ref = req.sessionRef;
   e.subject = req.subject;
@@ -183,6 +183,7 @@ function reportFormat(req) {
     `Item purpose: ${PURPOSE_GUIDE[req.sessionType] || PURPOSE_GUIDE.tutoring}`,
     'support_level is one of independent, nudge, scaffold, worked_step, worked_solution. Values separated by \'|\' in the example are the allowed options - choose one.',
     'Every question is your own: origin "ai_generated", question_key null, question_text exactly as you asked it, tutor_mark_scheme with the points you marked against, modelled_on []. Label stretch questions with "stretch": true.',
+    ...(req.reportVersion < 2 ? [] : ['"result" is how the answer measures against what a full answer needs: complete (all there), part (some of it) or not_yet. A right answer without working is complete unless the question asked to show or explain. Give no marks or scores anywhere.']),
     'When unsure of a marking set "uncertain": true with a reason.',
     'errors_observed "kind" is misconception (a wrong idea), method (a method step), calculation, reading (a misread question), writing or unsure.',
     '"summary" also has "student_well" and "student_next", written to the learner as "you": these two are shown to the learner. "strengths" and "gaps" are notes for the adult.',

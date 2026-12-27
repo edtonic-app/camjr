@@ -174,6 +174,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
 - **0.69.0** - No zero for missing working or a unit slip (zeroed answers are counted again). No marks in the past-lesson window. Practice papers say marks can be wrong. Learner app only.
 - **0.68.0** - Lessons: "I'm stuck" replaces "I don't know this"; no added "Look at the question" line and no repeated spoken words on the page. For parents uses the child's name and shows credit kept aside. Learner app only.
 - **0.67.0** - Studio: Publish topic list also sends the student content pack to the website (camjr.edtonic.com runs the real app screens in the browser). Learner app unchanged. Studio release.

@@ -233,8 +233,8 @@ def _rules(inp: PromptInputs) -> list[str]:
         r.insert(0, "CHANGE OF APPROACH: " + inp.approach_change)
     if inp.subject == "MATH":
         r += [
-            "Mathematics marking: mark your own question against the mark scheme you wrote for it, in the Cambridge "
-            "way shown by the example mark schemes (method and accuracy marks, follow-through, equivalent forms). "
+            "Mathematics: check the answer against the mark scheme you wrote for it, in the Cambridge "
+            "way shown by the example mark schemes. In the report give no marks: say complete, part or not_yet. "
             "Accept mathematically valid alternative methods; if you cannot verify equivalence, mark the item uncertain.",
             "A correct answer without working is still correct, unless the question asks to show or explain. Encourage "
             "working, do not insist on it. Report answer_correct, working_valid and units_correct truthfully.",
@@ -372,8 +372,6 @@ def _evidence_lines(inp: PromptInputs) -> list[str]:
     out = []
     for code, ev in inp.evidence.items():
         bits = [f"{code}: status {ev.get('status', 'not_started').replace('_', ' ')}"]
-        if ev.get("score") is not None:
-            bits.append(f"latest accepted score {ev['score']:.0f}%")
         if ev.get("attempts"):
             bits.append(f"{ev['attempts']} accepted items")
         if ev.get("support"):
