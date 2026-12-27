@@ -18,10 +18,10 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.70.0"
+APP_VERSION = "0.71.0"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
-STUDIO_RELEASE = False
+STUDIO_RELEASE = True
 # Updates and the tutor voice download come from GitHub Releases of this public, installers-only repository (no account or
 # key needed). The code repository can be private. Releases are published to both repositories while any computer
 # still has a version older than 0.50.0, which looks in the code repository.
@@ -29,6 +29,11 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.71.0": [
+        "CamJr Studio: every instruction for lessons and practice papers is now written in Prompt Engineering, each box marked Published or Changed. A new marks and working rule is included.",
+        "Publishing is refused if something the learner's app needs has been deleted.",
+        "Run Deploy credits server before publishing from this Studio, then publish the tutor instructions and the practice paper instructions.",
+    ],
     "0.70.0": [
         "Lessons keep no marks or percentages. Each answer is recorded as complete, part there or not yet.",
         "A level is reached with 3 complete answers without help, and checked again if the last 2 were not complete.",
