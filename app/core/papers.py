@@ -161,6 +161,22 @@ def _archive(paths, key: str) -> None:
         _write(folder(paths) / "history" / f"{key}--{p['id']}.json", p)
 
 
+UNWRITTEN = "This question wasn't ready before the paper ended, so it is not counted against you."
+
+
+def _unwritten(p: dict, i: int) -> bool:
+    """A question that never arrived: left out of the score and the total. Papers saved earlier with full marks for it too."""
+    return (p["questions"][i] or {}).get("text") == UNWRITTEN
+
+
+def _score(p: dict) -> int:
+    return sum((p["marks"].get(str(i)) or {}).get("awarded", 0) for i in range(len(p["slots"])) if not _unwritten(p, i))
+
+
+def _total(p: dict) -> int:
+    return sum(s["marks"] for i, s in enumerate(p["slots"]) if not _unwritten(p, i))
+
+
 def results(paths) -> list[dict]:
     """Every marked paper on this computer, newest first: what it was, when, and the score."""
     out = {}
@@ -173,8 +189,7 @@ def results(paths) -> list[dict]:
             try:
                 out[p["id"]] = {"id": p["id"], "key": p["key"], "name": f"{NAMES[p['subject']]}, Paper {p['paper']}",
                                 "at": int(p.get("finished") or f.stat().st_mtime),
-                                "score": sum((m or {}).get("awarded", 0) for m in p["marks"].values()),
-                                "total": sum(s["marks"] for s in p["slots"]),
+                                "score": _score(p), "total": _total(p),
                                 "minutes": round((p["minutes"] * 60 - p["left"]) / 60)}
             except (KeyError, TypeError, ValueError, OSError):
                 continue
@@ -264,13 +279,15 @@ def public(p: dict) -> dict:
             item |= {"scheme": q["scheme"], "answer": q["answer"], "awarded": m.get("awarded", 0), "why": m.get("why") or "",
                      "bad": m.get("bad", -1), "topic": p["slots"][i]["topic"], "remark": p["remarked"].get(str(i)),
                      "power": bool(p.get("power", {}).get(str(i)))}
+            if _unwritten(p, i):
+                item |= {"skipped": True, "marks": 0, "awarded": 0}
         qs.append(item)
     return {k: p[k] for k in ("id", "key", "status", "error", "work", "ans", "flags", "at", "started", "left", "typing",
                               "minutes", "calculator", "timed_out", "subject")} | {
         "draw": p.get("draw") or {}, "passage": p.get("passage") or "",
-        "name": f"{NAMES[p['subject']]}, Paper {p['paper']}", "questions": qs, "total": sum(s["marks"] for s in p["slots"]),
+        "name": f"{NAMES[p['subject']]}, Paper {p['paper']}", "questions": qs, "total": _total(p),
         "credits_used": round(p["paise"] / 100, 2),
-        "score": sum((p["marks"].get(str(i)) or {}).get("awarded", 0) for i in range(len(qs))) if done else None}
+        "score": _score(p) if done else None}
 
 
 # ------------------------------------------------------------------ talking to the AI
@@ -571,6 +588,7 @@ def write_paper(send, paths, key: str, changed=lambda: None, sleep=time.sleep) -
 # ------------------------------------------------------------------ marking
 MARKER = """You are marking a {subject} practice paper written by a 13 to 14 year old, like a Cambridge Checkpoint examiner.
 For each question you have the mark scheme (one line per mark) and what the student typed.
+What is typed under working and under answer is all the student's answer: give the marks it earns, wherever it was typed.
 
 - Award each mark the student has earned. A wrong final answer still earns the method marks that are visible in the working. A correct final answer on its own earns full marks unless the question asks for working or an explanation.
 - Accept equivalent forms, and typed stand-ins for symbols (cm^2 for cm², * for ×, sqrt for √). Ignore spelling unless a different term results.
@@ -585,13 +603,18 @@ Reply with JSON only, one entry per question in order:
 {{"marks": [{{"awarded": 0, "bad": 0, "why": "..."}}]}}"""
 
 
+def _answer(p: dict, i: int, worked: bool) -> str:
+    said = (p["ans"].get(str(i)) or "").strip()
+    return said or ("(answer box empty: the student's answer is in the working above)" if worked else "(left empty)")
+
+
 def _script(p: dict, i: int, n: int) -> str:
     q, s = p["questions"][i], p["slots"][i]
     work = [ln for ln in (p["work"].get(str(i)) or "").splitlines() if ln.strip()]
     typed = "\n".join(f"   {k}. {ln}" for k, ln in enumerate(work, start=1)) or "   (no working)"
     return (f"QUESTION {n} [{s['marks']} mark{'s' if s['marks'] > 1 else ''}]\n{q['text']}\nMark scheme:\n"
             + "\n".join(f" - {m}" for m in q["scheme"]) + f"\nCorrect answer: {q['answer']} {q.get('unit') or ''}\n"
-            f"Student's working:\n{typed}\nStudent's answer: {p['ans'].get(str(i)) or '(left empty)'}")
+            f"Student's working:\n{typed}\nStudent's answer: {_answer(p, i, bool(work))}")
 
 
 ESSAY = """You are marking the extended writing task of an English practice paper written by a 13 to 14 year old, like a Cambridge Checkpoint examiner.
@@ -679,9 +702,9 @@ def mark_paper(send, paths, key: str, sleep=time.sleep) -> None:
         # a question that was never written cannot count against her
         for i, q in enumerate(x["questions"]):
             if not q:
-                x["questions"][i] = {"text": "This question wasn't ready before the paper ended, so it is not counted against you.",
+                x["questions"][i] = {"text": UNWRITTEN,
                                      "answer": "", "scheme": [], "unit": "", "svg": ""}
-                x["marks"][str(i)] = {"awarded": x["slots"][i]["marks"], "bad": -1, "why": ""}
+                x["marks"][str(i)] = {"awarded": 0, "bad": -1, "why": ""}
     change(paths, key, p["id"], fn)
 
 

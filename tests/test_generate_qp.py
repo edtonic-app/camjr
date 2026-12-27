@@ -122,7 +122,8 @@ def test_a_question_never_written_does_not_count_against_her(paths):
     papers.hand_in(paths, "MATH-2", p["id"], True)
     papers.mark_paper(FakeAI(), paths, "MATH-2")
     done = papers.public(papers.load(paths, "MATH-2"))
-    assert done["score"] == 50 and done["timed_out"]
+    assert (done["score"], done["total"]) == (0, 0) and done["timed_out"]     # neither gained nor lost
+    assert all(q["skipped"] for q in done["questions"])
 
 
 def _marked(paths, award):

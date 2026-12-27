@@ -474,7 +474,7 @@ const GenQP = (() => {
   function fullHtml() {
     return `${header("CamJr practice paper", P.name, `${P.score} out of ${P.total}`)}
       <p class="subtle">These marks are estimates and can be wrong.</p>
-      ${P.questions.map((q, i) => `<div class="card qp-card qp-review"><div class="qp-qhead"><span class="eyebrow">Question ${i + 1}</span><span class="status-chip">${q.awarded} of ${marksWord(q.marks)}</span></div>
+      ${P.questions.map((q, i) => `<div class="card qp-card qp-review"><div class="qp-qhead"><span class="eyebrow">Question ${i + 1}</span><span class="status-chip">${q.skipped ? "Not counted" : `${q.awarded} of ${marksWord(q.marks)}`}</span></div>
         <div class="qp-text">${e(q.text)}</div>${picture(q)}${q.scheme.length ? `${answered(i, q)}<div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${e(m)}</li>`).join("")}</ol>${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${e(q.answer)} ${e(q.unit)}</p>` : ""}` : ""}</div>`).join("")}
       <div class="qp-row"><button class="btn" data-qp="score">Back to my score</button></div>`;
   }
