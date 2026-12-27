@@ -54,7 +54,7 @@ def test_the_server_builds_the_same_request_from_the_starting_text():
     words = {k: v.strip() for k, v in instructions._paper_defaults().items()}
     out = subprocess.run(["node", "--input-type=module", "-e", FILL],
                          input=json.dumps({"words": words, "asks": [a.paper for a in asks]}),
-                         capture_output=True, text=True, check=True, timeout=60).stdout
+                         capture_output=True, encoding="utf-8", check=True, timeout=60).stdout
     tidy = lambda t: "\n".join(x.rstrip() for x in str(t).split("\n") if x.strip())     # noqa: E731
     for ask, built in zip(asks, json.loads(out)):
         assert tidy(built) == tidy(ask), ask.paper["use"]
