@@ -40,6 +40,31 @@ def missed(db: Database) -> list[tuple[str, int, int]]:
     return out
 
 
+def undo_zero_rules(db: Database, paths: Paths, settings: Settings) -> int:
+    """0.69.0: the rules that scored a right answer 0 (no working, or a unit slip) are gone (owner, 27 Dec 2026).
+    Answers they zeroed get back what the tutor gave. A hand-corrected answer is left alone. Safe at every start."""
+    rows = db.student.execute(
+        "SELECT evidence_id, lo_id, review_status, flags_json FROM math_evidence "
+        "WHERE product_rules_applied IS NOT NULL AND is_current=1 AND version_no=1").fetchall()
+    if not rows:
+        return 0
+    backup.create_backup(db, paths, settings, "pre-recount")
+    student = curriculum.get_student(db)
+    with db.tx(db.student):
+        for r in rows:
+            flags = json.loads(r["flags_json"] or "[]")
+            left = [f for f in flags if not f.startswith("product rule applied")]
+            status = "accepted" if r["review_status"] == "pending_review" and flags and not left else r["review_status"]
+            db.student.execute(
+                "UPDATE math_evidence SET accepted_marks_awarded=ai_marks_awarded, product_rules_applied=NULL, "
+                "flags_json=?, review_status=? WHERE evidence_id=?",
+                (json.dumps(left) if left else None, status, r["evidence_id"]))
+        for lo_id in {r["lo_id"] for r in rows if r["lo_id"]}:
+            scoring.recompute_lo(db, student["student_id"], lo_id)
+    db.log_app_event("zero_rule_undone", f"{len(rows)} answer(s) no longer scored zero")
+    return len(rows)
+
+
 def run(db: Database, paths: Paths, settings: Settings) -> int:
     """How many answers were counted now. CamJr only, never demo data."""
     if db.demo or not lesson_mode():

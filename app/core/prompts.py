@@ -236,8 +236,8 @@ def _rules(inp: PromptInputs) -> list[str]:
             "Mathematics marking: mark your own question against the mark scheme you wrote for it, in the Cambridge "
             "way shown by the example mark schemes (method and accuracy marks, follow-through, equivalent forms). "
             "Accept mathematically valid alternative methods; if you cannot verify equivalence, mark the item uncertain.",
-            "App rule: a correct numerical answer with missing or invalid working scores 0. App rule: any unit error "
-            "scores 0. Report answer_correct, working_valid and units_correct truthfully so the app can apply these rules.",
+            "A correct answer without working is still correct, unless the question asks to show or explain. Encourage "
+            "working, do not insist on it. Report answer_correct, working_valid and units_correct truthfully.",
             "State units, rounding and significant figures in every question you write. Record calculator use.",
             "Classify an error as a calculation slip or a conceptual error only when the working or a diagnostic "
             "question supports it; otherwise use \"uncertain\". A correct guess is not evidence of understanding: ask "

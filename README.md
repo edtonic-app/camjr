@@ -125,9 +125,8 @@ the first time; choose *More info -> Run anyway*. Signing needs a code-signing c
   verified mark scheme or answer. AI-generated questions count towards mastery only after a
   reviewer approves them in Evidence review.
 - **Bloom's levels** come from verified mappings only; no evidence shows "Not assessed", never 0%.
-- **Mathematics product rules:** correct answer with missing/invalid working scores 0 (89C); any
-  unit error scores 0 (97C). If applied to a question with a verified mark scheme, the item is
-  flagged for review.
+- **Working and units:** there is no rule that zeroes a right answer for missing working or a unit
+  slip (89C and 97C were removed on 27 Dec 2026).
 - **Subject evidence models** are separate tables (math_evidence, english_evidence,
   science_evidence) with subject-specific fields (Decision 41).
 - **Provider workflows** are separate and incompatible (181A): each has its own prompt format and
@@ -175,6 +174,7 @@ unzipped 0.1.0 source folder:
 
 ## Version history
 
+- **0.69.0** - No zero for missing working or a unit slip (zeroed answers are counted again). No marks in the past-lesson window. Practice papers say marks can be wrong. Learner app only.
 - **0.68.0** - Lessons: "I'm stuck" replaces "I don't know this"; no added "Look at the question" line and no repeated spoken words on the page. For parents uses the child's name and shows credit kept aside. Learner app only.
 - **0.67.0** - Studio: Publish topic list also sends the student content pack to the website (camjr.edtonic.com runs the real app screens in the browser). Learner app unchanged. Studio release.
 - **0.66.1** - Progress is counted by itself only at 15 new answers over all lessons (Start again and finished Power Up lessons no longer count earlier); Update now unchanged. The tutor's words in a lesson use the interface sans instead of Instrument Serif. Learner app only.

@@ -568,7 +568,7 @@ function weekLine(w) {
 function papersCard(rows) {
   const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const body = rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${day(r.at)}</td><td>${r.score} out of ${r.total}</td><td>${r.minutes} minutes</td></tr>`).join("");
-  return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Practice papers. Marked by the app: practice marks, not Cambridge marks.")}` +
+  return `<article class="card gap-top" id="family-papers">${cardHead("Practice papers", "Full papers from Practice papers. Marked by the app: practice marks, not Cambridge marks. They can be wrong.")}` +
     table(["Paper", "Date", "Score", "Time taken"], body, "No practice paper finished yet.") + `</article>`;
 }
 // 0.65.0: For parents is credits and account. No progress here (that is My progress), nothing links into a lesson.

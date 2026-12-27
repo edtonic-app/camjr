@@ -9,6 +9,7 @@ JavaScript (bridge.js) calls `call(method, json)` and receives events through `s
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import types
 from pathlib import Path
@@ -605,6 +606,11 @@ def start(data_dir: str = "/data", demo: bool = False, origin: str = "", name: s
     db = Database(paths)
     db.open()
     ctx = Ctx(paths, settings, db)
+    try:   # answers the old zero rules scored 0 get their score back
+        from app.core import recount
+        recount.undo_zero_rules(db, paths, settings)
+    except Exception:  # noqa: BLE001 - tried again next time; the page must open
+        logging.getLogger("camjr").warning("Zeroed answers could not be restored", exc_info=True)
     from app.core import content
     if content.role(settings) != "student":          # the website is always the learner's app
         content.save(settings, role="student")

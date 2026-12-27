@@ -572,17 +572,6 @@ def accept_provisional(db: Database, session_id: int) -> dict:
     return accept(db, session_id, res, sub["submission_id"], "provisional_after_retries")
 
 
-def _product_rules_math(it: dict) -> tuple[float, list[str]]:
-    awarded = (it.get("method_marks_awarded") or 0) + (it.get("answer_marks_awarded") or 0)
-    rules = []
-    working = (it.get("student_working") or "").strip()
-    if it.get("answer_correct") is True and (not working or it.get("working_valid") is False):
-        rules.append("Correct answer with missing or invalid working scores 0 (product rule 89C).")
-    if it.get("units_correct") is False:
-        rules.append("Unit error scores 0 (product rule 97C).")
-    return (0.0 if rules else awarded), rules
-
-
 def generated_counts(it: dict, flags: list[str]) -> bool:
     """v0.16.6 (Engine v2; user's requirement 9: AI-made questions pass automated checks, no mandatory approval).
     Every lesson question is now written by the tutor, so a generated question counts towards progress when the
@@ -641,9 +630,6 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
             if subject == "MATH":
                 ai_aw = (it.get("method_marks_awarded") or 0) + (it.get("answer_marks_awarded") or 0)
                 ai_av = (it.get("method_marks_available") or 0) + (it.get("answer_marks_available") or 0)
-                acc_aw, rules = _product_rules_math(it)
-                if rules and authoritative:
-                    flags.append("product rule applied to a question with a verified mark scheme - check for conflict")
                 row = dict(common, question_key=it.get("question_key"), origin=it.get("origin"),
                            question_text=it.get("question_text"), student_answer=it.get("student_answer"),
                            student_working=it.get("student_working"), answer_correct=_b(it.get("answer_correct")),
@@ -655,9 +641,8 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
                            units_correct=_b(it.get("units_correct")), calculator_used=_b(it.get("calculator_used")),
                            error_classification=it.get("error_classification"),
                            marking_rationale=it.get("marking_rationale"),
-                           product_rules_applied=json.dumps(rules) if rules else None,
                            ai_marks_awarded=ai_aw, ai_marks_available=ai_av,
-                           accepted_marks_awarded=acc_aw, accepted_marks_available=ai_av)
+                           accepted_marks_awarded=ai_aw, accepted_marks_available=ai_av)
             elif subject == "ENG":
                 crit = it.get("criteria") or []
                 ai_aw = sum(c.get("marks_awarded") or 0 for c in crit if c)

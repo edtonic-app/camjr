@@ -422,6 +422,7 @@ def main() -> int:
         get_logger().warning("Placeholder clean-up skipped: %s", exc)
     try:   # 0.32.1: lessons that were left out of progress are counted (backup first)
         from app.core import recount
+        recount.undo_zero_rules(db, paths, settings)
         n = recount.run(db, paths, settings)
         if n:
             get_logger().info("Counted %s earlier lesson answer(s) towards progress", n)

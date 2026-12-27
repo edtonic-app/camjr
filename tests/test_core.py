@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.core import curriculum, demo, pathway, repository, scoring, sessions
+from app.core import curriculum, demo, pathway, recount, repository, scoring, sessions
 from app.core.prompts import default_plan
 from app.core.reports import WORKFLOWS
 
@@ -169,8 +169,8 @@ def test_unknown_ids_and_impossible_marks(env):
     assert not res.accepted
 
 
-def test_math_product_rules(env):
-    db, _, settings = env
+def test_a_right_answer_is_not_zeroed_for_working_or_units(env):
+    db, paths, settings = env
     sid, _ = make_session(db, settings)
     raw = demo.sample_report(db, sid)
     body = json.loads(raw.split("```json")[1].split("```")[0])
@@ -178,12 +178,21 @@ def test_math_product_rules(env):
     body["items"][1]["units_correct"] = False
     res = sessions.submit_report(db, settings, sid, json.dumps(body))
     assert res.accepted
-    rows = {r["report_item_id"]: dict(r) for r in db.student.execute("SELECT * FROM math_evidence WHERE session_id=?", (sid,))}
-    assert rows["Q1"]["accepted_marks_awarded"] == 0 and rows["Q1"]["ai_marks_awarded"] > 0
-    assert rows["Q2"]["accepted_marks_awarded"] == 0
-    assert rows["Q3"]["accepted_marks_awarded"] == rows["Q3"]["ai_marks_awarded"]
-    # rule applied to authoritative question -> flagged for review
-    assert rows["Q1"]["review_status"] == "pending_review"
+    query = "SELECT * FROM math_evidence WHERE session_id=?"
+    rows = [dict(r) for r in db.student.execute(query, (sid,))]
+    assert all(r["accepted_marks_awarded"] == r["ai_marks_awarded"] for r in rows)
+    assert all(r["product_rules_applied"] is None for r in rows)
+
+    # an answer the old rule zeroed gets its score back, once
+    db.student.execute("UPDATE math_evidence SET accepted_marks_awarded=0, product_rules_applied='[\"89C\"]', "
+                       "review_status='pending_review', flags_json=? WHERE session_id=? AND report_item_id='Q1'",
+                       (json.dumps(["product rule applied to a question with a verified mark scheme - check"]), sid))
+    db.student.commit()
+    assert recount.undo_zero_rules(db, paths, settings) == 1
+    q1 = dict(db.student.execute(query + " AND report_item_id='Q1'", (sid,)).fetchone())
+    assert q1["accepted_marks_awarded"] == q1["ai_marks_awarded"] > 0
+    assert q1["review_status"] == "accepted" and q1["flags_json"] is None
+    assert recount.undo_zero_rules(db, paths, settings) == 0
 
 
 def test_english_interpretive_goes_to_review(env):

@@ -353,7 +353,7 @@ const GenQP = (() => {
     const rowDone = (r) => `<button type="button" class="qp-row-item" data-qp="past" data-v="${e(r.id)}" data-k="${e(r.key)}"><span><b>${name(r.key)}</b><span class="subtle block">${day(r.at)} · ${r.minutes} min</span></span><span class="big">${r.score} out of ${r.total}</span></button>`;
     return `<div class="qp-head"><h2>Your papers</h2>${filter}</div>
       ${going.length ? `<div class="qp-group"><div class="widget-label">In progress · ${going.length}</div>${going.map(rowGoing).join("")}</div>` : ""}
-      ${done.length ? `<div class="qp-group"><div class="widget-label">Done · ${done.length}</div>${done.map(rowDone).join("")}</div>` : ""}
+      ${done.length ? `<div class="qp-group"><div class="widget-label">Done · ${done.length} · marks can be wrong</div>${done.map(rowDone).join("")}</div>` : ""}
       ${going.length || done.length ? "" : `<div class="card qp-card"><p class="subtle">No papers yet. Make one on the left.</p></div>`}`;
   }
   const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -428,7 +428,7 @@ const GenQP = (() => {
     const lost = dropped(), used = P.minutes * 60 - P.left;
     return `${header("CamJr practice paper", P.name)}
       <div class="card qp-card qp-score"><div class="qp-big">${P.score}<small> out of ${P.total}</small></div>
-        <p class="subtle">Practice marks, not Cambridge marks. Your levels don't change.</p>
+        <p class="subtle">Practice marks, not Cambridge marks. They are estimates and can be wrong. Your levels don't change.</p>
         <p>Thinking ${mins(used)} min · Typing ${mins(P.typing)} min</p>
         <div class="qp-action">${lost.length ? `<button class="btn lg qp-main" data-qp="review">Go through the ${lost.length === 1 ? "question" : `${lost.length} questions`} you dropped marks on</button>` : `<p><strong>You didn't drop a single mark.</strong></p>`}
         <button class="btn" data-qp="full">See the full paper</button>${P.past ? `<button class="btn" data-qp="home">Back</button>` : `<button class="btn" data-qp="fresh">Do another paper</button>`}</div></div>`;
@@ -473,6 +473,7 @@ const GenQP = (() => {
   }
   function fullHtml() {
     return `${header("CamJr practice paper", P.name, `${P.score} out of ${P.total}`)}
+      <p class="subtle">These marks are estimates and can be wrong.</p>
       ${P.questions.map((q, i) => `<div class="card qp-card qp-review"><div class="qp-qhead"><span class="eyebrow">Question ${i + 1}</span><span class="status-chip">${q.awarded} of ${marksWord(q.marks)}</span></div>
         <div class="qp-text">${e(q.text)}</div>${picture(q)}${q.scheme.length ? `${answered(i, q)}<div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${e(m)}</li>`).join("")}</ol>${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${e(q.answer)} ${e(q.unit)}</p>` : ""}` : ""}</div>`).join("")}
       <div class="qp-row"><button class="btn" data-qp="score">Back to my score</button></div>`;

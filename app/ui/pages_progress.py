@@ -351,9 +351,9 @@ class SessionDialog(QDialog):
         v.addWidget(label(f"Why this objective: {s['selection_reason'] or '-'}", "Muted"))
         v.addWidget(label(f"Versions: prompt {s['prompt_template_version']}, report {s['report_schema_version']}, "
                           f"curriculum {s['curriculum_edition_key']}", "Small"))
-        for o in summ["objectives"]:
-            pct = "no accepted marks" if o["pct"] is None else f"{o['awarded']:g}/{o['available']:g} ({o['pct']:.0f}%)"
-            v.addWidget(label(f"<b>{o['lo_code']}</b>: {pct}; {o['pending']} under review"))
+        for o in summ["objectives"]:                      # no marks here (owner, 27 Dec 2026)
+            if o["pending"]:
+                v.addWidget(label(f"<b>{o['lo_code']}</b>: {o['pending']} under review"))
         for k in ("practised", "strengths", "gaps", "next_step_ai"):
             if summ.get(k):
                 v.addWidget(label(f"<b>{k.replace('_ai', ' (tutor suggestion)').replace('_', ' ').capitalize()}:</b> {summ[k]}"))
@@ -363,13 +363,11 @@ class SessionDialog(QDialog):
         w = QWidget()
         v = QVBoxLayout(w)
         rows = scoring.evidence_rows(db, s["subject_code"], session_id=session_id, include_all=True)
-        t = Table(["Item", "Objective", "Purpose", "Question / task", "Response", "AI marks", "Accepted", "Status", "Version"],
+        t = Table(["Item", "Objective", "Purpose", "Question / task", "Response", "Status", "Version"],
                   stretch=3)
         t.fill([[r["report_item_id"], r["lo_code_reported"], r["purpose"],
                  (r.get("question_text") or r.get("task_instructions") or "")[:200],
                  (r.get("student_answer") or r.get("student_response") or "")[:200],
-                 f"{r['ai_marks_awarded'] or 0:g}/{r['ai_marks_available'] or 0:g}",
-                 f"{r['accepted_marks_awarded'] or 0:g}/{r['accepted_marks_available'] or 0:g}",
                  r["review_status"].replace("_", " "), f"v{r['version_no']}{'' if r['is_current'] else ' (superseded)'}"]
                 for r in rows], rows)
         t.doubleClicked.connect(lambda *_: self._item(t))
@@ -402,7 +400,9 @@ class SessionDialog(QDialog):
             json.dumps(json.loads(st.selected_payload()["validation_json"] or "{}"), indent=2)).exec())
         v.addWidget(st)
         v.addWidget(label("Original pasted text is preserved for every attempt. Double-click to view.", "Small"))
-        tabs.addTab(w, f"Submissions ({len(subs)})")
+        from app.premium.lesson import lesson_mode
+        if not lesson_mode():       # a lesson's raw report is for the app, and it holds marks
+            tabs.addTab(w, f"Submissions ({len(subs)})")
         # Plan
         w = QWidget()
         v = QVBoxLayout(w)
@@ -422,7 +422,8 @@ class SessionDialog(QDialog):
         r = t.selected_payload()
         if not r:
             return
-        keys = [k for k in r.keys() if k not in ("eligible", "qid", "awarded", "available")]
+        keys = [k for k in r.keys() if k not in ("eligible", "qid", "awarded", "available", "product_rules_applied")
+                and "mark" not in k]
         TextDialog(self, f"Item {r['report_item_id']}", "\n".join(f"{k}: {r[k]}" for k in keys if r[k] not in (None, ""))).exec()
 
 
