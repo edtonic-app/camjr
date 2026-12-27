@@ -21,7 +21,8 @@
 // Optional (0.16.8): OPENROUTER_MGMT_KEY (lets the Studio see the OpenRouter balance left),
 // RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (learners top up with UPI), RAZORPAY_WEBHOOK_SECRET (instant confirmation).
 
-import { BriefError, lessonBrief, ONE_LAYOUT, cleanRequest, lessonProblem, topicOnly } from './brief.js';
+import { fillPaper } from './papers.js';
+import { BriefError, lessonBrief, cleanRequest, lessonProblem, topicOnly } from './brief.js';
 import * as instructions from './instructions.js';
 import { studioRoutes, studioUser, studioMember, studioToken, need } from './studio.js';
 import { DRIVE_SCOPE, driveConnect } from './drive.js';
@@ -724,6 +725,13 @@ async function chat(request, env, lessonHook = null) {
     one = await lessonHook(body);
   }
   watch.mark('lesson');
+  // A practice paper's request: the server fills in Studio's published wording. Until some is published, or for an app
+  // that does not name one, the app's own messages are used.
+  let filled = null;
+  if (!lessonHook && body.paper && env.LESSONS) {
+    const live = await instructions.latest(env.LESSONS, 'papers');
+    if (live) filled = fillPaper(live.body, body.paper, body.messages);
+  }
 
   // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
   const ref = lessonHook && /^[A-Za-z0-9-]{4,40}$/.test(String(body.session_ref || ''))
@@ -774,7 +782,7 @@ async function chat(request, env, lessonHook = null) {
       body: JSON.stringify({
         model,
         messages: one ? oneMessages(one, body.messages, model)
-          : [{ role: 'system', content: SAFETY_PROMPT }, ...body.messages],
+          : filled || [{ role: 'system', content: SAFETY_PROMPT }, ...body.messages],
         // keeps one lesson on the same provider machine, so the unchanged start of the prompt can be reused
         ...(one && ref ? { session_id: `${acc.id}:${String(body.session_ref)}` } : {}),
         max_tokens: maxTokens,
@@ -894,6 +902,14 @@ function turnOf(body) {
   return { reporting: isReport(body), pressed, stuck: !pressed && Number.isInteger(body.stuck) && body.stuck >= 2 && body.stuck <= 99 };
 }
 
+/** The app's "your report was not accepted" message keeps its list of problems; what to do about them is Studio's. */
+function corrected(content, fix) {
+  const put = (t) => (t.startsWith('<correction_request')
+    ? t.replace(/<instructions>[\s\S]*<\/instructions>/, () => `<instructions>\n${fix}\n</instructions>`) : t);
+  if (typeof content === 'string') return put(content);
+  return content.map((p, i) => (i === 0 && p.type === 'text' ? { ...p, text: put(p.text) } : p));
+}
+
 /** The request's messages for a lesson. The note goes on the learner's latest message, so it stays last. */
 function oneMessages(one, messages, model) {
   const claude = String(model).startsWith('anthropic/');      // Claude needs to be told where to cache; others do not
@@ -908,7 +924,7 @@ function oneMessages(one, messages, model) {
   let content = last.content;
   if (claude || Array.isArray(last.content)) content = one.note ? [...parts, { type: 'text', text: one.note }] : parts;
   else if (one.note) content = `${last.content}\n\n${one.note}`;
-  return [{ role: 'system', content: system }, ...out, { ...last, content }];
+  return [{ role: 'system', content: system }, ...out, { ...last, content: corrected(content, one.fix) }];
 }
 
 /** The stitched system message as Studio shows it. */
@@ -936,9 +952,24 @@ async function studioPreview(request) {
   try {
     const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type,
       session_ref: 'studio-test', snapshot: body.snapshot });
-    const text = oneText(lessonBrief({ [o.lo_code]: o }, req,
-      { rules: given.rules, persona: given.persona, topics: { [o.lo_code]: given.topic || {} } }));
-    return reply({ text, chars: text.length });
+    const parts = { rules: given.rules, persona: given.persona, topics: { [o.lo_code]: given.topic || {} } };
+    const brief = (r, turn) => lessonBrief({ [o.lo_code]: o }, r, parts, turn);
+    const text = oneText(brief(req, {}));
+    // everything else that can be added during a lesson, so nothing sent is left unseen
+    const power = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_ref: 'studio-test', report_version: 2,
+      power_up: { description: '(the mistake)', used: ['(an earlier question)'], came_back: true, stage: 'cracked' } });
+    const after = [
+      ['When New question is pressed', brief(req, { pressed: 'new' }).note],
+      ['When Hint is pressed', brief(req, { pressed: 'hint' }).note],
+      ["When \"I don't know this\" is sent", brief(req, { pressed: 'dunno' }).note],
+      ['When Something is wrong is pressed', brief(req, { pressed: 'wrong' }).note],
+      ['From the second message on one question', brief(req, { stuck: true }).note],
+      ['In a Power Up lesson', brief(power, {}).blocks[2]],
+      ['When the report is written', brief({ ...req, reportVersion: 2 }, { reporting: true }).note],
+      ['When the app rejects a report', brief(req, {}).fix],
+    ];
+    const later = after.map(([head, body]) => `========== ${head} ==========\n${body}`).join('\n\n');
+    return reply({ text, later, chars: text.length });
   } catch (e) { throw briefFailure(e); }
 }
 
@@ -1061,7 +1092,7 @@ async function lessonAdmin(request, env, path) {
   needLessons(env);
   // 14 Dec 2026: the parts with their own Publish. None of them touches the lessons version.
   if (path === '/v1/admin/lessons/instructions' && m === 'GET') {
-    return reply({ ...(await instructions.status(db)), layout: ONE_LAYOUT });
+    return reply(await instructions.status(db));
   }
   if (path === '/v1/admin/lessons/instructions' && m === 'PUT') {
     const body = await readJson(request);

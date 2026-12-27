@@ -3,16 +3,54 @@
 // topic list or each other. A lesson needs the tutor instructions.
 
 import { LEVELS } from './brief.js';
+import { REPORT_EXAMPLE } from './format.js';
 
 // 0.61.0: Mark Hunter's answers, one part per subject so no single row gets too big
 export const MARKHUNTER_PARTS = ['markhunter_math', 'markhunter_eng', 'markhunter_sci'];
-export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints', ...MARKHUNTER_PARTS];
+export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints', 'papers', ...MARKHUNTER_PARTS];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
-  'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report'];
+  'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report',
+  'marks', 'layout', 'finish_line', 'power_tag', 'power_used', 'power_back', 'power_cracked', 'session_types', 'english_text',
+  'purpose', 'report_format', 'report_result', 'example_math', 'example_eng', 'example_sci', 'report_fix'];
+// practice papers (27 Dec 2026): the server fills these in; the app says only which one and with what
+export const PAPER_FIELDS = ['safety', 'writer', 'spec_line', 'trap_line', 'calc_rule', 'avoid', 'passage', 'idea_line', 'shape_1', 'shape_2',
+  'reading', 'task', 'solver', 'judge', 'marker', 'essay', 'remark_note', 'filer'];
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
   additions_head: 'the heading for your topic additions', check_wrong_text: 'the check-before-wrong sentence',
   one_new: 'the New question line', one_hint: 'the Hint line', one_dunno: 'the I don\'t know line',
-  one_wrong: 'the Something is wrong line', one_stuck: 'the stuck line', power_up: 'the Power Up rules', report: 'the report instructions' };
+  one_wrong: 'the Something is wrong line', one_stuck: 'the stuck line', power_up: 'the Power Up rules', report: 'the report instructions',
+  marks: 'the marks and working rule', layout: 'the screen layout', finish_line: 'the highest level sentence', power_tag: 'the Power Up tag',
+  power_used: 'the Power Up line about earlier questions', power_back: 'the Power Up line for a mistake that came back',
+  power_cracked: 'the Power Up line for a cracked mistake', session_types: 'the session types', english_text: 'the English text settings',
+  purpose: 'the item purposes', report_format: 'the report format', report_result: 'the result sentence',
+  example_math: 'the Mathematics report example', example_eng: 'the English report example', example_sci: 'the Science report example',
+  report_fix: 'the report correction line' };
+// what the app reads from a reply or a report: a publish without one of these would break lessons
+const MUST_HOLD = {
+  layout: ['<say>', '</say>', '<notebook action=', '</notebook>', '<state>', '<heard>', '<learned', '[passage]', '[/passage]'],
+  power_tag: ['<powerup', 'phase=', 'found=', '<heard>'],
+  report_format: ['<session_report>', '</session_report>', '{purpose}', '{result}'],
+  report_fix: ['<session_report>', '</session_report>'],
+};
+
+function exampleProblem(subject, text) {
+  let e;
+  try { e = JSON.parse(text.split('{{LO}}').join('X')); } catch { return 'is not valid JSON'; }
+  const want = REPORT_EXAMPLE[subject];
+  for (const k of Object.keys(want)) if (!e || !(k in e)) return `has lost "${k}"`;
+  const item = Array.isArray(e.items) && e.items[0];
+  for (const k of Object.keys(want.items[0])) if (!item || !(k in item)) return `has lost "${k}" in items`;
+  return '';
+}
+
+/** Practice paper wording about to be published. */
+function papersProblem(body) {
+  for (const k of PAPER_FIELDS) {
+    if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: practice paper box "${k}".`;
+    if (body[k].length > MAX_FIELD) return `Too long: practice paper box "${k}".`;
+  }
+  return body.safety.trim().length < 200 ? 'The safety rules are too short to publish.' : '';
+}
 const MAX_FIELD = 12000;
 const KEEP = 10;                       // earlier publishes kept, so one can be undone
 
@@ -43,6 +81,7 @@ export function partProblem(part, body) {
       && body.villains.every((v) => v && typeof v.id === 'string' && typeof v.name === 'string' && v.art && typeof v.art === 'object');
     return ok ? '' : 'The list of villains is not right.';
   }
+  if (part === 'papers') return papersProblem(body);
   if (part !== 'rules') return 'Unknown part.';
   for (const k of RULE_FIELDS) {
     if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: ${FIELD_NAMES[k]}.`;
@@ -50,10 +89,20 @@ export function partProblem(part, body) {
   }
   // the one rule the server insists on: safety wording cannot be emptied down to a few words
   if (body.safety.trim().length < 200) return 'The safety rules are too short to publish.';
+  for (const [k, needed] of Object.entries(MUST_HOLD)) {
+    const gone = needed.find((x) => !body[k].includes(x));
+    if (gone) return `Not published: ${FIELD_NAMES[k]} has lost ${gone}, which the app needs.`;
+  }
+  for (const subject of ['MATH', 'ENG', 'SCI']) {
+    const why = exampleProblem(subject, body[`example_${subject.toLowerCase()}`]);
+    if (why) return `Not published: ${FIELD_NAMES[`example_${subject.toLowerCase()}`]} ${why}.`;
+  }
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
+const cleanPart = (part, body) => (part === 'papers'
+  ? Object.fromEntries(PAPER_FIELDS.map((k) => [k, body[k].trim()]))
+  : part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 
 export function topicProblem(t) {

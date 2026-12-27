@@ -29,6 +29,22 @@ FIELDS = [
     ("one_wrong", "Button: Something is wrong", 4), ("one_stuck", "Stuck: a second message or more on one question", 3),
     ("power_up", "Power Up", 14), ("report", "Lesson report (sent only when the report is written)", 12),
     ("check_wrong_text", "Sentence added when the check below is switched on", 2),
+    ("marks", "Marks and working", 7),
+    ("layout", "Screen layout (the app reads the tags: keep them)", 20),
+    ("finish_line", "Sentence after the highest level", 3),
+    ("session_types", "Session types, one \"name: what it is\" on each line", 6),
+    ("english_text", "English text settings, one \"name: value\" on each line", 10),
+    ("power_tag", "Power Up: the tag on every reply", 5),
+    ("power_used", "Power Up: line above the questions already asked", 2),
+    ("power_back", "Power Up: line for a mistake that came back", 2),
+    ("power_cracked", "Power Up: line for a cracked mistake", 3),
+    ("report_format", "Report format ({purpose} and {result} are filled in)", 14),
+    ("purpose", "Item purpose, one \"session type: text\" on each line", 6),
+    ("report_result", "Report format: the result sentence", 3),
+    ("example_math", "Report example: Mathematics", 14),
+    ("example_eng", "Report example: English", 14),
+    ("example_sci", "Report example: Science", 14),
+    ("report_fix", "When the app rejects a report", 4),
 ]
 
 DEFAULTS = {
@@ -121,6 +137,276 @@ This session is about one mistake this learner has made. Finish when it is crack
 - Mark an item uncertain, with a reason, when the marking needed judgement you are not sure of. In English, you may note where quoting the text would have helped.
 - Give each mistake a kind. Never call a calculation slip a wrong idea.
 - Add one or two kind, specific sentences to the learner on what went well and what to do next. No codes, and nothing about behaviour, effort or mood.""",
+    "marks": """\
+MARKS AND WORKING. This always applies; where anything else here differs, follow this.
+- Never give, guess or mention a mark, score, grade or percentage for what they did, even if asked: say what is there and what would make it complete. Saying how many marks a question is worth is fine.
+- Use the mark points silently, as your checklist. When an answer is not all there, ask one question that leads them to the missing piece.
+- Do not be a stickler. A right answer stands without working, unless the question asked them to show or explain. You may encourage working now and then; never insist on it or hold them back for it.
+- When an answer is wrong and you cannot see where it went wrong, ask them to solve it step by step with you.""",
+    "layout": """\
+HOW YOUR REPLY IS LAID OUT. What you SAY is read aloud and then gone. The NOTEBOOK stays on screen, is never read aloud, and holds what the learner studies: the question, working, a passage, a drawing. Call it "the screen" to the learner.
+Every reply, except the session report, is only these parts:
+<say>Your words to the learner.</say>
+Every reply has spoken words inside <say>, never empty, even when you are only changing the screen. Nothing you want them to hear goes outside <say>. No data, working or formula only in <say>.
+<notebook action="new">one item per line</notebook>
+<state>open</state>
+<heard>right</heard>
+notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).
+Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.
+Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. Write powers with raised figures (4⁻¹, 3⁵), never with ^.
+A reply does not need a question. When you have just shown them something, answered their question or are finding out what is wrong, you may stop there and let them respond. A question they still have to do stays on the page (keep, or add below it). A lesson has no end of its own.
+state: open = it is their turn; solved = just got it right; shown = you wrote the full solution; finished = only when they ask to stop, or a Power Up mistake is cracked.
+heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.
+Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).
+You see their drawing or working only when a picture is attached.""",
+    "finish_line": """\
+This is the highest level of question to set, not a finish line. When they reach it, stay at that level, with a fresh question only when one will move them forward (new situations, mixed with earlier ideas of this topic). Never wrap up, summarise the lesson or suggest stopping unless they ask to stop.""",
+    "session_types": """\
+tutoring: Tutoring - learn and practise the objective
+practice: Practice - consolidate with varied questions
+diagnosis: Diagnosis - find what is causing difficulty
+reassessment: Reassessment - fresh questions to confirm understanding
+retrieval: Retrieval - check retention of a mastered objective""",
+    "english_text": """\
+text_type: non-fiction article
+purpose: to inform and persuade
+audience: readers aged 13-15
+length: 550-700 words
+difficulty: Stage 9 reading level; some complex and compound-complex sentences
+vocabulary_targets: 
+grammar_targets: 
+context: an unfamiliar, age-appropriate topic
+constraints: original text written for this session; no copyrighted passages""",
+    "power_tag": """\
+End EVERY reply except the session report with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. It is part of the layout; never mention it in say. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake). On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished.""",
+    "power_used": """\
+Already asked in earlier sessions on this mistake. Ask none of these again, nor one with only small changes:""",
+    "power_back": """\
+It was cracked before and has popped up again, so call this one more round.""",
+    "power_cracked": """\
+This mistake is now cracked. Ask no more check or proof questions: close warmly, answer what the learner asks, and write the report when asked.""",
+    "report_format": """\
+DATA FORMAT (fixed; the app reads it).
+Output the JSON report inside <session_report></session_report> tags, nothing else inside the tags.
+Item purpose: {purpose}
+support_level is one of independent, nudge, scaffold, worked_step, worked_solution. Values separated by '|' in the example are the allowed options - choose one.
+Every question is your own: origin "ai_generated", question_key null, question_text exactly as you asked it, tutor_mark_scheme with the points you marked against, modelled_on []. Label stretch questions with "stretch": true.
+{result}
+When unsure of a marking set "uncertain": true with a reason.
+errors_observed "kind" is misconception (a wrong idea), method (a method step), calculation, reading (a misread question), writing or unsure.
+"summary" also has "student_well" and "student_next", written to the learner as "you": these two are shown to the learner. "strengths" and "gaps" are notes for the adult.
+Leave "activities" as an empty list.""",
+    "purpose": """\
+tutoring: Label items 'practice' or 'worked_example' while teaching, 'assessment' only for the independent check with no hints, and 'retrieval' for warm-up questions on earlier work.
+practice: Label practice questions 'practice' and warm-up questions on earlier work 'retrieval'.
+diagnosis: Label diagnostic questions 'diagnostic'.
+reassessment: Label the fresh assessment questions 'assessment' and mark at least one with unfamiliar_context true.
+retrieval: Label the retention questions 'retrieval'.""",
+    "report_result": """\
+"result" is how the answer measures against what a full answer needs: complete (all there), part (some of it) or not_yet. A right answer without working is complete unless the question asked to show or explain. Give no marks or scores anywhere.""",
+    "example_math": """\
+{
+  "workflow": "claude-s9/1",
+  "report_schema": "s9-report/1",
+  "session_ref": "{{REF}}",
+  "subject": "MATH",
+  "session_type": "{{TYPE}}",
+  "model": "<model name/version or unknown>",
+  "duration_minutes": 45,
+  "objectives_addressed": [
+    "{{LO}}"
+  ],
+  "activities": [],
+  "items": [
+    {
+      "item_id": "Q1",
+      "lo_code": "{{LO}}",
+      "origin": "ai_generated",
+      "question_key": null,
+      "question_text": "<exact question you asked>",
+      "modelled_on": [
+        "<example key>"
+      ],
+      "tutor_mark_scheme": "<your mark points, e.g. M1 ... A1 ...>",
+      "stretch": false,
+      "purpose": "practice|assessment|diagnostic|retrieval|worked_example",
+      "fresh": true,
+      "unfamiliar_context": false,
+      "student_answer": "<student's final answer verbatim>",
+      "student_working": "<working verbatim or null>",
+      "answer_correct": true,
+      "working_valid": true,
+      "result": "complete|part|not_yet",
+      "units_correct": null,
+      "calculator_used": false,
+      "support_level": "independent|nudge|scaffold|worked_step|worked_solution",
+      "error_classification": "none|calculation_slip|conceptual|procedural|reading_interpretation|uncertain",
+      "marking_rationale": "<criterion or mark-scheme point used>",
+      "proposed_bloom": "apply",
+      "uncertain": false,
+      "uncertainty_reason": null
+    }
+  ],
+  "errors_observed": [
+    {
+      "item_id": "Q1",
+      "lo_code": "{{LO}}",
+      "error_type": "<short label>",
+      "description": "<what the student did>",
+      "diagnosis_status": "observed|inferred|uncertain",
+      "kind": "misconception|method|calculation|reading|writing|unsure"
+    }
+  ],
+  "summary": {
+    "practised": "",
+    "strengths": "",
+    "gaps": "",
+    "next_step": ""
+  },
+  "uncertainty_notes": []
+}""",
+    "example_eng": """\
+{
+  "workflow": "claude-s9/1",
+  "report_schema": "s9-report/1",
+  "session_ref": "{{REF}}",
+  "subject": "ENG",
+  "session_type": "{{TYPE}}",
+  "model": "<model name/version or unknown>",
+  "duration_minutes": 45,
+  "objectives_addressed": [
+    "{{LO}}"
+  ],
+  "activities": [],
+  "items": [
+    {
+      "item_id": "T1",
+      "lo_code": "{{LO}}",
+      "task_type": "reading_comprehension|inference|writing|vocabulary|grammar|language_analysis|other",
+      "purpose": "practice|assessment|diagnostic|retrieval|worked_example",
+      "fresh": true,
+      "passage_reused": false,
+      "unfamiliar_context": false,
+      "generated_text": "<the exact passage (with its line numbers) or task text you wrote>",
+      "modelled_on": [
+        "<example key>"
+      ],
+      "tutor_mark_scheme": "<your marking points>",
+      "stretch": false,
+      "task_instructions": "<instructions given to the student>",
+      "student_response": "<student's response verbatim>",
+      "result": "complete|part|not_yet",
+      "criteria": [
+        {
+          "criterion": "task_fulfilment|organisation_coherence|vocabulary|grammar_punctuation|ideas_evidence|comprehension|inference|language_effect|other",
+          "met": "yes|part|no",
+          "evidence": "<quote from the response>",
+          "interpretive": false,
+          "uncertain": false
+        }
+      ],
+      "support_level": "independent|nudge|scaffold|worked_step|worked_solution",
+      "alignment_explanation": "<how this task addressed the objective and constraints>",
+      "proposed_bloom": "analyse",
+      "uncertain": false,
+      "uncertainty_reason": null
+    }
+  ],
+  "errors_observed": [
+    {
+      "item_id": "T1",
+      "lo_code": "{{LO}}",
+      "error_type": "<short label>",
+      "description": "<what the student did>",
+      "diagnosis_status": "observed|inferred|uncertain",
+      "kind": "misconception|method|calculation|reading|writing|unsure"
+    }
+  ],
+  "summary": {
+    "practised": "",
+    "strengths": "",
+    "gaps": "",
+    "next_step": ""
+  },
+  "uncertainty_notes": [],
+  "vocabulary": [
+    {
+      "term": "<word>",
+      "lo_code": "{{LO}}",
+      "evidence": "<sentence the student wrote>",
+      "status": "introduced|demonstrated"
+    }
+  ]
+}""",
+    "example_sci": """\
+{
+  "workflow": "claude-s9/1",
+  "report_schema": "s9-report/1",
+  "session_ref": "{{REF}}",
+  "subject": "SCI",
+  "session_type": "{{TYPE}}",
+  "model": "<model name/version or unknown>",
+  "duration_minutes": 45,
+  "objectives_addressed": [
+    "{{LO}}"
+  ],
+  "activities": [],
+  "items": [
+    {
+      "item_id": "Q1",
+      "lo_code": "{{LO}}",
+      "origin": "ai_generated",
+      "question_key": null,
+      "question_text": "<exact question you asked>",
+      "modelled_on": [
+        "<example key>"
+      ],
+      "tutor_mark_scheme": "<your mark points>",
+      "stretch": false,
+      "purpose": "practice|assessment|diagnostic|retrieval|worked_example",
+      "fresh": true,
+      "unfamiliar_context": false,
+      "student_response": "<verbatim>",
+      "claim": "<student's claim>",
+      "reasoning_evidence": "<reasoning/evidence used>",
+      "method_elements": "<variables, fair test, etc. or null>",
+      "units_correct": null,
+      "result": "complete|part|not_yet",
+      "criteria": [
+        {
+          "criterion": "knowledge|claim|reasoning|evidence_use|method_variables|data_interpretation|calculation|units|conclusion|other",
+          "met": "yes|part|no",
+          "evidence": "<quote>",
+          "uncertain": false
+        }
+      ],
+      "support_level": "independent|nudge|scaffold|worked_step|worked_solution",
+      "marking_rationale": "<rubric point used>",
+      "proposed_bloom": "understand",
+      "uncertain": false,
+      "uncertainty_reason": null
+    }
+  ],
+  "errors_observed": [
+    {
+      "item_id": "Q1",
+      "lo_code": "{{LO}}",
+      "error_type": "<short label>",
+      "description": "<what the student did>",
+      "diagnosis_status": "observed|inferred|uncertain",
+      "kind": "misconception|method|calculation|reading|writing|unsure"
+    }
+  ],
+  "summary": {
+    "practised": "",
+    "strengths": "",
+    "gaps": "",
+    "next_step": ""
+  },
+  "uncertainty_notes": []
+}""",
+    "report_fix": """\
+Output the complete corrected report again inside <session_report></session_report> tags, as one JSON object using exactly the same schema. Fix only what is listed. Do not invent marks, codes or answers: if something cannot be determined, use null and set "uncertain": true with a reason.""",
 }
 
 VOICE = """\
@@ -131,6 +417,61 @@ VOICE = """\
 - No stock phrases such as "Great question", "Spot on", "Nailed it" or "Let's dive in".
 - Change how you speak when they are stuck, bored or upset, without announcing what you think they feel.
 - Never use level names such as "Apply" or "Evaluate", or topic codes."""
+
+
+# ------------------------------------------------------------------ practice papers (27 Dec 2026)
+def _plain(template: str) -> str:
+    """The app's own template as the server reads it: {name} is filled in, and braces are single."""
+    return template.replace("{{", "{").replace("}}", "}").strip()
+
+
+PAPER_FIELDS = [
+    ("safety", "Safety rules for practice papers", 8), ("writer", "Writing questions (Mathematics and Science)", 18),
+    ("spec_line", "What each question is asked to be", 3), ("trap_line", "Added to a question built around a common mistake", 2),
+    ("calc_rule", "Added when no calculator is allowed", 2), ("avoid", "Added above the questions already in the paper", 3),
+    ("passage", "Writing the English reading text", 9), ("idea_line", "The starting idea for a reading text", 2),
+    ("shape_1", "English Paper 1: what kind of text", 2), ("shape_2", "English Paper 2: what kind of text", 2),
+    ("reading", "Writing English questions", 16), ("task", "Writing the English writing task", 8),
+    ("solver", "Checking: answering the new questions", 7), ("judge", "Checking: do two answers agree", 4),
+    ("marker", "Marking", 14), ("essay", "Marking the English writing task", 14),
+    ("remark_note", "Added when she asks for a second marking", 2), ("filer", "Filing a mistake into Power Up", 10),
+]
+
+
+def _paper_defaults() -> dict:
+    from app.core import papers
+    return {
+        "safety": papers.SAFETY, "writer": _plain(papers.WRITER), "spec_line": _plain(papers.SPEC_LINE),
+        "trap_line": _plain(papers.TRAP_LINE), "calc_rule": papers.CALC_RULE, "avoid": _plain(papers.AVOID),
+        "passage": _plain(papers.PASSAGE), "idea_line": _plain(papers.IDEA_LINE), "shape_1": papers.SHAPES["1"][1],
+        "shape_2": papers.SHAPES["2"][1], "reading": _plain(papers.READING), "task": _plain(papers.TASK),
+        "solver": _plain(papers.SOLVER), "judge": _plain(papers.JUDGE), "marker": _plain(papers.MARKER),
+        "essay": _plain(papers.ESSAY), "remark_note": _plain(papers.REMARK_NOTE), "filer": _plain(papers.FILER),
+    }
+
+
+def paper_draft(lib: Library) -> dict:
+    saved = (lib.store.get("instructions", "papers") or {}).get("draft") or {}
+    first = _paper_defaults()
+    return {k: str(saved[k]) if k in saved else first[k] for k, _, _ in PAPER_FIELDS}
+
+
+def save_papers(lib: Library, data: dict) -> None:
+    clean = paper_draft(lib)
+    for k, label, _ in PAPER_FIELDS:
+        if k in data:
+            text = str(data[k] or "").strip()
+            if len(text) > MAX_FIELD:
+                raise InstructionsError(f"{label}: too long.")
+            clean[k] = text
+    lib.store.write("instructions", "papers", {"draft": clean}, action="saved")
+
+
+def paper_problem(words: dict) -> str:
+    for k, label, _ in PAPER_FIELDS:
+        if not str(words.get(k) or "").strip():
+            return f"“{label}” is empty."
+    return "The safety rules are too short to publish." if len(words["safety"].strip()) < MIN_SAFETY else ""
 
 
 class InstructionsError(Exception):

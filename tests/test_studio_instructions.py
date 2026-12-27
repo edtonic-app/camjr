@@ -23,7 +23,7 @@ class Server:
         if self.error:
             raise PremiumError(self.error, "nope")
         return {**{p: ({"body": v[-1], "version": len(v), "published_at": 1, "kept": len(v)} if v else None)
-                   for p, v in ((p, self.parts.get(p)) for p in ("rules", "persona", "pictures"))},
+                   for p, v in ((p, self.parts.get(p)) for p in ("rules", "persona", "pictures", "papers"))},
                 "topics": {k: {"mark": m, "published_at": 1} for k, m in self.topics.items()}, "layout": "LAYOUT",
                 "topics_undo": bool(self.sent), "picture_files": sorted(self.images)}
 

@@ -7,7 +7,7 @@ let bridge = null;
 
 const SLOW = new Set(["markhunter", "blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
-  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -497,10 +497,29 @@ async function instructionsPanel() {
       ${liveLine(d.live, d.offline, d.changed)}
       <p class="small">What every lesson is told. Publishing this changes only this: not the voice, not the lesson notes. Lessons need this: until it is published once, the tutor does not answer.</p>
       <div class="small muted">Pick an objective on the left to set its highest level and additions, and to see exactly what is sent.</div></div>
-    ${d.fields.map(([key, label, rows]) => `<div class="card"><label class="f">${esc(label)}</label><textarea data-r="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea>
+    ${d.fields.map(([key, label, rows]) => `<div class="card">${boxHead(d, key, label)}<textarea data-r="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea>
       ${key === "check_wrong_text" ? `<label><input type="checkbox" id="r-check"${d.draft.check_wrong ? " checked" : ""}${edit ? "" : " disabled"}> Check again before ever telling a learner they are wrong</label>` : ""}</div>`).join("")}
-    <div class="card"><h2>Screen layout (fixed)</h2><p class="small muted">The learner's app reads replies in this shape, so it cannot be edited here.</p>
-      <pre>${esc(d.layout || "Shown once the server has been updated.")}</pre></div>`;
+    <div id="papers"></div>`;
+  await papersPanel();
+}
+const boxHead = (d, key, label) => `<div class="bar"><label class="f">${esc(label)}</label><span class="grow"></span>${d.offline ? "" : badge(d.differs.includes(key) ? "changed" : "approved", d.differs.includes(key) ? "Changed" : "Published")}</div>`;
+async function papersPanel() {
+  const d = await api("papers");
+  if (!d || !$("#papers") || S.lo) return;
+  const edit = can("prompts_edit"), ro = edit ? "" : " readonly";
+  $("#papers").innerHTML = `<div class="card"><div class="bar"><h2>Practice paper instructions</h2>${badge(!d.live ? "draft" : d.changed ? "changed" : "approved", !d.live ? "Not published" : d.changed ? "Changed" : "Published")}<span class="grow"></span>
+        ${edit ? `<button class="btn" data-act="save-papers">Save draft</button>` : ""}
+        ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-papers">Publish practice paper instructions</button>` : ""}
+        ${can("publish") && d.live?.kept > 0 ? `<button class="btn ghost" data-act="undo-part" data-id="papers">Undo last publish</button>` : ""}</div>
+      ${liveLine(d.live, d.offline, d.changed)}
+      <p class="small">What writes, checks and marks a practice paper. Words in {braces} are filled in for each request: keep them.</p></div>
+    ${d.fields.map(([key, label, rows]) => `<div class="card">${boxHead(d, key, label)}<textarea data-q="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea></div>`).join("")}`;
+}
+async function savePapers() {
+  if (!can("prompts_edit")) return true;
+  const ok = await api("save_papers", { data: Object.fromEntries($$("[data-q]").map((e) => [e.dataset.q, e.value])) });
+  if (ok !== null) S.dirty = false;
+  return ok;
 }
 const instructionValues = () => ({ ...Object.fromEntries($$("[data-r]").map((e) => [e.dataset.r, e.value])), check_wrong: $("#r-check").checked });
 /** Saves what is on screen first, so what is published is what is seen. */
@@ -1229,6 +1248,11 @@ const ACT = {
   tutor: () => { S.lo = null; S.dirty = false; render(); },
   "save-instructions": () => done(saveInstructions(), "Draft saved. Learners get it when you press Publish tutor instructions."),
   "publish-instructions": async () => { if ((await saveInstructions()) !== null) await publishInstructions(false); },
+  "save-papers": () => done(savePapers(), "Draft saved. Papers use it when you press Publish practice paper instructions."),
+  "publish-papers": async () => {
+    if ((await savePapers()) === null || (await saveInstructions()) === null) return;
+    done(api("publish_papers"), "Practice paper instructions published.");
+  },
   "save-voice": () => done(api("save_voice", { text: $("#voice").value }), "Draft saved."),
   "publish-voice": async () => {
     if (can("persona_edit") && (await api("save_voice", { text: $("#voice").value })) === null) return;
@@ -1238,6 +1262,7 @@ const ACT = {
   "undo-part": (el) => ask("Undo the last publish?", {
     rules: "The server goes back to the tutor instructions published before.",
     persona: "The server goes back to the voice published before. If there was none, the tutor has no set voice.",
+    papers: "Practice papers go back to the instructions published before. If there were none, they use the app's own.",
     pictures: "The server goes back to the lesson visuals published before. If there were none, learners get no visuals.",
   }[el.dataset.id], "Undo", () => done(api("undo_part", { part: el.dataset.id }), "Undone.")),
   "publish-visuals": () => ask("Publish lesson visuals?", "Learners get the pictures, infographics and descriptions as they are here. Nothing else is published.", "Publish", () => job("publish_visuals")),

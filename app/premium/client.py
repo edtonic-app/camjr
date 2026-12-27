@@ -372,6 +372,9 @@ class PremiumClient:
             body["max_tokens"] = int(max_tokens)
         if hold_id:
             body["hold_id"] = hold_id
+        paper = getattr(messages[-1].get("content") if messages else None, "paper", None)
+        if paper:                        # a practice paper: the server fills in Studio's published wording
+            body["paper"] = paper
         d = self._authed("POST", "/v1/chat", body)
         return Reply(str(d.get("reply") or ""), int(d.get("charge_paise") or 0), int(d.get("balance_paise") or 0),
                      d.get("finish"))

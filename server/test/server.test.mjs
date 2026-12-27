@@ -1820,3 +1820,27 @@ test('the content pack for the website: uploaded in chunks, switched on only whe
   assert.equal((await ldb.prepare('SELECT COUNT(*) AS n FROM pack_chunk WHERE upload = ?').bind(upload).first()).n, 0);
   assert.equal((await (await get('/v1/pack/info', token)).json()).version, next);
 });
+
+test('practice papers and the report correction use what Studio published', async () => {
+  await publish();
+  const a = await child('PP1');
+  const report = await a.send({ messages: followed('<correction_request session="S">\n<problems>\n- x\n</problems>\n<instructions>\nOLD\n</instructions>\n</correction_request>') });
+  assert.ok(said(report).includes('- x') && said(report).includes('Fix only what is listed') && !said(report).includes('OLD'));
+
+  const ask = async (more) => {
+    const r = await call('/v1/chat', { method: 'POST', token: a.data.token,
+      body: { level: 'standard', subject: 'MATH', messages: [{ role: 'user', content: 'APP-TEXT' }], ...more } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return ai.calls.at(-1).body.messages;
+  };
+  const paper = { use: 'judge', values: { items: 'ITEMS' } };
+  assert.equal((await ask({ paper })).at(-1).content, 'APP-TEXT');        // nothing published yet
+  const { PAPER_FIELDS } = await import('../src/instructions.js');
+  const words = { ...Object.fromEntries(PAPER_FIELDS.map((k) => [k, `BOX ${k}`])), safety: 'PAPER-SAFETY '.repeat(20), judge: 'JUDGE {items}' };
+  assert.equal((await admin('instructions', 'PUT', { part: 'papers', body: words })).status, 200);
+  const sent = await ask({ paper });
+  assert.ok(sent[0].content.startsWith('PAPER-SAFETY'));
+  assert.equal(sent.at(-1).content, 'JUDGE ITEMS');
+  assert.equal((await ask({})).at(-1).content, 'APP-TEXT');               // an older app, or anything else
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'papers' })).data.live, 0);
+});

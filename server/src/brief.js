@@ -1,9 +1,10 @@
 // The lesson instructions (14 Dec 2026): the server stitches together what Studio published, and nothing else.
 //
 // Studio owns the wording (tutor instructions, voice, each topic's notes) and the topic list. The code here holds only
-// the order of the parts, the screen layout the app reads, and the report's data format (format.js).
+// the order of the parts and when each is added.
 
-import { SUBJECT_NAMES, SESSION_TYPES, ENGLISH_SPEC_DEFAULT, PURPOSE_GUIDE, WORKFLOW_ID, REPORT_EXAMPLE, withMarks } from './format.js';
+import { SUBJECT_NAMES, SESSION_TYPES, ENGLISH_SPEC_DEFAULT, WORKFLOW_ID, withMarks } from './format.js';
+import { BEFORE } from './before.js';
 
 export const MAX_OBJECTIVES = 3;
 const SUBJECTS = ['MATH', 'ENG', 'SCI'];
@@ -106,16 +107,16 @@ function englishLines(spec) {
   });
 }
 
-function powerUpFacts(p) {
+function powerUpFacts(p, r) {
   return [
-    ...(p.used.length ? ['Already asked in earlier sessions on this mistake. Ask none of these again, nor one with only small changes:', ...p.used.map((q) => `- ${q}`)] : []),
+    ...(p.used.length ? [said(r, 'power_used'), ...p.used.map((q) => `- ${q}`)] : []),
     `The mistake: ${p.description}`,
     ...(p.passage ? ['What was on the learner\'s screen then (the text and the question):', p.passage] : []),
     ...(p.question ? [`The question where it showed: ${p.question}`] : []),
     ...(p.answer ? [`What the learner wrote then: ${p.answer}`] : []),
     `Kind so far: ${KINDS[p.kind]}. Stage: ${p.stage}.`,
-    ...(p.cameBack ? ['It was cracked before and has popped up again, so call this one more round.'] : []),
-    ...(p.stage === 'cracked' ? ['This mistake is now cracked. Ask no more check or proof questions: close warmly, answer what the learner asks, and write the report when asked.'] : []),
+    ...(p.cameBack ? [said(r, 'power_back')] : []),
+    ...(p.stage === 'cracked' ? [said(r, 'power_cracked')] : []),
   ];
 }
 
@@ -135,35 +136,20 @@ function prereqLines(objs, req) {
 // ------------------------------------------------------------------ one path (14 Dec 2026)
 export const LEVELS = ['Remember', 'Understand', 'Apply', 'Analyse', 'Evaluate', 'Create'];
 export const DEFAULT_TOP = 'Analyse';
-// A lesson has no finish line: the learner decides when to stop (22 Dec 2026: the tutor stopped asking once the top level was reached).
-const TOP_NOT_THE_END = 'This is the highest level of question to set, not a finish line. When they reach it, stay at that level, with a fresh question only when one will move them forward (new situations, mixed with earlier ideas of this topic). Never wrap up, summarise the lesson or suggest stopping unless they ask to stop.';
 export const NOTE_HEAD = '[CamJr to the tutor. The learner did not write this and cannot see it.]';
-
-export const ONE_LAYOUT = [
-  'HOW YOUR REPLY IS LAID OUT. What you SAY is read aloud and then gone. The NOTEBOOK stays on screen, is never read aloud, and holds what the learner studies: the question, working, a passage, a drawing. Call it "the screen" to the learner.',
-  'Every reply, except the session report, is only these parts:',
-  '<say>Your words to the learner.</say>',
-  'Every reply has spoken words inside <say>, never empty, even when you are only changing the screen. Nothing you want them to hear goes outside <say>. No data, working or formula only in <say>.',
-  '<notebook action="new">one item per line</notebook>',
-  '<state>open</state>',
-  '<heard>right</heard>',
-  'notebook action: new = a clean page; next = a new question, keeping a reading passage; add = write below; keep = no change (leave it empty).',
-  'Notebook lines: "# " short heading; "? " the question (one at a time); "1. " a worked step; "= " a result; "| a | b |" a table row; "( ) " a choice to click. A passage goes between [passage] and [/passage]. A simple <svg viewBox="..."> drawing with light strokes is allowed.',
-  'Plain characters for maths (x², √, ×, ÷, ≤, π), never LaTeX or markdown, never asterisks. Write powers with raised figures (4⁻¹, 3⁵), never with ^.',
-  'A reply does not need a question. When you have just shown them something, answered their question or are finding out what is wrong, you may stop there and let them respond. A question they still have to do stays on the page (keep, or add below it). A lesson has no end of its own.',
-  'state: open = it is their turn; solved = just got it right; shown = you wrote the full solution; finished = only when they ask to stop, or a Power Up mistake is cracked.',
-  'heard: right = their last message answers the question on screen correctly or is a correct step; wrong = it tries but has a mistake; other = anything else.',
-  'Only when their own answer shows they have just learned something, add <learned how="got">one sentence under 15 words</learned> (how="shown" if you had to show them).',
-  'You see their drawing or working only when a picture is attached.',
-].join('\n');
-
-const ONE_POWER_TAG = 'End EVERY reply except the session report with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. It is part of the layout; never mention it in say. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check ("none" means they got it right and show no mistake). On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished.';
 
 const tagged = (tag, lines) => `<${tag}>\n${lines.join('\n')}\n</${tag}>`;
 
+/** A published box, or what the code used to say while an older Studio's publish has no such box. */
+const said = (r, k) => (typeof r[k] === 'string' ? r[k] : BEFORE[k]);
+
+/** "name: text" lines, as published, as a lookup. */
+const table = (text) => Object.fromEntries(String(text).split('\n').map((l) => l.match(/^\s*([a-z_]+)\s*:\s*(.*?)\s*$/))
+  .filter(Boolean).map((m) => [m[1], m[2]]));
+
 /** The report example the tutor ends with; the app's own checker reads it afterwards. */
-function reportExample(req) {
-  let e = JSON.parse(JSON.stringify(REPORT_EXAMPLE[req.subject]).split('{{LO}}').join(req.codes[0]));
+function reportExample(req, r) {
+  let e = JSON.parse(said(r, `example_${req.subject.toLowerCase()}`).split('{{LO}}').join(req.codes[0]));
   if (req.reportVersion < 2) e = withMarks(e, req.subject);
   e.workflow = WORKFLOW_ID;
   e.session_ref = req.sessionRef;
@@ -175,21 +161,14 @@ function reportExample(req) {
   return e;
 }
 
-/** The report as the app's checker reads it: fixed values and the example. The advice on filling it in is Studio's. */
-function reportFormat(req) {
-  return [
-    'DATA FORMAT (fixed; the app reads it).',
-    'Output the JSON report inside <session_report></session_report> tags, nothing else inside the tags.',
-    `Item purpose: ${PURPOSE_GUIDE[req.sessionType] || PURPOSE_GUIDE.tutoring}`,
-    'support_level is one of independent, nudge, scaffold, worked_step, worked_solution. Values separated by \'|\' in the example are the allowed options - choose one.',
-    'Every question is your own: origin "ai_generated", question_key null, question_text exactly as you asked it, tutor_mark_scheme with the points you marked against, modelled_on []. Label stretch questions with "stretch": true.',
-    ...(req.reportVersion < 2 ? [] : ['"result" is how the answer measures against what a full answer needs: complete (all there), part (some of it) or not_yet. A right answer without working is complete unless the question asked to show or explain. Give no marks or scores anywhere.']),
-    'When unsure of a marking set "uncertain": true with a reason.',
-    'errors_observed "kind" is misconception (a wrong idea), method (a method step), calculation, reading (a misread question), writing or unsure.',
-    '"summary" also has "student_well" and "student_next", written to the learner as "you": these two are shown to the learner. "strengths" and "gaps" are notes for the adult.',
-    'Leave "activities" as an empty list.',
-    `Report schema example:\n${JSON.stringify(reportExample(req), null, 2)}`,
-  ];
+/** The report as the app's checker reads it: the published format and the example. */
+function reportFormat(req, r) {
+  const purpose = table(said(r, 'purpose'));
+  const format = said(r, 'report_format').split('\n').flatMap((line) => {
+    if (line.trim() === '{result}') return req.reportVersion < 2 ? [] : [said(r, 'report_result')];
+    return [line.split('{purpose}').join(purpose[req.sessionType] || purpose.tutoring || '')];
+  });
+  return [...format, `Report schema example:\n${JSON.stringify(reportExample(req, r), null, 2)}`];
 }
 
 /**
@@ -206,7 +185,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
 
   // 1 safety, 2 teaching rules, 3 persona, 4 screen layout and English rules
   const same = [r.safety, tagged('teaching', [r.teaching, ...(r.check_wrong ? [r.check_wrong_text] : [])]),
-    ...(persona ? [tagged('persona', [persona])] : []), ONE_LAYOUT,
+    ...(persona ? [tagged('persona', [persona])] : []), said(r, 'marks'), said(r, 'layout'),
     ...(english ? [tagged('english', [r.english])] : [])].filter(Boolean).join('\n\n');
 
   // 5 the topic. In Power Up the levels are left out.
@@ -215,7 +194,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
   if (!req.powerUp) topic.push(tagged('levels', [r.levels]));
   for (const o of objs) {
     const t = (parts.topics || {})[o.lo_code] || {};
-    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}. ${TOP_NOT_THE_END}`);
+    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}. ${said(r, 'finish_line')}`);
     const notes = String(t.notes || '').trim();
     if (notes) topic.push(notes);
     if (String(t.add || '').trim()) topic.push(tagged('owner_additions', [r.additions_head, String(t.add).trim()]));
@@ -223,21 +202,25 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
 
   // 6 this child, and the Power Up mistake. No session reference: it is in the report format.
   const prereq = prereqLines(objs, req);
-  const child = [tagged('student', [`Session type: ${SESSION_TYPES[req.sessionType]}`,
+  // the English text settings: the learner's own where they changed one, otherwise what Studio published
+  const textSettings = table(said(r, 'english_text'));
+  const spec = Object.fromEntries(Object.entries(req.spec).map(([k, v]) => [k, v === ENGLISH_SPEC_DEFAULT[k] && k in textSettings ? textSettings[k] : v]));
+  const child = [tagged('student', [`Session type: ${table(said(r, 'session_types'))[req.sessionType] || req.sessionType}`,
     ...(prereq.length ? ['Needed before this:', ...prereq] : []),
     ...evidenceLines(req),
-    ...(english ? englishLines(req.spec) : [])])];
-  if (req.powerUp) child.push(tagged('power_up', [r.power_up, ONE_POWER_TAG, ...powerUpFacts(req.powerUp)]));
+    ...(english ? englishLines(spec) : [])])];
+  if (req.powerUp) child.push(tagged('power_up', [r.power_up, said(r, 'power_tag'), ...powerUpFacts(req.powerUp, r)]));
 
   // 8 after the chat: the report instructions, or the line for the button just pressed
   let note = '';
   if (turn.reporting) {
-    note = tagged('report', ['Write the session report now.', r.report, ...reportFormat(req)]);
+    note = tagged('report', ['Write the session report now.', r.report, ...reportFormat(req, r)]);
   } else {
     const line = { new: r.one_new, hint: r.one_hint, dunno: r.one_dunno, wrong: r.one_wrong }[turn.pressed];
     note = line || (turn.stuck ? r.one_stuck : '');
   }
-  return { blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '' };
+  return { blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '',
+    fix: said(r, 'report_fix') };
 }
 
 // ------------------------------------------------------------------ the topic list

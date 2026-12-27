@@ -1403,8 +1403,9 @@ class StudioApi:
         rules = instructions.draft(self.lib)
         live, why = self._live()
         have = (live or {}).get("rules")
+        sent = (have or {}).get("body") or {}
         return {"draft": rules, "fields": instructions.FIELDS, "problem": instructions.problem(rules), "offline": why,
-                "layout": (live or {}).get("layout", ""),
+                "differs": [k for k, _, _ in instructions.FIELDS if live and str(sent.get(k, "")) != rules[k].strip()],
                 "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
                 "changed": bool(live) and not instructions.same(rules, have and have["body"])}
 
@@ -1425,6 +1426,31 @@ class StudioApi:
             return {"confirm_safety": rules["safety"], "first": not have}
         done = self.client.publish_part("rules", rules)
         return {"version": done["version"]}
+
+    @needs()
+    def do_papers(self):
+        self.lib.store.refresh()
+        words = instructions.paper_draft(self.lib)
+        live, why = self._live()
+        have = (live or {}).get("papers")
+        sent = (have or {}).get("body") or {}
+        differs = [k for k, _, _ in instructions.PAPER_FIELDS if live and str(sent.get(k, "")) != words[k].strip()]
+        return {"draft": words, "fields": instructions.PAPER_FIELDS, "offline": why, "differs": differs,
+                "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None, "changed": bool(differs)}
+
+    @needs("prompts_edit")
+    def do_save_papers(self, data: dict):
+        instructions.save_papers(self.lib, data)
+        return True
+
+    @needs("publish")
+    def do_publish_papers(self):
+        words = instructions.paper_draft(self.lib)
+        why = instructions.paper_problem(words)
+        if why:
+            raise ApiError(f"Not published. {why}")
+        self._require_live()
+        return {"version": self.client.publish_part("papers", words)["version"]}
 
     @needs()
     def do_voice(self):
@@ -1487,17 +1513,19 @@ class StudioApi:
     def do_undo_notes(self):
         return self.client.undo_topics()
 
-    def _stitched(self, lo_code: str) -> str:
-        """Exactly what a lesson on this topic would be stitched from, using the unpublished wording."""
+    def _preview(self, lo_code: str) -> dict:
+        """What a lesson on this topic would be stitched from ("text") and what is added later ("later"), using the
+        unpublished wording."""
         o = instructions.objective_of(self.lib, lo_code)
         return self.client.preview({
             "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"]}, "session_type": "tutoring",
             "instructions": {"rules": instructions.draft(self.lib), "persona": {"text": instructions.voice(self.lib)},
-                             "topic": instructions.topic_body(self.lib, lo_code)}})["text"]
+                             "topic": instructions.topic_body(self.lib, lo_code)}})
 
     @needs("prompts_edit")
     def do_preview_instructions(self, lo_code: str):
-        return self._stitched(lo_code)
+        got = self._preview(lo_code)
+        return "\n\n".join(x for x in (got["text"], got.get("later")) if x)
 
     @needs("prompts_edit")
     def do_try_lesson(self, lo_code: str, history: list):
@@ -1506,7 +1534,7 @@ class StudioApi:
                     if m.get("role") in ("user", "assistant") and str(m.get("content", "")).strip()]
         if not messages:
             raise ApiError("Type what the learner says.")
-        reply = self.client.ai("prompt_test", [{"role": "system", "content": self._stitched(lo_code)}] + messages,
+        reply = self.client.ai("prompt_test", [{"role": "system", "content": self._preview(lo_code)["text"]}] + messages,
                                subject=instructions.objective_of(self.lib, lo_code)["subject"], file=lo_code, max_tokens=2000)
         return {"text": reply["text"], "cost_inr": reply.get("cost_inr", 0)}
 
