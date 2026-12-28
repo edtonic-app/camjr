@@ -323,7 +323,7 @@ def clean_svg(svg) -> str:
     s = str(svg or "").strip()
     if not s.startswith("<svg") or not s.endswith("</svg>") or len(s) > 12000:
         return ""
-    if re.search(r"<script|<foreignObject|<image|href\s*=|\son\w+\s*=|url\(|@import|<!ENTITY", s, re.I):
+    if re.search(r"<script|<foreignObject|<image|href\s*=|\son\w+\s*=|url\(\s*(?!['\"]?#)|@import|<!ENTITY", s, re.I):
         return ""
     if "xmlns=" not in s:
         s = s.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
@@ -456,6 +456,14 @@ def bare_grid(text: str, svg: str) -> bool:
     return sum(bool(re.fullmatch(r"-?\d+(\.\d+)?", t)) for t in labels) < 4
 
 
+def no_picture(text: str, svg: str) -> bool:
+    """The words point at a picture and there is none (owner's paper, 28 Dec)."""
+    return not svg and bool(re.search(
+        r"\b(diagram|figure|picture|graph|chart|table|grid|number line)\b[^.?!]{0,40}\b(shows?|shown)\b"
+        r"|\b(shown|seen) (in|on) the (diagram|figure|picture|graph|chart|table|grid)\b"
+        r"|\b(horizontal|vertical) axis\b", text, re.I))
+
+
 def _written(raw: dict, spec: list[dict]) -> list[dict | None]:
     rows = raw.get("questions")
     if not isinstance(rows, list) or len(rows) != len(spec):
@@ -501,8 +509,9 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                 "writer", WRITER, subject=subject, calc=calc,
                 calc_rule="" if p["calculator"] else Ask("calc_rule", CALC_RULE), **common)
             drafts = _written(_ask(send, paths, p, asked, sleep), spec)
-            # written again if its grid has no numbers; the last try stands, so a paper can never stall on this
-            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1 or not bare_grid(q["text"], q["svg"]))]
+            # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
+            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
+                    or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
             if not good:
                 continue
             shown = "\n\n".join(f"{n}. {q['text']}" + (f"\n(Answer in: {q['unit']})" if q["unit"] else "")

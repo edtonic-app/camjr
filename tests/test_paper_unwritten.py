@@ -34,3 +34,18 @@ def test_a_grid_without_numbers_is_written_again():
     q = "The diagram shows triangles P and R on a coordinate grid."
     assert papers.bare_grid(q, bare) and not papers.bare_grid(q, numbered)
     assert not papers.bare_grid("The diagram shows a tree diagram.", bare) and not papers.bare_grid(q, "")
+
+
+def test_a_question_that_points_at_a_missing_picture_is_written_again():
+    for text in ("The diagram shows two rectangles.", "A compound bar chart shows how students travel.",
+                 "The horizontal axis shows mass in kg.", "Find x for the angle shown in the diagram."):
+        assert papers.no_picture(text, ""), text
+        assert not papers.no_picture(text, "<svg></svg>"), text
+    assert not papers.no_picture("Work out 3 + 4. Show your working.", "")
+
+
+def test_a_picture_may_point_at_its_own_arrow_heads():
+    ok = '<svg><line marker-end="url(#a)"/></svg>'
+    assert papers.clean_svg(ok)
+    assert not papers.clean_svg('<svg><rect fill="url(http://x.test/a)"/></svg>')
+    assert not papers.clean_svg("<svg><rect style=\"fill:url('//x.test/a')\"/></svg>")
