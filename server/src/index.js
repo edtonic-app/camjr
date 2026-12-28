@@ -767,7 +767,9 @@ async function chat(request, env, lessonHook = null) {
 
   const asked = Math.min(Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? body.max_tokens : level.max_tokens, level.max_tokens);
   const maxTokens = lessonHook && isReport(body) ? Math.max(level.max_tokens, REPORT_MAX_TOKENS)
-    : lessonHook && body.subject === 'ENG' ? Math.max(asked, ENGLISH_MIN_TOKENS) : asked;
+    // A practice paper's requests carry the whole reading text (English) or a diagram, and the model's thinking
+    // counts too: at the smallest level replies were cut off part way (owner's English paper, 28 Dec).
+    : (lessonHook && body.subject === 'ENG') || body.paper ? Math.max(asked, ENGLISH_MIN_TOKENS) : asked;
   let data;
   const asking = Date.now();      // 0.27.0: how long the model took, so a slow reply can be traced
   try {

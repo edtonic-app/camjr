@@ -493,3 +493,29 @@ def test_an_english_paper_does_not_stall_when_the_checker_finds_two_readings(pat
     papers.write_paper(send, paths, "ENG-1")
     p = papers.load(paths, "ENG-1")
     assert all(p["questions"]) and "checker: two readings" in p["why"]
+
+
+def test_one_question_that_will_not_come_out_does_not_stop_the_rest(paths):
+    ai = FakeAI()
+    papers.create(paths, BP, "lite", random.Random(3))
+    calls = []
+
+    def send(level, subject, messages):
+        t = messages[0]["content"]
+        calls.append(t)
+        if t.startswith("Write ") and len(calls) <= 3 * 1:       # the first question fails all its tries
+            return SimpleNamespace(text="", charge_paise=1)
+        return ai(level, subject, messages)
+
+    with pytest.raises(papers.BadReply):
+        papers.write_paper(send, paths, "MATH-2")
+    q = papers.load(paths, "MATH-2")["questions"]
+    assert q[0] is None and all(q[1:])
+
+
+def test_an_english_scheme_is_fitted_to_the_marks():
+    spec = [{"marks": 2}]
+    for lines in (["a"], ["a", "b", "c"]):
+        raw = {"questions": [{"text": "t", "answer": "a", "scheme": lines}]}
+        assert len(papers._written(raw, spec, True)[0]["scheme"]) == 2
+        assert papers._written(raw, spec)[0] is None

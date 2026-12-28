@@ -482,7 +482,7 @@ def no_picture(text: str, svg: str) -> bool:
         r"|\b(horizontal|vertical) axis\b", text, re.I))
 
 
-def _written(raw: dict, spec: list[dict]) -> list[dict | None]:
+def _written(raw: dict, spec: list[dict], english: bool = False) -> list[dict | None]:
     rows = raw.get("questions")
     if not isinstance(rows, list) or len(rows) != len(spec):
         raise BadReply("wrong number of questions")
@@ -494,6 +494,11 @@ def _written(raw: dict, spec: list[dict]) -> list[dict | None]:
         except (KeyError, TypeError):
             out.append(None)
             continue
+        if english and scheme and s["marks"] >= 1 and len(scheme) != s["marks"]:
+            # A reading question's scheme often lists acceptable points, not one line a mark: fit it to the marks.
+            keep = s["marks"]
+            scheme = (scheme[:keep - 1] + ["; ".join(scheme[keep - 1:])] if len(scheme) > keep
+                      else scheme + ["A further valid point or detail"] * (keep - len(scheme)))
         if not text or not answer or len(text) > 2500 or len(scheme) != s["marks"] or not all(scheme):
             out.append(None)
             continue
@@ -543,7 +548,7 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             asked = Ask("reading", READING, passage=p["passage"], **common) if english else Ask(
                 "writer", WRITER, subject=subject, calc=calc,
                 calc_rule="" if p["calculator"] else Ask("calc_rule", CALC_RULE), **common)
-            drafts = _written(_ask(send, paths, p, asked, sleep), spec)
+            drafts = _written(_ask(send, paths, p, asked, sleep), spec, english)
             _note(paths, p, ["not in the shape asked for" for d in drafts if not d])
             # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
             good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
@@ -639,12 +644,20 @@ def write_paper(send, paths, key: str, changed=lambda: None, sleep=time.sleep) -
         changed()
     step = AT_ONCE.get(p["level"], 1)
     missing = [i for i, q in enumerate(p["questions"]) if not q]
+    failed = []
     for start in range(0, len(missing), step):
         p = load(paths, key)
         if not p or p["status"] != "sitting":
             return
-        write_some(send, paths, p, missing[start:start + step], sleep)
+        try:
+            write_some(send, paths, p, missing[start:start + step], sleep)
+        except BadReply as exc:
+            failed.append(exc)
+            if len(failed) >= TRIES:        # something is wrong with them all: stop before it costs more
+                raise
         changed()
+    if failed:
+        raise failed[0]                     # the others are written; Try again does the ones left
 
 
 # ------------------------------------------------------------------ marking

@@ -1007,6 +1007,14 @@ test('lessons: English gets its rules, text settings and room for a full passage
   assert.equal(body.max_tokens, 4000);
 });
 
+test('a practice paper request gets room for its reply at the smallest level', async () => {
+  const a = await child('LS7P');
+  const r = await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', paper: { use: 'writer', values: {} }, messages: [{ role: 'user', content: 'x' }] } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const body = ai.calls.at(-1).body;
+  assert.equal(body.max_tokens, 4000);
+});
+
 test('lessons: a Power Up lesson has the mistake and its mark rule, and no levels', async () => {
   await publish();
   const a = await child('LS8');
