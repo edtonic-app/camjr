@@ -473,3 +473,23 @@ def test_an_unfinished_paper_that_is_thrown_away_is_not_a_result(paths):
     papers.create(paths, BP, "standard", random.Random(2))
     papers.discard(paths, "MATH-2")
     assert papers.results(paths) == []
+
+
+def test_an_english_paper_does_not_stall_when_the_checker_finds_two_readings(paths):
+    bp = {"key": "ENG-1", "subject": "ENG", "paper": "1", "minutes": 70, "calculator": False, "marks": 2, "credits": 100,
+          "grid": {"Finding information": {"Recall": 2}}, "sizes": {"1": 2}, "topics": {}, "thinking": {}, "diagrams": 0, "traps": []}
+    ai = FakeAI()
+
+    def send(level, subject, messages):
+        t = messages[0]["content"]
+        if t.startswith("Write the reading text"):
+            return SimpleNamespace(text=json.dumps({"passage": "[1] The sea. " * 150}), charge_paise=1)
+        if t.startswith("Answer these"):
+            n = len(re.findall(r"What is six times seven", t))
+            return SimpleNamespace(text=json.dumps({"answers": [{"answer": "x", "problem": "two readings"}] * n}), charge_paise=1)
+        return ai(level, subject, messages)
+
+    papers.create(paths, bp, "lite", random.Random(1))
+    papers.write_paper(send, paths, "ENG-1")
+    p = papers.load(paths, "ENG-1")
+    assert all(p["questions"]) and "checker: two readings" in p["why"]

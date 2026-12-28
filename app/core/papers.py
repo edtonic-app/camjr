@@ -501,6 +501,23 @@ def _written(raw: dict, spec: list[dict]) -> list[dict | None]:
     return out
 
 
+def _keep(paths, p: dict, good: list) -> None:
+    def fn(x):
+        if x["status"] != "sitting":        # handed in while this was being written
+            raise Stopped()
+        for i, q in good:
+            x["questions"][i] = q
+    p["questions"] = change(paths, p["key"], p["id"], fn)["questions"]
+
+
+def _note(paths, p: dict, why: list) -> None:
+    """Why a written question was thrown out, kept with the paper (the last 20) so a stall can be explained."""
+    if why:
+        def fn(x):
+            x["why"] = (x.get("why", []) + [str(w)[:200] for w in why])[-20:]
+        change(paths, p["key"], p["id"], fn)
+
+
 def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> None:
     """Writes and checks the questions at these positions, and saves each one that passes. Raises BadReply if some never pass."""
     subject = SUBJECT_NAMES[p["subject"]]
@@ -527,11 +544,21 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                 "writer", WRITER, subject=subject, calc=calc,
                 calc_rule="" if p["calculator"] else Ask("calc_rule", CALC_RULE), **common)
             drafts = _written(_ask(send, paths, p, asked, sleep), spec)
+            _note(paths, p, ["not in the shape asked for" for d in drafts if not d])
             # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
             good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
                     or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
+            _note(paths, p, ["picture missing or without numbers" for i, q in zip(todo, drafts) if q and (i, q) not in good])
             if not good:
                 continue
+            if english and attempt == TRIES - 1:
+                # Reading questions often have more than one fair wording of the answer, and are marked from the scheme:
+                # the last try stands, so the paper can never stall on its checker (owner's English paper, 28 Dec).
+                _keep(paths, p, good)
+                todo = [i for i in todo if not p["questions"][i]]
+                if not todo:
+                    return
+                break
             shown = "\n\n".join(f"{n}. {q['text']}" + (f"\n(Answer in: {q['unit']})" if q["unit"] else "")
                                 + (f"\nDiagram (SVG): {q['svg']}" if q["svg"] else "") for n, (_, q) in enumerate(good, start=1))
             solved = _ask(send, paths, p, Ask("solver", SOLVER, subject=subject, calc=calc, questions=shown,
@@ -541,6 +568,7 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             passed, unsure = [], []
             for (i, q), a in zip(good, solved):
                 if not isinstance(a, dict) or str(a.get("problem") or "").strip():
+                    _note(paths, p, ["checker: " + str(a.get("problem") if isinstance(a, dict) else "no reply")])
                     continue
                 (passed if agrees(q["answer"], a.get("answer", "")) else unsure).append((i, q, str(a.get("answer", ""))))
             if unsure:
@@ -548,15 +576,11 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                     f"{n}. Question: {q['text']}\nA: {q['answer']}\nB: {b}" for n, (_, q, b) in enumerate(unsure, start=1))), sleep).get("same")
                 if isinstance(same, list) and len(same) == len(unsure):
                     passed += [u for u, ok in zip(unsure, same) if ok is True]
-        except BadReply:
+        except BadReply as exc:
+            _note(paths, p, [f"reply could not be read: {exc}"])
             continue
         if passed:
-            def fn(x):
-                if x["status"] != "sitting":        # handed in while this was being written
-                    raise Stopped()
-                for i, q, _ in passed:
-                    x["questions"][i] = q
-            p["questions"] = change(paths, p["key"], p["id"], fn)["questions"]
+            _keep(paths, p, [(i, q) for i, q, _ in passed])
             todo = [i for i in todo if not p["questions"][i]]
         if not todo:
             return
