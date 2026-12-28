@@ -32,6 +32,8 @@ MARK_AT_ONCE = {"lite": 2, "standard": 4, "premium": 6}
 TRIES = 3
 REDO = " Your last try was not accepted: {why} Write a different question that does not have this fault."
 WHERE = " Ask mainly about paragraph {n}, and about words and details that no earlier question has used."
+IN_WORDS = " No diagram: say everything in words, and do not mention a diagram, graph or picture."
+NO_PICTURE = "its picture was missing, or its grid had no numbers."
 SUBJECT_NAMES = {"MATH": "Mathematics", "SCI": "Science", "ENG": "English"}
 NAMES = {"MATH": "Maths", "SCI": "Science", "ENG": "English"}
 _LOCK = threading.RLock()
@@ -569,7 +571,8 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
         spec = [p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
-                     diagram=(" With a diagram." if s["diagram"] else " No diagram.") + (_where(p, i) if english else "")
+                     diagram=(IN_WORDS if attempt == TRIES - 1 and why_not.get(i) == NO_PICTURE
+                             else " With a diagram." if s["diagram"] else " No diagram.") + (_where(p, i) if english else "")
                      + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
                      trap=Ask("trap_line", TRAP_LINE, trap=s["trap"]) if s["trap"] else "")
                  for n, (i, s) in enumerate(zip(todo, spec), start=1)]
@@ -585,7 +588,10 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
             good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
                     or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
-            _note(paths, p, ["picture missing or without numbers" for i, q in zip(todo, drafts) if q and (i, q) not in good])
+            for i, q in zip(todo, drafts):
+                if q and (i, q) not in good:
+                    why_not[i] = NO_PICTURE
+                    _note(paths, p, ["picture missing or without numbers"])
             if english and attempt < TRIES - 1:
                 before = [q["text"] for q in p["questions"] if q]
                 fresh = []

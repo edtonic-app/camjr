@@ -82,3 +82,23 @@ def test_a_reading_question_is_not_asked_twice_and_follows_the_text():
     p = {"passage": "Title\n[1] a\n[2] b\n[3] c", "slots": [{"strand": "Reading"}] * 6 + [{"strand": "Writing"}]}
     where = [papers._where(p, i) for i in range(7)]
     assert [w.split("paragraph ")[1][0] for w in where[:6]] == list("112233") and where[6] == ""
+
+
+def test_a_question_whose_picture_never_comes_is_asked_for_in_words(monkeypatch):
+    from app.core import papers
+    asked, p = [], {"subject": "SCI", "calculator": True, "paper": "1", "id": "x", "key": "SCI-1", "passage": "", "questions": [None],
+                    "slots": [{"strand": "Earth", "topic": "Layers", "level": "Recall", "marks": 1, "thinking": "", "diagram": True, "trap": ""}]}
+
+    def ask(send, paths, paper, prompt, sleep):
+        if prompt.paper["use"] != "writer":
+            return {"answers": [{"answer": "crust", "problem": ""}]}
+        asked.append(str(prompt))
+        return {"questions": [{"text": "The diagram shows the Earth. Name the outer layer." if len(asked) < papers.TRIES else "Name the outer layer of the Earth.",
+                               "answer": "crust", "unit": "", "scheme": ["crust"], "diagram": ""}]}
+
+    monkeypatch.setattr(papers, "_ask", ask)
+    monkeypatch.setattr(papers, "_note", lambda *a: None)
+    monkeypatch.setattr(papers, "_keep", lambda paths, paper, good: [paper["questions"].__setitem__(i, q) for i, q in good])
+    papers.write_some(None, None, p, [0])
+    assert papers.NO_PICTURE in asked[1] and papers.IN_WORDS in asked[2]
+    assert p["questions"][0]["text"] == "Name the outer layer of the Earth."
