@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 ## Version history
 
 - **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
+- **0.71.3** - Practice papers: graph or grid diagrams without numbers are written again; writer and checker starting text asks for clear labels and one reading. Learner app only.
 - **0.71.2** - Website: practice papers are saved at each step and Hand in is answered at once. Learner app only.
 - **0.71.1** - Practice papers: unwritten questions are out of score and total; working alone counts as the answer. Learner app only.
 - **0.71.0** - All lesson and practice paper instructions are written in Studio; the server only fills and joins them. Needs a server deploy, then both publishes.

@@ -369,6 +369,8 @@ Rules:
 - It must be completely self-contained and have exactly one defensible answer (or, for Explain, a clear set of points).
 - British English. Plain text, no LaTeX or markdown. Write powers like x² and use × ÷ − √ π. {calc_rule}
 - "diagram": where the specification asks for one, give a small self-contained inline SVG (viewBox up to 420×300, black lines, text labels of 14px or more, no scripts, images or links) that matches the words and numbers exactly, and say "The diagram is not drawn accurately" where that is true. Otherwise "".
+- A grid or graph in a diagram has numbered axes labelled x and y. A length label shows exactly what it measures, with a double-headed arrow, and the words of the question say the same.
+- Read the finished question as a student might. If it can be taken two ways that give different answers, rewrite it.
 - "scheme": exactly one string per mark, each saying what earns that mark, method marks first and the answer last.
 - "answer": the full correct final answer as a student would type it.
 - "unit": the unit printed after the answer box, such as cm² or dollars, or "".
@@ -419,7 +421,7 @@ Give the form, the audience and the purpose, and two or three things to think ab
 
 Reply with JSON only: {{"text": "the task as printed for the student", "scheme": ["..."]}}"""
 
-SOLVER = """Answer these {subject} exam questions for 13 to 14 year olds ({calc}). Work each one out carefully. If a question is ambiguous, is missing information, has no correct answer or has more than one, say so in "problem"; otherwise "problem" is "".
+SOLVER = """Answer these {subject} exam questions for 13 to 14 year olds ({calc}). Work each one out carefully. If a question is ambiguous, is missing information, has no correct answer or has more than one, say so in "problem"; otherwise "problem" is "". Before answering, look for a second fair reading of the words or the diagram that gives a different answer; if there is one, that is a problem.
 {passage}
 {questions}
 
@@ -444,6 +446,14 @@ def agrees(a: str, b: str) -> bool:
         return True
     x, y = _number(a), _number(b)
     return x is not None and y is not None and abs(x - y) < 1e-9 and len(str(a)) < 40 and len(str(b)) < 40
+
+
+def bare_grid(text: str, svg: str) -> bool:
+    """A question about coordinates or a graph whose picture has no numbers to read them from (owner's paper, 28 Dec)."""
+    if not svg or not re.search(r"coordinate|graph|\bax[ei]s\b", text, re.I):
+        return False
+    labels = [t.strip().replace("−", "-") for t in re.findall(r">([^<>]*)</(?:text|tspan)>", svg)]
+    return sum(bool(re.fullmatch(r"-?\d+(\.\d+)?", t)) for t in labels) < 4
 
 
 def _written(raw: dict, spec: list[dict]) -> list[dict | None]:
@@ -476,7 +486,7 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
         todo.remove(i)
     if not todo:
         return
-    for _ in range(TRIES):
+    for attempt in range(TRIES):
         spec = [p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
@@ -491,7 +501,8 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                 "writer", WRITER, subject=subject, calc=calc,
                 calc_rule="" if p["calculator"] else Ask("calc_rule", CALC_RULE), **common)
             drafts = _written(_ask(send, paths, p, asked, sleep), spec)
-            good = [(i, q) for i, q in zip(todo, drafts) if q]
+            # written again if its grid has no numbers; the last try stands, so a paper can never stall on this
+            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1 or not bare_grid(q["text"], q["svg"]))]
             if not good:
                 continue
             shown = "\n\n".join(f"{n}. {q['text']}" + (f"\n(Answer in: {q['unit']})" if q["unit"] else "")
