@@ -19,3 +19,10 @@ def test_working_alone_is_sent_as_the_answer():
     assert "answer is in the working above" in sent and "1. 33 - 14 = 19" in sent
     p["work"] = {}
     assert "Student's answer: (left empty)" in papers._script(p, 0, 1)
+
+
+def test_the_website_saves_each_paper_step_and_runs_one_queue():
+    from pathlib import Path
+    worker = (Path(__file__).parents[1] / "tools" / "app_web" / "brain-worker.js").read_text(encoding="utf-8")
+    assert worker.count("shell.run_one()") == 1 and "if (pumping || !shell) return;" in worker
+    assert "await saveNow();" in worker and 'startsWith("qp_")' in worker

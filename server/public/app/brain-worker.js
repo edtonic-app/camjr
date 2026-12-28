@@ -13,6 +13,31 @@ function scheduleSave() {
   saveTimer = setTimeout(() => { try { py.FS.syncfs(false, () => {}); } catch (e) { /* browser storage not available */ } }, 800);
 }
 
+// A practice paper is written and marked between messages, and each piece holds the worker for many seconds, so a
+// timed save may never get its turn. Its steps are therefore saved at once, one save after another.
+let saving = Promise.resolve(), pumping = false;
+function saveNow() {
+  saving = saving.then(() => new Promise((ok) => { try { py.FS.syncfs(false, () => ok()); } catch (e) { ok(); } }));
+  return saving;
+}
+
+// Background work, one piece at a time. Only ever one of these loops: with one per message, a tap (Hand in) waited
+// behind as many pieces as there had been messages.
+async function pump() {
+  if (pumping || !shell) return;
+  pumping = true;
+  try {
+    let more = true;
+    while (more) {
+      more = shell.run_one();
+      await saveNow();
+      await new Promise((r) => setTimeout(r, 0));     // anything she pressed meanwhile is answered here
+      more = more || shell.has_more();
+    }
+  } catch (e) { console.error(e); }
+  pumping = false;
+}
+
 async function init() {
   note("Starting CamJr…");
   py = await loadPyodide({ indexURL: BASE + "pyodide/" });
@@ -124,7 +149,8 @@ onmessage = async (m) => {
   let reply;
   try { reply = shell ? shell.call(method, args || "{}") : JSON.stringify({ ok: false, error: "CamJr did not start." }); }
   catch (e) { reply = JSON.stringify({ ok: false, error: String((e && e.message) || e) }); }
+  if (String(method).startsWith("qp_")) { await saveNow(); scheduleUpload(15000); }
   postMessage({ id, reply });
-  // background work the call started, one piece at a time, so other calls (how far is the paper?) are answered in between
-  try { while (shell && shell.run_one()) await new Promise((r) => setTimeout(r, 0)); } catch (e) { console.error(e); }
+  // background work the call started; other calls (how far is the paper?) are answered in between
+  if (shell && shell.has_more()) setTimeout(pump, 0);
 };

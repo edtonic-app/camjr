@@ -113,8 +113,9 @@ const GenQP = (() => {
   async function handIn(timedOut) {
     if (handing) return;
     handing = true; clearTimeout(saveIn); saveIn = null;
+    if (page === "exam") { draw(); $("#view").scrollTop = 0; }
     const p = await api("qp_hand_in", { key: P.key, id: P.id, data: data(), timed_out: !!timedOut });
-    if (!p) { handing = false; return; }
+    if (!p) { handing = false; draw(); return; }
     stopClock(); show(p);
   }
   async function retry() {
@@ -385,7 +386,7 @@ const GenQP = (() => {
   function examHtml() {
     const q = P.questions[cur], total = P.questions.length;
     const empty = P.questions.filter((_, i) => !done(i)).length;
-    const confirm = ask === "hand" ? `<div class="qp-ask"><p><strong>Hand in your paper?</strong> ${empty ? `${empty} question${empty === 1 ? " has" : "s have"} nothing typed.` : "You've answered every question."} You can't change it afterwards.</p>
+    const confirm = handing ? `<div class="qp-ask" role="status"><p><strong>Handing in your paper…</strong> This can take a minute. Please keep this page open.</p></div>` : ask === "hand" ? `<div class="qp-ask"><p><strong>Hand in your paper?</strong> ${empty ? `${empty} question${empty === 1 ? " has" : "s have"} nothing typed.` : "You've answered every question."} You can't change it afterwards.</p>
       <div class="qp-row"><button class="btn" data-qp="hand-yes">Hand it in</button><button class="btn" data-qp="cancel">Keep working</button></div></div>` : "";
     const words = (t) => (String(t || "").trim().match(/\S+/g) || []).length;
     const passage = P.subject === "ENG" && P.passage && q && !q.writing ? `<div class="qp-passage" tabindex="0">${e(P.passage)}</div>` : "";

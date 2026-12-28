@@ -335,6 +335,9 @@ class WebBridge(Bridge):
     def run_one(self) -> bool:
         return run_one()
 
+    def has_more(self) -> bool:
+        return bool(_later)
+
     # A practice paper is written a batch at a time; between batches the page can ask how far it is.
     def _qp_start(self, key, job, work, tag=""):
         from app.core import papers
