@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 ## Version history
 
 - **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
+- **0.71.10** - Practice papers: the server tells the AI that no learner reads a paper request, so the coaching rule does not apply and the checker answers instead of hinting. Server change.
 - **0.71.9** - Practice papers: the third English try stands again; an unreadable reply is recorded with how it ended. Learner app only.
 - **0.71.8** - Practice papers: the checker's objection goes back to the writer; English questions are checked on every try, and after three failures a plain find-it question of the same marks is written instead. Learner app only.
 - **0.71.7** - Practice papers: the server gives a paper request at least 4000 reply tokens (replies were cut off at Lite); an English mark scheme is fitted to the marks; a failing question no longer stops the others. Server and learner app.

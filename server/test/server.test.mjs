@@ -1013,6 +1013,9 @@ test('a practice paper request gets room for its reply at the smallest level', a
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const body = ai.calls.at(-1).body;
   assert.equal(body.max_tokens, 4000);
+  assert.match(body.messages[0].content, /coaching instead of giving answers does not apply/);
+  await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', messages: [{ role: 'user', content: 'x' }] } });
+  assert.doesNotMatch(ai.calls.at(-1).body.messages[0].content, /does not apply/);
 });
 
 test('lessons: a Power Up lesson has the mistake and its mark rule, and no levels', async () => {
