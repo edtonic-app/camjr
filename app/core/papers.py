@@ -30,8 +30,6 @@ FIRST = 5                                                  # she can start as so
 AT_ONCE = {"lite": 1, "standard": 2, "premium": 3}         # questions in one request: a reply has to fit the level's limit
 MARK_AT_ONCE = {"lite": 2, "standard": 4, "premium": 6}
 TRIES = 3
-EASIER_TRIES = 2
-EASIER = {"strand": "Finding information", "topic": "a fact stated plainly in the text", "level": "Recall", "thinking": "", "trap": ""}
 REDO = " Your last try was not accepted: {why} Write a different question that does not have this fault."
 SUBJECT_NAMES = {"MATH": "Mathematics", "SCI": "Science", "ENG": "English"}
 NAMES = {"MATH": "Maths", "SCI": "Science", "ENG": "English"}
@@ -318,7 +316,12 @@ def _ask(send, paths, p: dict, prompt: str, sleep=time.sleep) -> dict:
         def paid(x):
             x["paise"] += int(getattr(reply, "charge_paise", 0) or 0)
         change(paths, p["key"], p["id"], paid)
-        return _json(reply.text)
+        try:
+            return _json(reply.text)
+        except BadReply:
+            start = " ".join(str(reply.text or "").split())[:120]
+            _note(paths, p, [f"unreadable reply to {getattr(prompt, 'paper', {}).get('use', 'request')}, {len(reply.text or '')} characters (ended: {getattr(reply, 'finish', None)}, tokens: {getattr(reply, 'tokens_out', None)}): {start}"])
+            raise
     raise BadReply("the server stayed busy")
 
 
@@ -509,16 +512,13 @@ def _written(raw: dict, spec: list[dict], english: bool = False) -> list[dict | 
     return out
 
 
-def _keep(paths, p: dict, good: list, easier: dict) -> None:
+def _keep(paths, p: dict, good: list) -> None:
     def fn(x):
         if x["status"] != "sitting":        # handed in while this was being written
             raise Stopped()
         for i, q in good:
             x["questions"][i] = q
-            if i in easier:
-                x["slots"][i] = easier[i]
-    got = change(paths, p["key"], p["id"], fn)
-    p["questions"], p["slots"] = got["questions"], got["slots"]
+    p["questions"] = change(paths, p["key"], p["id"], fn)["questions"]
 
 
 def _note(paths, p: dict, why: list) -> None:
@@ -541,12 +541,8 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
     if not todo:
         return
     why_not = {}            # position -> what was wrong with the last try, so the writer can put it right
-    easier = {}             # English only: the plainer specification used after TRIES, so a paper does not stick
-    for attempt in range(TRIES + (EASIER_TRIES if english else 0)):
-        if attempt == TRIES:
-            easier = {i: {**p["slots"][i], **EASIER} for i in todo}
-            why_not = {}
-        spec = [easier.get(i) or p["slots"][i] for i in todo]
+    for attempt in range(TRIES):
+        spec = [p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
                      diagram=(" With a diagram." if s["diagram"] else " No diagram.") + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
@@ -562,11 +558,19 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             drafts = _written(_ask(send, paths, p, asked, sleep), spec, english)
             _note(paths, p, ["not in the shape asked for" for d in drafts if not d])
             # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
-            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt >= TRIES - 1
+            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
                     or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
             _note(paths, p, ["picture missing or without numbers" for i, q in zip(todo, drafts) if q and (i, q) not in good])
             if not good:
                 continue
+            if english and attempt == TRIES - 1:
+                # The checker often cannot be read on a reading paper, or finds two fair wordings of an answer: the last
+                # try stands, so the paper cannot stall on it (owner's English papers, 28 Dec).
+                _keep(paths, p, good)
+                todo = [i for i in todo if not p["questions"][i]]
+                if not todo:
+                    return
+                break
             shown = "\n\n".join(f"{n}. {q['text']}" + (f"\n(Answer in: {q['unit']})" if q["unit"] else "")
                                 + (f"\nDiagram (SVG): {q['svg']}" if q["svg"] else "") for n, (_, q) in enumerate(good, start=1))
             solved = _ask(send, paths, p, Ask("solver", SOLVER, subject=subject, calc=calc, questions=shown,
@@ -592,7 +596,7 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             _note(paths, p, [f"reply could not be read: {exc}"])
             continue
         if passed:
-            _keep(paths, p, [(i, q) for i, q, _ in passed], easier)
+            _keep(paths, p, [(i, q) for i, q, _ in passed])
             todo = [i for i in todo if not p["questions"][i]]
         if not todo:
             return
