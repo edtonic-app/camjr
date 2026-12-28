@@ -70,3 +70,15 @@ def test_the_server_builds_the_same_request_from_the_starting_text():
     tidy = lambda t: "\n".join(x.rstrip() for x in str(t).split("\n") if x.strip())     # noqa: E731
     for ask, built in zip(asks, json.loads(out)):
         assert tidy(built) == tidy(ask), ask.paper["use"]
+
+
+def test_a_reading_question_is_not_asked_twice_and_follows_the_text():
+    from app.core import papers
+    one = "Look at paragraph 3. In the sentence 'the announcement crackled overhead: a signal failure', the colon comes after 'overhead'."
+    two = "Look at paragraph 3. The colon in the sentence \u2018the announcement crackled overhead: a signal failure\u2019 separates two parts."
+    assert papers.asked_before(two, [one])
+    assert not papers.asked_before("The writer's words 'a tired animal at night' suggest what?", [one])
+    assert not papers.asked_before("Type the colour of the scarves.", [one])
+    p = {"passage": "Title\n[1] a\n[2] b\n[3] c", "slots": [{"strand": "Reading"}] * 6 + [{"strand": "Writing"}]}
+    where = [papers._where(p, i) for i in range(7)]
+    assert [w.split("paragraph ")[1][0] for w in where[:6]] == list("112233") and where[6] == ""

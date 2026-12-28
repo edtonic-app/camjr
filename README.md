@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 ## Version history
 
 - **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
+- **0.72.1** - English reading questions are spread over the paragraphs in order, and a repeat of an earlier question is written again. Learner app and website.
 - **0.72.0** - One complete system text per AI task (app/core/tasks.py): nothing is shared between tasks. Studio shows a tab for each. Server, learner app and Studio.
 - **0.71.10** - Practice papers: the server tells the AI that no learner reads a paper request, so the coaching rule does not apply and the checker answers instead of hinting. Server change.
 - **0.71.9** - Practice papers: the third English try stands again; an unreadable reply is recorded with how it ended. Learner app only.

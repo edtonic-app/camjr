@@ -31,6 +31,7 @@ AT_ONCE = {"lite": 1, "standard": 2, "premium": 3}         # questions in one re
 MARK_AT_ONCE = {"lite": 2, "standard": 4, "premium": 6}
 TRIES = 3
 REDO = " Your last try was not accepted: {why} Write a different question that does not have this fault."
+WHERE = " Ask mainly about paragraph {n}, and about words and details that no earlier question has used."
 SUBJECT_NAMES = {"MATH": "Mathematics", "SCI": "Science", "ENG": "English"}
 NAMES = {"MATH": "Maths", "SCI": "Science", "ENG": "English"}
 _LOCK = threading.RLock()
@@ -511,6 +512,30 @@ def _written(raw: dict, spec: list[dict], english: bool = False) -> list[dict | 
     return out
 
 
+QUOTED = re.compile(r"""(?<![A-Za-z0-9])['"\u2018\u201c](.+?)['"\u2019\u201d](?![A-Za-z0-9])""")
+
+
+def _quotes(text: str) -> list[str]:
+    """The stretches of four words or more that a question quotes, ready to compare."""
+    found = (" ".join(re.findall(r"[a-z0-9]+", m.lower())) for m in QUOTED.findall(text))
+    return [f" {w} " for w in found if len(w.split()) >= 4]
+
+
+def asked_before(text: str, others: list[str]) -> bool:
+    """A reading question that quotes the same words as one already on the paper is the same question again."""
+    old = [w for t in others for w in _quotes(t)]
+    return any(new in w or w in new for new in _quotes(text) for w in old)
+
+
+def _where(p: dict, i: int) -> str:
+    """The paragraph a reading question should be about, so that the questions follow the text in order."""
+    paragraphs = len(re.findall(r"(?m)^\s*\[\d+\]", p.get("passage") or ""))
+    reading = [j for j, s in enumerate(p["slots"]) if s["strand"] != "Writing"]
+    if paragraphs < 2 or i not in reading:
+        return ""
+    return WHERE.format(n=1 + reading.index(i) * paragraphs // len(reading))
+
+
 def _keep(paths, p: dict, good: list) -> None:
     def fn(x):
         if x["status"] != "sitting":        # handed in while this was being written
@@ -544,7 +569,8 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
         spec = [p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
-                     diagram=(" With a diagram." if s["diagram"] else " No diagram.") + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
+                     diagram=(" With a diagram." if s["diagram"] else " No diagram.") + (_where(p, i) if english else "")
+                     + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
                      trap=Ask("trap_line", TRAP_LINE, trap=s["trap"]) if s["trap"] else "")
                  for n, (i, s) in enumerate(zip(todo, spec), start=1)]
         have = [q["text"][:160] for q in p["questions"] if q]
@@ -560,6 +586,17 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
                     or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
             _note(paths, p, ["picture missing or without numbers" for i, q in zip(todo, drafts) if q and (i, q) not in good])
+            if english and attempt < TRIES - 1:
+                before = [q["text"] for q in p["questions"] if q]
+                fresh = []
+                for i, q in good:
+                    if asked_before(q["text"], before):
+                        why_not[i] = "it asks about words another question on this paper already asks about"
+                        _note(paths, p, ["asked already"])
+                    else:
+                        fresh.append((i, q))
+                        before.append(q["text"])
+                good = fresh
             if not good:
                 continue
             if english and attempt == TRIES - 1:
