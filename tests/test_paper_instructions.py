@@ -2,13 +2,14 @@
 the app itself would have sent."""
 import json
 import random
+import runpy
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from app.core import papers
+from app.core import papers, tasks
 from app.studio import instructions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ FILL = """
 import { fillPaper } from '%s';
 let text = ''; for await (const c of process.stdin) text += c;
 const { words, asks } = JSON.parse(text);
-console.log(JSON.stringify(asks.map((a) => fillPaper(words, a)?.[1].content ?? null)));
+console.log(JSON.stringify(asks.map((a) => fillPaper(words, a)?.[0].content ?? null)));
 """ % (ROOT / "server" / "src" / "papers.js").as_uri()
 
 
@@ -45,7 +46,18 @@ def test_every_box_has_starting_text_and_the_server_knows_the_same_boxes():
     source = (ROOT / "server" / "src" / "instructions.js").read_text(encoding="utf-8")
     listed = source.split("export const PAPER_FIELDS = [")[1].split("];")[0]
     names = {k for k, _, _ in instructions.PAPER_FIELDS}
-    assert names == set(instructions._paper_defaults()) == {x.strip(" '\n") for x in listed.split(",") if x.strip()}
+    jobs = {x.strip(" '\n") for x in listed.split(",") if x.strip()}
+    assert names == set(instructions._paper_defaults()) == jobs | {f"{k}_who" for k in tasks.WHO}
+
+
+def test_every_task_has_its_own_complete_system_text_and_the_server_has_the_same():
+    made = runpy.run_path(str(ROOT / "tools" / "build_tasks.py"))["built"]()
+    assert (ROOT / "server" / "src" / "tasks.js").read_text(encoding="utf-8") == made
+    texts = [text for _, text in tasks.WHO.values()]
+    assert len(set(texts)) == len(texts) and all(len(t) >= instructions.MIN_SAFETY for t in texts)
+    assert not any("Coach rather" in t for t in texts)
+    for use in {a.paper["use"] for a in _asks()}:
+        assert use in tasks.WHO, use
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node")

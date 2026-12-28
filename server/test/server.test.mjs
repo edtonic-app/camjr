@@ -1007,15 +1007,23 @@ test('lessons: English gets its rules, text settings and room for a full passage
   assert.equal(body.max_tokens, 4000);
 });
 
-test('a practice paper request gets room for its reply at the smallest level', async () => {
+test('each task gets its own system text and never the tutor\'s rules', async () => {
+  const { TASK_WHO } = await import('../src/tasks.js');
   const a = await child('LS7P');
-  const r = await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', paper: { use: 'writer', values: {} }, messages: [{ role: 'user', content: 'x' }] } });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  const body = ai.calls.at(-1).body;
-  assert.equal(body.max_tokens, 4000);
-  assert.match(body.messages[0].content, /coaching instead of giving answers does not apply/);
-  await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', messages: [{ role: 'user', content: 'x' }] } });
-  assert.doesNotMatch(ai.calls.at(-1).body.messages[0].content, /does not apply/);
+  const ask = async (extra) => {
+    const r = await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', messages: [{ role: 'system', content: 'SNEAK' }, { role: 'user', content: 'x' }], ...extra } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return ai.calls.at(-1).body;
+  };
+  for (const use of Object.keys(TASK_WHO)) {
+    const body = await ask({ paper: { use, values: {} } });
+    assert.equal(body.messages[0].content, TASK_WHO[use], use);
+    assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['x'], use);
+    assert.equal(body.max_tokens, 4000);
+  }
+  for (const extra of [{}, { paper: { use: 'nothing-we-know', values: {} } }]) {
+    assert.match((await ask(extra)).messages[0].content, /Coach rather/);
+  }
 });
 
 test('lessons: a Power Up lesson has the mistake and its mark rule, and no levels', async () => {
@@ -1847,10 +1855,10 @@ test('practice papers and the report correction use what Studio published', asyn
   const paper = { use: 'judge', values: { items: 'ITEMS' } };
   assert.equal((await ask({ paper })).at(-1).content, 'APP-TEXT');        // nothing published yet
   const { PAPER_FIELDS } = await import('../src/instructions.js');
-  const words = { ...Object.fromEntries(PAPER_FIELDS.map((k) => [k, `BOX ${k}`])), safety: 'PAPER-SAFETY '.repeat(20), judge: 'JUDGE {items}' };
+  const words = { ...Object.fromEntries(PAPER_FIELDS.map((k) => [k, `BOX ${k}`])), judge_who: 'WHO-JUDGE '.repeat(30), judge: 'JUDGE {items}' };
   assert.equal((await admin('instructions', 'PUT', { part: 'papers', body: words })).status, 200);
   const sent = await ask({ paper });
-  assert.ok(sent[0].content.startsWith('PAPER-SAFETY'));
+  assert.ok(sent[0].content.startsWith('WHO-JUDGE'));
   assert.equal(sent.at(-1).content, 'JUDGE ITEMS');
   assert.equal((await ask({})).at(-1).content, 'APP-TEXT');               // an older app, or anything else
   assert.equal((await admin('instructions/undo', 'POST', { part: 'papers' })).data.live, 0);

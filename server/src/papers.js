@@ -16,9 +16,9 @@ function fill(wording, name, values, depth) {
   return wording[name].replace(/\{([a-z_0-9]+)\}/g, (whole, key) => (Object.hasOwn(given, key) ? text(given[key]) : whole));
 }
 
-/** The messages to send, or null to use the app's own (an unknown or oversized request). */
-export function fillPaper(wording, paper, messages) {
+/** The job to send (the task's own system text goes with it), or null to use the app's own message. */
+export function fillPaper(wording, paper) {
   const said = fill(wording, paper && paper.use, paper && paper.values, 0);
-  if (!said || said.length > MAX || !wording.safety) return null;
-  return [{ role: 'system', content: wording.safety }, { role: 'user', content: said }];
+  if (!said || said.length > MAX) return null;
+  return [{ role: 'user', content: said }];
 }

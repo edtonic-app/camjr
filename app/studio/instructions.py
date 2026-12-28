@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from app.core import tasks
 from app.studio import notes
 from app.studio.library import Library
 
@@ -425,23 +426,31 @@ def _plain(template: str) -> str:
     return template.replace("{{", "{").replace("}}", "}").strip()
 
 
-PAPER_FIELDS = [
-    ("safety", "Safety rules for practice papers", 8), ("writer", "Writing questions (Mathematics and Science)", 18),
-    ("spec_line", "What each question is asked to be", 3), ("trap_line", "Added to a question built around a common mistake", 2),
-    ("calc_rule", "Added when no calculator is allowed", 2), ("avoid", "Added above the questions already in the paper", 3),
-    ("passage", "Writing the English reading text", 9), ("idea_line", "The starting idea for a reading text", 2),
-    ("shape_1", "English Paper 1: what kind of text", 2), ("shape_2", "English Paper 2: what kind of text", 2),
-    ("reading", "Writing English questions", 16), ("task", "Writing the English writing task", 8),
-    ("solver", "Checking: answering the new questions", 7), ("judge", "Checking: do two answers agree", 4),
-    ("marker", "Marking", 14), ("essay", "Marking the English writing task", 14),
-    ("remark_note", "Added when she asks for a second marking", 2), ("filer", "Filing a mistake into Power Up", 10),
+_JOBS = [
+    ("writer", [("writer", "writing questions", 18), ("spec_line", "What each question is asked to be", 3),
+                ("trap_line", "Added to a question built around a common mistake", 2),
+                ("calc_rule", "Added when no calculator is allowed", 2), ("avoid", "Added above the questions already in the paper", 3)]),
+    ("passage", [("passage", "writing the text", 9), ("idea_line", "The starting idea for a reading text", 2),
+                 ("shape_1", "English Paper 1: what kind of text", 2), ("shape_2", "English Paper 2: what kind of text", 2)]),
+    ("reading", [("reading", "writing the questions", 16)]),
+    ("task", [("task", "writing the task", 8)]),
+    ("solver", [("solver", "answering the new questions", 7)]),
+    ("judge", [("judge", "comparing two answers", 4)]),
+    ("marker", [("marker", "marking", 14), ("remark_note", "Added when she asks for a second marking", 2)]),
+    ("essay", [("essay", "marking the writing", 14)]),
+    ("filer", [("filer", "filing a mistake into Power Up", 10)]),
+    ("game", []),                       # the game's job comes with the request, from the app
 ]
-
+# Each task: first who it is (its whole system text), then its job. Nothing is shared between tasks (28 Dec 2026).
+PAPER_FIELDS = [box for task, jobs in _JOBS for box in
+                [(f"{task}_who", f"{tasks.WHO[task][0]}: who it is, how it behaves, safety", 10)]
+                + [(k, f"{tasks.WHO[task][0]}: {label}" if k == task else label, rows) for k, label, rows in jobs]]
 
 def _paper_defaults() -> dict:
     from app.core import papers
     return {
-        "safety": papers.SAFETY, "writer": _plain(papers.WRITER), "spec_line": _plain(papers.SPEC_LINE),
+        **{f"{k}_who": text for k, (_, text) in tasks.WHO.items()},
+        "writer": _plain(papers.WRITER), "spec_line": _plain(papers.SPEC_LINE),
         "trap_line": _plain(papers.TRAP_LINE), "calc_rule": papers.CALC_RULE, "avoid": _plain(papers.AVOID),
         "passage": _plain(papers.PASSAGE), "idea_line": _plain(papers.IDEA_LINE), "shape_1": papers.SHAPES["1"][1],
         "shape_2": papers.SHAPES["2"][1], "reading": _plain(papers.READING), "task": _plain(papers.TASK),
@@ -471,7 +480,10 @@ def paper_problem(words: dict) -> str:
     for k, label, _ in PAPER_FIELDS:
         if not str(words.get(k) or "").strip():
             return f"“{label}” is empty."
-    return "The safety rules are too short to publish." if len(words["safety"].strip()) < MIN_SAFETY else ""
+    for k, label, _ in PAPER_FIELDS:
+        if k.endswith("_who") and len(words[k].strip()) < MIN_SAFETY:
+            return f"“{label}” is too short to publish."
+    return ""
 
 
 class InstructionsError(Exception):

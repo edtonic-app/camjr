@@ -507,13 +507,24 @@ async function papersPanel() {
   const d = await api("papers");
   if (!d || !$("#papers") || S.lo) return;
   const edit = can("prompts_edit"), ro = edit ? "" : " readonly";
+  // one tab for each task (owner, 28 Dec 2026): a box ending "_who" starts that task's tab
+  const tasks = [];
+  d.fields.forEach((f) => { if (f[0].endsWith("_who")) tasks.push({ name: f[2 - 1].split(":")[0], boxes: [] }); tasks[tasks.length - 1].boxes.push(f); });
   $("#papers").innerHTML = `<div class="card"><div class="bar"><h2>Practice paper instructions</h2>${badge(!d.live ? "draft" : d.changed ? "changed" : "approved", !d.live ? "Not published" : d.changed ? "Changed" : "Published")}<span class="grow"></span>
         ${edit ? `<button class="btn" data-act="save-papers">Save draft</button>` : ""}
         ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-papers">Publish practice paper instructions</button>` : ""}
         ${can("publish") && d.live?.kept > 0 ? `<button class="btn ghost" data-act="undo-part" data-id="papers">Undo last publish</button>` : ""}</div>
       ${liveLine(d.live, d.offline, d.changed)}
-      <p class="small">What writes, checks and marks a practice paper. Words in {braces} are filled in for each request: keep them.</p></div>
-    ${d.fields.map(([key, label, rows]) => `<div class="card">${boxHead(d, key, label)}<textarea data-q="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea></div>`).join("")}`;
+      <p class="small">Each task has its own tab and shares nothing with the others. Its first box is who it is; the rest are its job. Words in {braces} are filled in for each request: keep them.</p>
+      <div class="bar" style="flex-wrap:wrap;gap:6px">${tasks.map((t, i) => `<button class="btn ghost" data-ptab="${i}">${esc(t.name)}${!d.offline && t.boxes.some(([k]) => d.differs.includes(k)) ? " •" : ""}</button>`).join("")}</div></div>
+    ${tasks.map((t, i) => `<div data-pane="${i}">${t.boxes.map(([key, label, rows]) => `<div class="card">${boxHead(d, key, label)}<textarea data-q="${key}" rows="${rows}"${ro}>${esc(d.draft[key])}</textarea></div>`).join("")}</div>`).join("")}`;
+  const show = (n) => {      // every box stays on the page, so Save draft keeps them all
+    S.ptab = n;
+    $$("[data-pane]").forEach((e) => { e.hidden = +e.dataset.pane !== n; });
+    $$("[data-ptab]").forEach((e) => { const on = +e.dataset.ptab === n; e.classList.toggle("gold", on); e.classList.toggle("ghost", !on); });
+  };
+  $$("[data-ptab]").forEach((e) => { e.onclick = () => show(+e.dataset.ptab); });
+  show(S.ptab < tasks.length ? S.ptab : 0);
 }
 async function savePapers() {
   if (!can("prompts_edit")) return true;

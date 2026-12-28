@@ -17,6 +17,8 @@ import threading
 from datetime import date
 from pathlib import Path
 
+from app.core.papers import Ask
+
 PER_DAY = 10
 _ID = re.compile(r"^[a-f0-9]{12,40}$")
 _LOCK = threading.Lock()
@@ -281,7 +283,7 @@ class BadContent(ValueError):
 
 
 def messages(villain: dict) -> list[dict]:
-    return [{"role": "user", "content": f"""Write the words for a three-level game for a 12 to 14 year old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
+    job = f"""Write the words for a three-level game for a 12 to 14 year old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
 The whole game is about ONE mistake that examiners see students make. Every single item must test this mistake and nothing else:
 Topic: {villain.get('topic') or villain.get('lurks')}
 It comes up in: {villain.get('lurks')}
@@ -302,7 +304,9 @@ Reply with JSON only, in exactly this shape:
 {{"lesson": "the one-line rule that beats this mistake, under 120 characters",
 "level1": [{{"ask": "what the six students were answering, under 90 characters", "right": ["...", "..."], "wrong": [{{"text": "...", "why": "..."}}, four of these]}}, three of these],
 "level2": [{{"claims": [{{"text": "...", "true": false, "why": "..."}}, six of these]}}, three of these],
-"level3": [{{"wrote": "what the student wrote, under 200 characters", "before": "...", "after": "...", "accept": ["..."], "why": "..."}}, three of these]}}"""}]
+"level3": [{{"wrote": "what the student wrote, under 200 characters", "before": "...", "after": "...", "accept": ["..."], "why": "..."}}, three of these]}}"""
+    # named as its own task, so the server gives it the game writer's text and nobody else's
+    return [{"role": "user", "content": Ask("game", "{job}", job=job)}]
 
 
 def _text(x, most: int) -> str:

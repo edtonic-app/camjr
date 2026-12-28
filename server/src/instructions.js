@@ -3,6 +3,7 @@
 // topic list or each other. A lesson needs the tutor instructions.
 
 import { LEVELS } from './brief.js';
+import { TASK_WHO } from './tasks.js';
 import { REPORT_EXAMPLE } from './format.js';
 
 // 0.61.0: Mark Hunter's answers, one part per subject so no single row gets too big
@@ -13,8 +14,10 @@ export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'addition
   'marks', 'layout', 'finish_line', 'power_tag', 'power_used', 'power_back', 'power_cracked', 'session_types', 'english_text',
   'purpose', 'report_format', 'report_result', 'example_math', 'example_eng', 'example_sci', 'report_fix'];
 // practice papers (27 Dec 2026): the server fills these in; the app says only which one and with what
-export const PAPER_FIELDS = ['safety', 'writer', 'spec_line', 'trap_line', 'calc_rule', 'avoid', 'passage', 'idea_line', 'shape_1', 'shape_2',
+export const PAPER_FIELDS = ['writer', 'spec_line', 'trap_line', 'calc_rule', 'avoid', 'passage', 'idea_line', 'shape_1', 'shape_2',
   'reading', 'task', 'solver', 'judge', 'marker', 'essay', 'remark_note', 'filer'];
+// each task's own system text: who it is, how it behaves, its safety (28 Dec 2026)
+export const WHO_FIELDS = Object.keys(TASK_WHO).map((k) => `${k}_who`);
 const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
   additions_head: 'the heading for your topic additions', check_wrong_text: 'the check-before-wrong sentence',
   one_new: 'the New question line', one_hint: 'the Hint line', one_dunno: 'the I don\'t know line',
@@ -49,7 +52,12 @@ function papersProblem(body) {
     if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: practice paper box "${k}".`;
     if (body[k].length > MAX_FIELD) return `Too long: practice paper box "${k}".`;
   }
-  return body.safety.trim().length < 200 ? 'The safety rules are too short to publish.' : '';
+  for (const k of WHO_FIELDS) {
+    if (body[k] === undefined) continue;                  // an older Studio: the server's own text is used
+    if (typeof body[k] !== 'string' || body[k].trim().length < 200) return `Too short to publish: practice paper box "${k}".`;
+    if (body[k].length > MAX_FIELD) return `Too long: practice paper box "${k}".`;
+  }
+  return '';
 }
 const MAX_FIELD = 12000;
 const KEEP = 10;                       // earlier publishes kept, so one can be undone
@@ -101,7 +109,7 @@ export function partProblem(part, body) {
 }
 
 const cleanPart = (part, body) => (part === 'papers'
-  ? Object.fromEntries(PAPER_FIELDS.map((k) => [k, body[k].trim()]))
+  ? Object.fromEntries([...PAPER_FIELDS, ...WHO_FIELDS.filter((k) => body[k] !== undefined)].map((k) => [k, body[k].trim()]))
   : part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
   : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
 

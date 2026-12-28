@@ -7,8 +7,8 @@ import { RULES } from './lesson_fixture.mjs';
 test('a practice paper request is filled from the published wording, and only from it', () => {
   const words = { safety: 'SAFE', marker: 'Mark {subject}. {extra} {items} {"json": 1} {unknown}', remark_note: 'NOTE {reason}' };
   const got = fillPaper(words, { use: 'marker', values: { subject: 'Maths', items: ['a {subject}', 'b'], extra: { use: 'remark_note', values: { reason: 'R' } } } });
-  assert.equal(got[0].content, 'SAFE');
-  assert.equal(got[1].content, 'Mark Maths. NOTE R a {subject}\nb {"json": 1} {unknown}');
+  assert.equal(got.length, 1);                                // the task's own system text is added by the server
+  assert.equal(got[0].content, 'Mark Maths. NOTE R a {subject}\nb {"json": 1} {unknown}');
   assert.equal(fillPaper(words, { use: '__proto__', values: {} }), null);
   assert.equal(fillPaper(words, { use: 'solver', values: {} }), null);
 });
