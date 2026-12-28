@@ -30,6 +30,9 @@ FIRST = 5                                                  # she can start as so
 AT_ONCE = {"lite": 1, "standard": 2, "premium": 3}         # questions in one request: a reply has to fit the level's limit
 MARK_AT_ONCE = {"lite": 2, "standard": 4, "premium": 6}
 TRIES = 3
+EASIER_TRIES = 2
+EASIER = {"strand": "Finding information", "topic": "a fact stated plainly in the text", "level": "Recall", "thinking": "", "trap": ""}
+REDO = " Your last try was not accepted: {why} Write a different question that does not have this fault."
 SUBJECT_NAMES = {"MATH": "Mathematics", "SCI": "Science", "ENG": "English"}
 NAMES = {"MATH": "Maths", "SCI": "Science", "ENG": "English"}
 _LOCK = threading.RLock()
@@ -506,13 +509,16 @@ def _written(raw: dict, spec: list[dict], english: bool = False) -> list[dict | 
     return out
 
 
-def _keep(paths, p: dict, good: list) -> None:
+def _keep(paths, p: dict, good: list, easier: dict) -> None:
     def fn(x):
         if x["status"] != "sitting":        # handed in while this was being written
             raise Stopped()
         for i, q in good:
             x["questions"][i] = q
-    p["questions"] = change(paths, p["key"], p["id"], fn)["questions"]
+            if i in easier:
+                x["slots"][i] = easier[i]
+    got = change(paths, p["key"], p["id"], fn)
+    p["questions"], p["slots"] = got["questions"], got["slots"]
 
 
 def _note(paths, p: dict, why: list) -> None:
@@ -534,13 +540,18 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
         todo.remove(i)
     if not todo:
         return
-    for attempt in range(TRIES):
-        spec = [p["slots"][i] for i in todo]
+    why_not = {}            # position -> what was wrong with the last try, so the writer can put it right
+    easier = {}             # English only: the plainer specification used after TRIES, so a paper does not stick
+    for attempt in range(TRIES + (EASIER_TRIES if english else 0)):
+        if attempt == TRIES:
+            easier = {i: {**p["slots"][i], **EASIER} for i in todo}
+            why_not = {}
+        spec = [easier.get(i) or p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
-                     diagram=" With a diagram." if s["diagram"] else " No diagram.", gap=" " if s["trap"] else "",
+                     diagram=(" With a diagram." if s["diagram"] else " No diagram.") + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
                      trap=Ask("trap_line", TRAP_LINE, trap=s["trap"]) if s["trap"] else "")
-                 for n, s in enumerate(spec, start=1)]
+                 for n, (i, s) in enumerate(zip(todo, spec), start=1)]
         have = [q["text"][:160] for q in p["questions"] if q]
         avoid = Ask("avoid", AVOID, list="\n".join(f"- {t}" for t in have[-25:])) if have else ""
         try:
@@ -551,19 +562,11 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             drafts = _written(_ask(send, paths, p, asked, sleep), spec, english)
             _note(paths, p, ["not in the shape asked for" for d in drafts if not d])
             # written again if its picture is missing or its grid has no numbers; the last try stands, so a paper can never stall on this
-            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt == TRIES - 1
+            good = [(i, q) for i, q in zip(todo, drafts) if q and (attempt >= TRIES - 1
                     or not (bare_grid(q["text"], q["svg"]) or no_picture(q["text"], q["svg"])))]
             _note(paths, p, ["picture missing or without numbers" for i, q in zip(todo, drafts) if q and (i, q) not in good])
             if not good:
                 continue
-            if english and attempt == TRIES - 1:
-                # Reading questions often have more than one fair wording of the answer, and are marked from the scheme:
-                # the last try stands, so the paper can never stall on its checker (owner's English paper, 28 Dec).
-                _keep(paths, p, good)
-                todo = [i for i in todo if not p["questions"][i]]
-                if not todo:
-                    return
-                break
             shown = "\n\n".join(f"{n}. {q['text']}" + (f"\n(Answer in: {q['unit']})" if q["unit"] else "")
                                 + (f"\nDiagram (SVG): {q['svg']}" if q["svg"] else "") for n, (_, q) in enumerate(good, start=1))
             solved = _ask(send, paths, p, Ask("solver", SOLVER, subject=subject, calc=calc, questions=shown,
@@ -573,7 +576,8 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
             passed, unsure = [], []
             for (i, q), a in zip(good, solved):
                 if not isinstance(a, dict) or str(a.get("problem") or "").strip():
-                    _note(paths, p, ["checker: " + str(a.get("problem") if isinstance(a, dict) else "no reply")])
+                    why_not[i] = str(a.get("problem") if isinstance(a, dict) else "no reply")[:250]
+                    _note(paths, p, ["checker: " + why_not[i]])
                     continue
                 (passed if agrees(q["answer"], a.get("answer", "")) else unsure).append((i, q, str(a.get("answer", ""))))
             if unsure:
@@ -581,11 +585,14 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                     f"{n}. Question: {q['text']}\nA: {q['answer']}\nB: {b}" for n, (_, q, b) in enumerate(unsure, start=1))), sleep).get("same")
                 if isinstance(same, list) and len(same) == len(unsure):
                     passed += [u for u, ok in zip(unsure, same) if ok is True]
+                    for (i, _, b), ok in zip(unsure, same):
+                        if ok is not True:
+                            why_not[i] = f"the checker answered it differently: {b[:200]}"
         except BadReply as exc:
             _note(paths, p, [f"reply could not be read: {exc}"])
             continue
         if passed:
-            _keep(paths, p, [(i, q) for i, q, _ in passed])
+            _keep(paths, p, [(i, q) for i, q, _ in passed], easier)
             todo = [i for i in todo if not p["questions"][i]]
         if not todo:
             return
