@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from xml.etree import ElementTree
 
 from app.core import paper_drawings
 
@@ -318,6 +319,18 @@ def _ask(send, paths, p: dict, prompt: str, sleep=time.sleep) -> dict:
     raise BadReply("the server stayed busy")
 
 
+def _one_of_each(tag: re.Match) -> str:
+    """Drops a repeated attribute (the first stands): one is enough to stop the whole picture showing."""
+    seen = set()
+
+    def keep(a):
+        if a.group(1) in seen:
+            return ""
+        seen.add(a.group(1))
+        return a.group(0)
+    return re.sub(r"""\s+([\w:.-]+)\s*=\s*(?:"[^"]*"|'[^']*')""", keep, tag.group(0))
+
+
 def clean_svg(svg) -> str:
     """A diagram is shown as a picture (an <img>), where scripts cannot run. Anything that reaches outside is dropped too."""
     s = str(svg or "").strip()
@@ -327,6 +340,11 @@ def clean_svg(svg) -> str:
         return ""
     if "xmlns=" not in s:
         s = s.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+    s = re.sub(r"""<[A-Za-z](?:"[^"]*"|'[^']*'|[^'">])*>""", _one_of_each, s)
+    try:
+        ElementTree.fromstring(s)     # a picture that does not parse shows as a broken image (owner's science paper, 28 Dec)
+    except ElementTree.ParseError:
+        return ""
     return s
 
 

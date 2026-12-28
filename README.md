@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 ## Version history
 
 - **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
+- **0.71.5** - Practice papers: a diagram with a repeated attribute is repaired, and one that cannot be read is written again instead of showing broken. Learner app only.
 - **0.71.4** - Practice papers: diagrams with arrow heads are no longer dropped; a question that points at a missing picture is written again. Learner app only.
 - **0.71.3** - Practice papers: graph or grid diagrams without numbers are written again; writer and checker starting text asks for clear labels and one reading. Learner app only.
 - **0.71.2** - Website: practice papers are saved at each step and Hand in is answered at once. Learner app only.

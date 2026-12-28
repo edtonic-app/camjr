@@ -49,3 +49,10 @@ def test_a_picture_may_point_at_its_own_arrow_heads():
     assert papers.clean_svg(ok)
     assert not papers.clean_svg('<svg><rect fill="url(http://x.test/a)"/></svg>')
     assert not papers.clean_svg("<svg><rect style=\"fill:url('//x.test/a')\"/></svg>")
+
+
+def test_a_picture_that_would_show_broken_is_repaired_or_dropped():
+    twice = papers.clean_svg('<svg><text x="1" y="2" x="3">A</text></svg>')
+    assert 'x="1"' in twice and 'x="3"' not in twice
+    assert papers.clean_svg("<svg><text>salt & water</text></svg>") == ""
+    assert papers.clean_svg("<svg><g></svg>") == ""
