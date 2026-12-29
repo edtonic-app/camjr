@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Miniflare } from 'miniflare';
 import { RULES, lesson } from './lesson_fixture.mjs';
+import { PIECES } from '../src/pieces.js';
 import { fakeDrive } from './fake_drive.mjs';
 
 const drive = fakeDrive();
@@ -1888,4 +1889,35 @@ test('practice papers and the report correction use what Studio published', asyn
   assert.equal(sent.at(-1).content, 'JUDGE ITEMS');
   assert.equal((await ask({})).at(-1).content, 'APP-TEXT');               // an older app, or anything else
   assert.equal((await admin('instructions/undo', 'POST', { part: 'papers' })).data.live, 0);
+});
+
+test('shared pieces and a task page: published part by part, used only when complete, repeats refused, undo goes back', async () => {
+  const put = (part, body) => admin('instructions', 'PUT', { part, body });
+  const ids = Object.entries(PIECES).filter(([, x]) => x.tasks.includes('solver'));
+  assert.equal((await put('page_solver', { who: 'PAGE-SOLVER-WORDS', job: 'JOB' })).status, 200);
+  for (const [id, x] of ids) assert.equal((await put(`piece_${id}`, { text: `SHARED-${id}`, tasks: x.tasks })).status, 200);
+  const status = (await admin('instructions')).data;
+  assert.equal(status.piece_age.version, 1);
+  assert.equal(status.page_solver.body.who, 'PAGE-SOLVER-WORDS');
+  const line = 'This exact line is deliberately said in two different places here.';
+  assert.equal((await put('piece_age', { text: line, tasks: PIECES.age.tasks })).status, 200);
+  const twice = await put('page_solver', { who: line, job: 'JOB' });
+  assert.equal(twice.status, 400);
+  // the call itself: pieces and page as the instructions, the page's job box as the message
+  await publish();
+  const c = await child('PP2');
+  const { PAPER_FIELDS } = await import('../src/instructions.js');
+  const words = Object.fromEntries(PAPER_FIELDS.map((k) => [k, `BOX ${k}`]));
+  assert.equal((await put('papers', words)).status, 200);
+  assert.equal((await put('page_solver', { who: 'PAGE-SOLVER-WORDS', job: 'PAGE-JOB {items}' })).status, 200);
+  const r = await call('/v1/chat', { method: 'POST', token: c.data.token, body: { level: 'standard', subject: 'MATH',
+    messages: [{ role: 'user', content: 'APP-TEXT' }], paper: { use: 'solver', values: { items: 'ITEMS' } } } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const [system, message] = ai.calls.at(-1).body.messages;
+  assert.ok(system.content.startsWith('SHARED-age'), system.content);
+  assert.ok(system.content.endsWith('PAGE-SOLVER-WORDS'));
+  assert.equal(message.content, 'PAGE-JOB ITEMS');
+  await admin('instructions/undo', 'POST', { part: 'papers' });
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'page_solver' })).status, 200);
+  assert.equal((await admin('instructions')).data.page_solver, undefined);
 });

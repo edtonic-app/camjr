@@ -5,10 +5,12 @@
 import { LEVELS } from './brief.js';
 import { TASK_WHO, TASK_GENERAL } from './tasks.js';
 import { REPORT_EXAMPLE } from './format.js';
+import * as pieces from './pieces.js';
 
 // 0.61.0: Mark Hunter's answers, one part per subject so no single row gets too big
 export const MARKHUNTER_PARTS = ['markhunter_math', 'markhunter_eng', 'markhunter_sci'];
-export const PARTS = ['general', 'rules', 'persona', 'pictures', 'villains', 'blueprints', 'papers', ...MARKHUNTER_PARTS];
+export const PARTS = ['general', 'rules', 'persona', 'pictures', 'villains', 'blueprints', 'papers', ...MARKHUNTER_PARTS,
+  ...pieces.PIECE_PARTS, ...pieces.PAGE_PARTS];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report',
   'marks', 'layout', 'finish_line', 'power_tag', 'power_used', 'power_back', 'power_cracked', 'session_types', 'english_text',
@@ -96,6 +98,7 @@ export function partProblem(part, body) {
     return ok ? '' : 'The list of villains is not right.';
   }
   if (part === 'papers') return papersProblem(body);
+  if (pieces.isPart(part)) return pieces.problem(part, body);
   if (part === 'general') {
     if (typeof body.general !== 'string' || body.general.trim().length < 200) return 'The General text is too short to publish.';
     return body.general.length > MAX_FIELD ? 'The General text is too long.' : '';
@@ -124,7 +127,8 @@ export function partProblem(part, body) {
   return '';
 }
 
-const cleanPart = (part, body) => (part === 'papers'
+const cleanPart = (part, body) => (pieces.isPart(part) ? pieces.clean(part, body)
+  : part === 'papers'
   ? Object.fromEntries([...PAPER_FIELDS, ...WHO_FIELDS.filter((k) => body[k] !== undefined)].map((k) => [k, body[k].trim()]))
   : part === 'general' ? { general: body.general.trim() }
   : part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
@@ -168,16 +172,23 @@ export async function publishedParts(db, codes) {
     const row = await db.prepare('SELECT body FROM topic_notes WHERE lo_code = ?').bind(c).first();
     if (row) topics[c] = JSON.parse(row.body);
   }
-  return { rules: rules.body, persona: persona ? persona.body : null, topics, general: await general(db) };
+  return { rules: rules.body, persona: persona ? persona.body : null, topics, general: await general(db), pieces: await pieces.live(db) };
 }
 
 export const kept = async (db, part) => (await db.prepare('SELECT COUNT(*) AS n FROM instruction_part WHERE part = ?').bind(part).first()).n;
 
 export async function status(db) {
   const out = {};
-  for (const part of PARTS) {
+  for (const part of PARTS.filter((x) => !pieces.isPart(x))) {
     const have = await latest(db, part);
     out[part] = have ? { ...have, kept: await kept(db, part) } : null;
+  }
+  // shared pieces and task pages: one query for all of them (a Worker may only make so many)
+  const shared = await db.prepare(`SELECT part, version, published_at, body,
+      (SELECT COUNT(*) FROM instruction_part k WHERE k.part = p.part) AS kept FROM instruction_part p
+    WHERE version = (SELECT MAX(version) FROM instruction_part m WHERE m.part = p.part)`).all();
+  for (const row of shared.results.filter((r) => pieces.isPart(r.part))) {
+    out[row.part] = { version: row.version, published_at: row.published_at, body: JSON.parse(row.body), kept: row.kept };
   }
   const rows = await db.prepare('SELECT lo_code, mark, published_at FROM topic_notes').all();
   out.topics = Object.fromEntries(rows.results.map((r) => [r.lo_code, { mark: r.mark, published_at: r.published_at }]));

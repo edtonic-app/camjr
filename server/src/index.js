@@ -23,6 +23,7 @@
 
 import { fillPaper } from './papers.js';
 import { TASK_WHO } from './tasks.js';
+import * as pieces from './pieces.js';
 import { BriefError, lessonBrief, cleanRequest, lessonProblem, topicOnly } from './brief.js';
 import * as instructions from './instructions.js';
 import { studioRoutes, studioUser, studioMember, studioToken, need } from './studio.js';
@@ -745,9 +746,13 @@ async function chat(request, env, lessonHook = null) {
   const task = lessonHook ? '' : taskNamed(body);
   let filled = null;
   let published = null;
+  let set = null;                 // shared pieces and this task's page, once all of them are published
   if (task && env.LESSONS) {
     const live = await instructions.latest(env.LESSONS, 'papers');
-    if (live) { published = live.body; filled = fillPaper(published, body.paper); }
+    if (live) published = live.body;
+    set = pieces.assemble(await pieces.live(env.LESSONS), task);
+    // a page's own job box takes the place of the box published with the practice papers
+    if (published) filled = fillPaper(set && set.page.job ? { ...published, [task]: set.page.job } : published, body.paper);
   }
 
   // 0.23.0: which lesson a message belongs to, so the learner sees one charge for each lesson
@@ -792,7 +797,8 @@ async function chat(request, env, lessonHook = null) {
     sent = oneMessages(one, body.messages, model);
   } else if (task) {
     prompt = task;
-    const system = `${await instructions.general(env.LESSONS)}\n\n${(published && published[`${task}_who`]) || TASK_WHO[task]}`
+    const system = (set ? [...pieces.words(set), set.page.who].join('\n\n')
+      : `${await instructions.general(env.LESSONS)}\n\n${(published && published[`${task}_who`]) || TASK_WHO[task]}`)
       + (task === 'marker' || task === 'essay' ? `\n\n${CARE_LINE}` : '');
     sent = [{ role: 'system', content: system }, ...(filled || body.messages.filter((m) => m && m.role !== 'system'))];
   } else {
@@ -1134,7 +1140,8 @@ async function lessonAdmin(request, env, path) {
   if (path === '/v1/admin/lessons/instructions' && m === 'PUT') {
     const body = await readJson(request);
     const part = String(body.part || '');
-    const problem = instructions.partProblem(part, body.body);
+    const problem = instructions.partProblem(part, body.body)
+      || (pieces.isPart(part) ? pieces.repeatProblem(await pieces.live(db), part, body.body) : '');
     if (problem) throw new HttpError(400, 'bad_part', problem);
     return reply({ ok: true, part, version: await instructions.publishPart(db, part, body.body, now()) });
   }
