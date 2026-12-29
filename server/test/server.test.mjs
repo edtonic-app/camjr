@@ -1914,10 +1914,10 @@ test('shared pieces and a task page: published part by part, used only when comp
     messages: [{ role: 'user', content: 'APP-TEXT' }], paper: { use: 'solver', values: { items: 'ITEMS' } } } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const [system, message] = ai.calls.at(-1).body.messages;
-  assert.ok(system.content.startsWith('SHARED-age'), system.content);
+  assert.ok(system.content.startsWith(line), system.content);
   assert.ok(system.content.endsWith('PAGE-SOLVER-WORDS'));
   assert.equal(message.content, 'PAGE-JOB ITEMS');
   await admin('instructions/undo', 'POST', { part: 'papers' });
   assert.equal((await admin('instructions/undo', 'POST', { part: 'page_solver' })).status, 200);
-  assert.equal((await admin('instructions')).data.page_solver, undefined);
+  assert.equal((await admin('instructions')).data.page_solver.body.job, 'JOB');         // back to the one before
 });
