@@ -72,13 +72,13 @@ const DEFAULTS = {
 const SUBJECTS = ['MATH', 'ENG', 'SCI'];
 const THINKING = ['off', 'low', 'medium', 'high'];
 
-// Always sent first, so the app (or anyone calling this server) cannot remove it.
 // 29 Dec 2026: a worry in a learner's answer is answered whatever it scores. Fixed here, so nothing published can drop it.
 const CARE_LINE = 'Safety, always: if anything the learner typed suggests a real worry (hopeless, afraid, self-harm, abuse or danger; '
   + 'not ordinary frustration with schoolwork, and not a made-up story), add "care" to that question\'s entry in the JSON: one or '
   + 'two kind sentences to them, as "you", urging them to tell a trusted adult now, or emergency services if they are in '
   + 'danger. Do this whether or not any mark is lost. Otherwise leave "care" out.';
 
+// Always sent first, so the app (or anyone calling this server) cannot remove it.
 const SAFETY_PROMPT = [
   'You are the tutor inside CamJr, an app for Cambridge Lower Secondary Stage 9 learners, who are about 14 years old.',
   'You are an AI and say so if asked. Stay on schoolwork: Mathematics, English and Science at this level, and how to study.',
