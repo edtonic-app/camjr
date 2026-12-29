@@ -51,13 +51,14 @@ def studio(lib, tmp_path):
 
 def test_studio_and_server_name_the_same_fields():
     listed = re.search(r"RULE_FIELDS = \[(.*?)\];", SERVER.read_text(encoding="utf-8"), re.S)[1]
-    assert set(re.findall(r"'(\w+)'", listed)) == {k for k, _, _ in instructions.FIELDS} == set(instructions.DEFAULTS)
+    own = re.search(r"OWN_FIELDS = \[(.*?)\];", SERVER.read_text(encoding="utf-8"), re.S)[1]
+    assert set(re.findall(r"'(\w+)'", listed + own)) == {k for k, _, _ in instructions.FIELDS} == set(instructions.DEFAULTS)
     assert instructions.problem({**instructions.DEFAULTS, "check_wrong": False}) == ""
 
 
 def test_publishing_the_instructions_asks_about_the_safety_rules_and_refuses_empty_ones(studio):
     first = studio.do_publish_instructions()
-    assert first["first"] and "14 years old" in first["confirm_safety"] and not studio.client.parts
+    assert first["first"] and "You are the tutor" in first["confirm_safety"] and not studio.client.parts
     assert studio.do_publish_instructions(safety_confirmed=True) == {"version": 1}
     assert studio.do_publish_instructions() == {"version": 2}, "unchanged safety rules are not asked about again"
     studio.do_save_instructions({"safety": studio.do_instructions()["draft"]["safety"] + "\n- One more.", "check_wrong": True})

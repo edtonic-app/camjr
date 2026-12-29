@@ -175,6 +175,7 @@ unzipped 0.1.0 source folder:
 ## Version history
 
 - **0.70.0** - Marks decision: lessons keep no marks or scores; answers are complete / part there / not yet. Levels count complete answers without help. Practice papers alone give marks, with a warning. Learner app only.
+- **0.73.0** - Every AI call gets the General text and then its own task's page; lessons, Power Up lessons and reports are separate. Studio has a sub-menu under Prompt Engineering. Server, learner app and Studio.
 - **0.72.2** - A question whose picture was missing is told so, and its last try is asked for without a diagram. Learner app and website.
 - **0.72.1** - English reading questions are spread over the paragraphs in order, and a repeat of an earlier question is written again. Learner app and website.
 - **0.72.0** - One complete system text per AI task (app/core/tasks.py): nothing is shared between tasks. Studio shows a tab for each. Server, learner app and Studio.

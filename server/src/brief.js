@@ -182,19 +182,29 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
   const r = parts.rules;
   const persona = String((parts.persona || {}).text || '').trim();
   const english = req.subject === 'ENG';
+  // Exactly one of three prompts (owner, 29 Dec 2026). "uses_general" is set by a Studio that has the General page.
+  const kind = turn.reporting ? 'report' : req.powerUp ? 'powerup' : 'lesson';
+  const general = r.uses_general ? String(parts.general || '') : '';
+  const own = (k) => String(r[k] || '').trim();
+  const reportAlone = kind === 'report' && !!own('report_who');   // the report writer is not also told how to teach
+  // a Power Up lesson has its own copy of every box; one an older Studio never sent falls back to the lesson's
+  const box = (k) => (kind === 'powerup' && typeof r[`power_${k}`] === 'string' ? r[`power_${k}`] : said(r, k));
+  const voice = kind === 'powerup' && typeof r.power_persona === 'string' ? r.power_persona.trim() : persona;
 
   // 1 safety, 2 teaching rules, 3 persona, 4 screen layout and English rules
-  const same = [r.safety, tagged('teaching', [r.teaching, ...(r.check_wrong ? [r.check_wrong_text] : [])]),
-    ...(persona ? [tagged('persona', [persona])] : []), said(r, 'marks'), said(r, 'layout'),
-    ...(english ? [tagged('english', [r.english])] : [])].filter(Boolean).join('\n\n');
+  const same = (reportAlone ? [general, r.report_who] : [general, box('safety'),
+    tagged('teaching', [box('teaching'), ...(r.check_wrong && !(kind === 'powerup' && typeof r.power_teaching === 'string') ? [r.check_wrong_text] : [])]),
+    ...(voice ? [tagged('persona', [voice])] : []), box('marks'), box('layout'),
+    ...(english ? [tagged('english', [box('english')])] : [])]).filter(Boolean).join('\n\n');
 
   // 5 the topic. In Power Up the levels are left out.
   const topic = [tagged('topic', [`Subject: Cambridge Lower Secondary Stage 9 ${SUBJECT_NAMES[req.subject]}`,
     ...objectiveLines(objs, req)])];
-  if (!req.powerUp) topic.push(tagged('levels', [r.levels]));
+  if (!req.powerUp && !reportAlone) topic.push(tagged('levels', [r.levels]));
   for (const o of objs) {
     const t = (parts.topics || {})[o.lo_code] || {};
-    if (!req.powerUp) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}. ${said(r, 'finish_line')}`);
+    if (!req.powerUp && !reportAlone) topic.push(`Highest level for ${o.lo_code}: ${LEVELS.includes(t.top) ? t.top : DEFAULT_TOP}. ${said(r, 'finish_line')}`);
+    if (reportAlone) continue;                  // lesson notes are for teaching
     const notes = String(t.notes || '').trim();
     if (notes) topic.push(notes);
     if (String(t.add || '').trim()) topic.push(tagged('owner_additions', [r.additions_head, String(t.add).trim()]));
@@ -209,7 +219,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
     ...(prereq.length ? ['Needed before this:', ...prereq] : []),
     ...evidenceLines(req),
     ...(english ? englishLines(spec) : [])])];
-  if (req.powerUp) child.push(tagged('power_up', [r.power_up, said(r, 'power_tag'), ...powerUpFacts(req.powerUp, r)]));
+  if (req.powerUp) child.push(tagged('power_up', [...(reportAlone ? [] : [r.power_up, said(r, 'power_tag')]), ...powerUpFacts(req.powerUp, r)]));
 
   // 8 after the chat: the report instructions, or the line for the button just pressed
   let note = '';
@@ -219,7 +229,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
     const line = { new: r.one_new, hint: r.one_hint, dunno: r.one_dunno, wrong: r.one_wrong }[turn.pressed];
     note = line || (turn.stuck ? r.one_stuck : '');
   }
-  return { blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '',
+  return { kind, blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '',
     fix: said(r, 'report_fix') };
 }
 

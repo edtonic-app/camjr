@@ -1008,7 +1008,7 @@ test('lessons: English gets its rules, text settings and room for a full passage
 });
 
 test('each task gets its own system text and never the tutor\'s rules', async () => {
-  const { TASK_WHO } = await import('../src/tasks.js');
+  const { TASK_WHO, TASK_GENERAL } = await import('../src/tasks.js');
   const a = await child('LS7P');
   const ask = async (extra) => {
     const r = await call('/v1/chat', { method: 'POST', token: a.data.token, body: { level: 'lite', subject: 'ENG', messages: [{ role: 'system', content: 'SNEAK' }, { role: 'user', content: 'x' }], ...extra } });
@@ -1017,13 +1017,32 @@ test('each task gets its own system text and never the tutor\'s rules', async ()
   };
   for (const use of Object.keys(TASK_WHO)) {
     const body = await ask({ paper: { use, values: {} } });
-    assert.equal(body.messages[0].content, TASK_WHO[use], use);
+    assert.equal(body.messages[0].content, `${TASK_GENERAL}\n\n${TASK_WHO[use]}`, use);
     assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['x'], use);
     assert.equal(body.max_tokens, 4000);
   }
-  for (const extra of [{}, { paper: { use: 'nothing-we-know', values: {} } }]) {
-    assert.match((await ask(extra)).messages[0].content, /Coach rather/);
-  }
+  assert.match((await ask({})).messages[0].content, /Coach rather/);        // only an app that names no task
+  const unknown = await call('/v1/chat', { method: 'POST', token: a.data.token,
+    body: { level: 'lite', subject: 'ENG', messages: [{ role: 'user', content: 'x' }], paper: { use: 'nothing-we-know', values: {} } } });
+  assert.equal(unknown.data.error, 'unknown_task');
+});
+
+test('lessons: tutoring, Power Up and the report each get their own prompt (29 Dec)', async () => {
+  await publish();
+  const a = await child('LS9P');
+  const power = { kind: 'reading', stage: 'spotted', description: 'misreads tone', passage: 'P', question: 'Q?', answer: 'aloof' };
+  // published by an older Studio: exactly as before
+  assert.ok(!system(await a.send({})).includes('You work for CamJr'));
+  assert.equal((await admin('instructions', 'PUT', { part: 'rules',
+    body: { ...RULES, uses_general: true, power_teaching: 'POWER-TEACHING', report_who: 'REPORT-WRITER' } })).status, 200);
+  const lesson = system(await a.send({}));
+  assert.ok(lesson.startsWith('You work for CamJr') && !lesson.includes('POWER-TEACHING') && !lesson.includes('REPORT-WRITER'));
+  const up = system(await a.send({ power_up: power }));
+  assert.ok(up.startsWith('You work for CamJr') && up.includes('POWER-TEACHING') && !up.includes(RULES.teaching));
+  const report = system(await a.send({ messages: followed('END SESSION') }));
+  assert.ok(report.startsWith('You work for CamJr') && report.includes('REPORT-WRITER'));
+  for (const not of [RULES.teaching, RULES.safety, '<teaching>']) assert.ok(!report.includes(not), not);
+  await admin('instructions/undo', 'POST', { part: 'rules' });
 });
 
 test('lessons: a Power Up lesson has the mistake and its mark rule, and no levels', async () => {
@@ -1858,7 +1877,11 @@ test('practice papers and the report correction use what Studio published', asyn
   const words = { ...Object.fromEntries(PAPER_FIELDS.map((k) => [k, `BOX ${k}`])), judge_who: 'WHO-JUDGE '.repeat(30), judge: 'JUDGE {items}' };
   assert.equal((await admin('instructions', 'PUT', { part: 'papers', body: words })).status, 200);
   const sent = await ask({ paper });
-  assert.ok(sent[0].content.startsWith('WHO-JUDGE'));
+  const { TASK_GENERAL } = await import('../src/tasks.js');
+  assert.ok(sent[0].content.startsWith(`${TASK_GENERAL}\n\nWHO-JUDGE`));
+  assert.equal((await admin('instructions', 'PUT', { part: 'general', body: { general: 'MY-GENERAL '.repeat(30) } })).status, 200);
+  assert.ok((await ask({ paper }))[0].content.startsWith('MY-GENERAL'));
+  assert.equal((await admin('instructions/undo', 'POST', { part: 'general' })).data.live, 0);
   assert.equal(sent.at(-1).content, 'JUDGE ITEMS');
   assert.equal((await ask({})).at(-1).content, 'APP-TEXT');               // an older app, or anything else
   assert.equal((await admin('instructions/undo', 'POST', { part: 'papers' })).data.live, 0);

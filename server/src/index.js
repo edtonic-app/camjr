@@ -706,6 +706,14 @@ function chargeFor(costUsd, settings) {
   return settings.test_price_paise;
 }
 
+/** The task a request names, '' when it names none. A name the server does not know is refused, never guessed at. */
+function taskNamed(body) {
+  if (body.paper === undefined || body.paper === null) return '';
+  const use = String(body.paper.use);
+  if (!Object.hasOwn(TASK_WHO, use)) throw new HttpError(400, 'unknown_task', 'This version of CamJr asked for something the server does not know. Please update CamJr.');
+  return use;
+}
+
 async function chat(request, env, lessonHook = null) {
   const watch = stopwatch();
   const acc = await accountFromRequest(request, env);
@@ -728,7 +736,7 @@ async function chat(request, env, lessonHook = null) {
   watch.mark('lesson');
   // A practice paper's request: the server fills in Studio's published wording. Until some is published, or for an app
   // that does not name one, the app's own messages are used.
-  const task = !lessonHook && body.paper && Object.hasOwn(TASK_WHO, String(body.paper.use)) ? String(body.paper.use) : '';
+  const task = lessonHook ? '' : taskNamed(body);
   let filled = null;
   let published = null;
   if (task && env.LESSONS) {
@@ -768,15 +776,22 @@ async function chat(request, env, lessonHook = null) {
     ]);
   };
 
-  // Each task (write, check, mark, ...) has its own complete system text: who it is, how it behaves, its safety.
-  // Nothing is shared between tasks, and the tutor's rules never reach one (owner, 28 Dec 2026). A request that
-  // names no task we know (the app's other messages, older apps) is the tutor talking, as before.
-  let sent;
-  if (one) sent = oneMessages(one, body.messages, model);
-  else if (task) {
-    sent = [{ role: 'system', content: (published && published[`${task}_who`]) || TASK_WHO[task] },
-      ...(filled || body.messages.filter((m) => m && m.role !== 'system'))];
-  } else sent = [{ role: 'system', content: SAFETY_PROMPT }, ...body.messages];
+  // WHICH PROMPT: exactly one, and it is named in the reply as "prompt".
+  //   /v1/lesson            lesson | powerup | report   (brief.js chooses, from the request)
+  //   /v1/chat with a task  that task's own prompt      (General, then the task's text, then its job)
+  //   /v1/chat with none    old-app                     (apps older than 0.72 only)
+  let sent, prompt;
+  if (one) {
+    prompt = one.kind;
+    sent = oneMessages(one, body.messages, model);
+  } else if (task) {
+    prompt = task;
+    const system = `${await instructions.general(env.LESSONS)}\n\n${(published && published[`${task}_who`]) || TASK_WHO[task]}`;
+    sent = [{ role: 'system', content: system }, ...(filled || body.messages.filter((m) => m && m.role !== 'system'))];
+  } else {
+    prompt = 'old-app';
+    sent = [{ role: 'system', content: SAFETY_PROMPT }, ...body.messages];
+  }
 
   const asked = Math.min(Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? body.max_tokens : level.max_tokens, level.max_tokens);
   const maxTokens = lessonHook && isReport(body) ? Math.max(level.max_tokens, REPORT_MAX_TOKENS)
@@ -845,6 +860,7 @@ async function chat(request, env, lessonHook = null) {
     timing: watch.result(),
     reply: (choice.message && choice.message.content) || '',
     finish: choice.finish_reason || null,
+    prompt,
     charge_paise: charge,
     balance_paise: after.balance,
     ai_ms: aiMs,
@@ -966,7 +982,7 @@ async function studioPreview(request) {
   try {
     const req = cleanRequest({ subject: o.subject, lo_codes: [o.lo_code], session_type: body.session_type,
       session_ref: 'studio-test', snapshot: body.snapshot });
-    const parts = { rules: given.rules, persona: given.persona, topics: { [o.lo_code]: given.topic || {} } };
+    const parts = { rules: given.rules, persona: given.persona, general: String(given.general || ''), topics: { [o.lo_code]: given.topic || {} } };
     const brief = (r, turn) => lessonBrief({ [o.lo_code]: o }, r, parts, turn);
     const text = oneText(brief(req, {}));
     // everything else that can be added during a lesson, so nothing sent is left unseen
@@ -978,8 +994,8 @@ async function studioPreview(request) {
       ["When \"I don't know this\" is sent", brief(req, { pressed: 'dunno' }).note],
       ['When Something is wrong is pressed', brief(req, { pressed: 'wrong' }).note],
       ['From the second message on one question', brief(req, { stuck: true }).note],
-      ['In a Power Up lesson', brief(power, {}).blocks[2]],
-      ['When the report is written', brief({ ...req, reportVersion: 2 }, { reporting: true }).note],
+      ['In a Power Up lesson (the whole prompt)', oneText(brief(power, {}))],
+      ['When the report is written (the whole prompt)', `${oneText(brief({ ...req, reportVersion: 2 }, { reporting: true }))}\n\n${brief({ ...req, reportVersion: 2 }, { reporting: true }).note}`],
       ['When the app rejects a report', brief(req, {}).fix],
     ];
     const later = after.map(([head, body]) => `========== ${head} ==========\n${body}`).join('\n\n');

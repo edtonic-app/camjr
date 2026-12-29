@@ -3,12 +3,12 @@
 // topic list or each other. A lesson needs the tutor instructions.
 
 import { LEVELS } from './brief.js';
-import { TASK_WHO } from './tasks.js';
+import { TASK_WHO, TASK_GENERAL } from './tasks.js';
 import { REPORT_EXAMPLE } from './format.js';
 
 // 0.61.0: Mark Hunter's answers, one part per subject so no single row gets too big
 export const MARKHUNTER_PARTS = ['markhunter_math', 'markhunter_eng', 'markhunter_sci'];
-export const PARTS = ['rules', 'persona', 'pictures', 'villains', 'blueprints', 'papers', ...MARKHUNTER_PARTS];
+export const PARTS = ['general', 'rules', 'persona', 'pictures', 'villains', 'blueprints', 'papers', ...MARKHUNTER_PARTS];
 export const RULE_FIELDS = ['safety', 'teaching', 'levels', 'english', 'additions_head', 'check_wrong_text',
   'one_new', 'one_hint', 'one_dunno', 'one_wrong', 'one_stuck', 'power_up', 'report',
   'marks', 'layout', 'finish_line', 'power_tag', 'power_used', 'power_back', 'power_cracked', 'session_types', 'english_text',
@@ -18,7 +18,12 @@ export const PAPER_FIELDS = ['writer', 'spec_line', 'trap_line', 'calc_rule', 'a
   'reading', 'task', 'solver', 'judge', 'marker', 'essay', 'remark_note', 'filer'];
 // each task's own system text: who it is, how it behaves, its safety (28 Dec 2026)
 export const WHO_FIELDS = Object.keys(TASK_WHO).map((k) => `${k}_who`);
-const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
+// 29 Dec 2026: Power Up lessons and lesson reports have their own text. An older Studio does not send these.
+export const OWN_FIELDS = ['power_safety', 'power_teaching', 'power_marks', 'power_layout', 'power_english', 'power_persona',
+  'report_who'];
+const FIELD_NAMES = { power_safety: 'the Power Up safety rules', power_teaching: 'the Power Up teaching rules',
+  power_marks: 'the Power Up marks rule', power_layout: 'the Power Up screen layout', power_english: 'the Power Up English rules',
+  power_persona: 'the Power Up voice', report_who: 'the report writer', safety: 'the safety rules', teaching: 'the teaching rules', levels: 'the levels', english: 'the English rules',
   additions_head: 'the heading for your topic additions', check_wrong_text: 'the check-before-wrong sentence',
   one_new: 'the New question line', one_hint: 'the Hint line', one_dunno: 'the I don\'t know line',
   one_wrong: 'the Something is wrong line', one_stuck: 'the stuck line', power_up: 'the Power Up rules', report: 'the report instructions',
@@ -31,6 +36,7 @@ const FIELD_NAMES = { safety: 'the safety rules', teaching: 'the teaching rules'
 // what the app reads from a reply or a report: a publish without one of these would break lessons
 const MUST_HOLD = {
   layout: ['<say>', '</say>', '<notebook action=', '</notebook>', '<state>', '<heard>', '<learned', '[passage]', '[/passage]'],
+  power_layout: ['<say>', '</say>', '<notebook action=', '</notebook>', '<state>', '<heard>', '<learned', '[passage]', '[/passage]'],
   power_tag: ['<powerup', 'phase=', 'found=', '<heard>'],
   report_format: ['<session_report>', '</session_report>', '{purpose}', '{result}'],
   report_fix: ['<session_report>', '</session_report>'],
@@ -54,7 +60,7 @@ function papersProblem(body) {
   }
   for (const k of WHO_FIELDS) {
     if (body[k] === undefined) continue;                  // an older Studio: the server's own text is used
-    if (typeof body[k] !== 'string' || body[k].trim().length < 200) return `Too short to publish: practice paper box "${k}".`;
+    if (typeof body[k] !== 'string' || body[k].trim().length < 40) return `Too short to publish: practice paper box "${k}".`;
     if (body[k].length > MAX_FIELD) return `Too long: practice paper box "${k}".`;
   }
   return '';
@@ -90,14 +96,24 @@ export function partProblem(part, body) {
     return ok ? '' : 'The list of villains is not right.';
   }
   if (part === 'papers') return papersProblem(body);
+  if (part === 'general') {
+    if (typeof body.general !== 'string' || body.general.trim().length < 200) return 'The General text is too short to publish.';
+    return body.general.length > MAX_FIELD ? 'The General text is too long.' : '';
+  }
   if (part !== 'rules') return 'Unknown part.';
   for (const k of RULE_FIELDS) {
     if (typeof body[k] !== 'string' || !body[k].trim()) return `Missing: ${FIELD_NAMES[k]}.`;
     if (body[k].length > MAX_FIELD) return `Too long: ${FIELD_NAMES[k]}.`;
   }
+  for (const k of OWN_FIELDS) {
+    if (body[k] !== undefined && (typeof body[k] !== 'string' || (k !== 'power_persona' && !body[k].trim()))) return `Missing: ${FIELD_NAMES[k]}.`;
+    if (body[k] !== undefined && body[k].length > MAX_FIELD) return `Too long: ${FIELD_NAMES[k]}.`;
+  }
   // the one rule the server insists on: safety wording cannot be emptied down to a few words
+  if (body.power_safety !== undefined && body.power_safety.trim().length < 200) return 'The Power Up safety rules are too short to publish.';
   if (body.safety.trim().length < 200) return 'The safety rules are too short to publish.';
   for (const [k, needed] of Object.entries(MUST_HOLD)) {
+    if (OWN_FIELDS.includes(k) && body[k] === undefined) continue;
     const gone = needed.find((x) => !body[k].includes(x));
     if (gone) return `Not published: ${FIELD_NAMES[k]} has lost ${gone}, which the app needs.`;
   }
@@ -110,8 +126,10 @@ export function partProblem(part, body) {
 
 const cleanPart = (part, body) => (part === 'papers'
   ? Object.fromEntries([...PAPER_FIELDS, ...WHO_FIELDS.filter((k) => body[k] !== undefined)].map((k) => [k, body[k].trim()]))
+  : part === 'general' ? { general: body.general.trim() }
   : part === 'pictures' || part === 'villains' || part === 'blueprints' || MARKHUNTER_PARTS.includes(part) ? body : part === 'persona' ? { text: body.text.trim() }
-  : { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, body[k].trim()])), check_wrong: !!body.check_wrong });
+  : { ...Object.fromEntries([...RULE_FIELDS, ...OWN_FIELDS.filter((k) => body[k] !== undefined)].map((k) => [k, body[k].trim()])),
+    check_wrong: !!body.check_wrong, uses_general: !!body.uses_general });
 
 export function topicProblem(t) {
   if (!t || typeof t !== 'object' || !/^[A-Za-z0-9.-]{3,20}$/.test(String(t.lo_code || ''))) return 'A topic has no proper code.';
@@ -134,6 +152,12 @@ export async function latest(db, part) {
   }
 }
 
+/** The General text every AI call starts with: Studio's, or the built-in one until it is published. */
+export async function general(db) {
+  const have = db ? await latest(db, 'general') : null;
+  return have ? have.body.general : TASK_GENERAL;
+}
+
 /** What a lesson on these topics is stitched from, or null while "rules" has not been published. */
 export async function publishedParts(db, codes) {
   const rules = await latest(db, 'rules');
@@ -144,7 +168,7 @@ export async function publishedParts(db, codes) {
     const row = await db.prepare('SELECT body FROM topic_notes WHERE lo_code = ?').bind(c).first();
     if (row) topics[c] = JSON.parse(row.body);
   }
-  return { rules: rules.body, persona: persona ? persona.body : null, topics };
+  return { rules: rules.body, persona: persona ? persona.body : null, topics, general: await general(db) };
 }
 
 export const kept = async (db, part) => (await db.prepare('SELECT COUNT(*) AS n FROM instruction_part WHERE part = ?').bind(part).first()).n;

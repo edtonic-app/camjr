@@ -1404,7 +1404,7 @@ class StudioApi:
         live, why = self._live()
         have = (live or {}).get("rules")
         sent = (have or {}).get("body") or {}
-        return {"draft": rules, "fields": instructions.FIELDS, "problem": instructions.problem(rules), "offline": why,
+        return {"draft": rules, "fields": instructions.FIELDS, "page": instructions.PAGE_OF, "problem": instructions.problem(rules), "offline": why,
                 "differs": [k for k, _, _ in instructions.FIELDS if live and str(sent.get(k, "")) != rules[k].strip()],
                 "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
                 "changed": bool(live) and not instructions.same(rules, have and have["body"])}
@@ -1422,9 +1422,13 @@ class StudioApi:
             raise ApiError(f"Not published. {why}")
         have = self._require_live().get("rules")
         # the safety rules can be edited in Studio, so any change to them is asked about before it goes to children
-        if not safety_confirmed and (not have or have["body"].get("safety") != rules["safety"].strip()):
-            return {"confirm_safety": rules["safety"], "first": not have}
-        done = self.client.publish_part("rules", rules)
+        keys = ("safety", "power_safety")
+        if not safety_confirmed and (not have or any(have["body"].get(k) != rules[k].strip() for k in keys)):
+            shown = rules["safety"]
+            if rules["power_safety"] != rules["safety"]:
+                shown += f"\n\nIn Power Up lessons:\n{rules['power_safety']}"
+            return {"confirm_safety": shown, "first": not have}
+        done = self.client.publish_part("rules", {**rules, "uses_general": True})
         return {"version": done["version"]}
 
     @needs()
@@ -1436,6 +1440,8 @@ class StudioApi:
         sent = (have or {}).get("body") or {}
         differs = [k for k, _, _ in instructions.PAPER_FIELDS if live and str(sent.get(k, "")) != words[k].strip()]
         return {"draft": words, "fields": instructions.PAPER_FIELDS, "offline": why, "differs": differs,
+                "page": {k: instructions.paper_page(k) for k, _, _ in instructions.PAPER_FIELDS},
+                "general": instructions.general(self.lib),
                 "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None, "changed": bool(differs)}
 
     @needs("prompts_edit")
@@ -1451,6 +1457,29 @@ class StudioApi:
             raise ApiError(f"Not published. {why}")
         self._require_live()
         return {"version": self.client.publish_part("papers", words)["version"]}
+
+    @needs()
+    def do_general(self):
+        self.lib.store.refresh()
+        text = instructions.general(self.lib)
+        live, why = self._live()
+        have = (live or {}).get("general")
+        return {"text": text, "offline": why,
+                "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
+                "changed": bool(have) and have["body"]["general"] != text.strip()}
+
+    @needs("prompts_edit")
+    def do_save_general(self, text: str):
+        instructions.save_general(self.lib, text)
+        return True
+
+    @needs("publish")
+    def do_publish_general(self):
+        text = instructions.general(self.lib).strip()
+        if len(text) < instructions.MIN_SAFETY:
+            raise ApiError("Not published. The General text is too short.")
+        self._require_live()
+        return {"version": self.client.publish_part("general", {"general": text})["version"]}
 
     @needs()
     def do_voice(self):
@@ -1519,7 +1548,8 @@ class StudioApi:
         o = instructions.objective_of(self.lib, lo_code)
         return self.client.preview({
             "objective": {"lo_code": lo_code, "subject": o["subject"], "lo_text": o["lo_text"]}, "session_type": "tutoring",
-            "instructions": {"rules": instructions.draft(self.lib), "persona": {"text": instructions.voice(self.lib)},
+            "instructions": {"rules": {**instructions.draft(self.lib), "uses_general": True},
+                             "general": instructions.general(self.lib), "persona": {"text": instructions.voice(self.lib)},
                              "topic": instructions.topic_body(self.lib, lo_code)}})
 
     @needs("prompts_edit")

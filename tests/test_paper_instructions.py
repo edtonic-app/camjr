@@ -54,7 +54,7 @@ def test_every_task_has_its_own_complete_system_text_and_the_server_has_the_same
     made = runpy.run_path(str(ROOT / "tools" / "build_tasks.py"))["built"]()
     assert (ROOT / "server" / "src" / "tasks.js").read_text(encoding="utf-8") == made
     texts = [text for _, text in tasks.WHO.values()]
-    assert len(set(texts)) == len(texts) and all(len(t) >= instructions.MIN_SAFETY for t in texts)
+    assert len(set(texts)) == len(texts) and all(len(t) >= instructions.MIN_WHO for t in texts)
     assert not any("Coach rather" in t for t in texts)
     for use in {a.paper["use"] for a in _asks()}:
         assert use in tasks.WHO, use
@@ -102,3 +102,27 @@ def test_a_question_whose_picture_never_comes_is_asked_for_in_words(monkeypatch)
     papers.write_some(None, None, p, [0])
     assert papers.NO_PICTURE in asked[1] and papers.IN_WORDS in asked[2]
     assert p["questions"][0]["text"] == "Name the outer layer of the Earth."
+
+
+def test_every_task_has_its_own_page_and_power_up_starts_as_its_own_copy():
+    from app.core import tasks
+    from app.studio import instructions
+
+    class Store:
+        saved = None
+        def get(self, kind, name):
+            return self.saved if name == "rules" else None
+
+    class Lib:
+        store = Store()
+
+    assert set(instructions.PAGE_OF) == {k for k, _, _ in instructions.FIELDS}
+    assert {instructions.paper_page(k) for k, _, _ in instructions.PAPER_FIELDS} == set(tasks.WHO)
+    assert instructions.general(Lib()) == tasks.GENERAL
+    first = instructions.draft(Lib())
+    assert first["power_safety"] == first["safety"] and first["power_layout"] == first["layout"]
+    assert instructions.problem(first) == ""
+    Lib.store.saved = {"draft": {**first, "safety": "CHANGED " * 40}}
+    assert instructions.draft(Lib())["power_safety"] == first["safety"]      # once saved, the two are separate
+    for _, text in tasks.WHO.values():                                     # nothing General says is said again
+        assert not any(line in text for line in tasks.GENERAL.splitlines())

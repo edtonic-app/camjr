@@ -410,7 +410,6 @@ PASSAGE = """Write the reading text for a new practice paper like Cambridge Lowe
 - {shape}
 - 550 to 700 words, British English, a title on the first line, then paragraphs. Start each paragraph with its number in square brackets: [1], [2] and so on.
 - Plain text, no markdown. Enough in it for questions on finding information, inference, the writer's choice of words and how the text is organised.
-- Suitable for school: no graphic violence, sex, drugs or self-harm.
 {ideas}
 Reply with JSON only: {{"passage": "..."}}"""
 

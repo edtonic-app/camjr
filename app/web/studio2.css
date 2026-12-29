@@ -26,6 +26,11 @@ body { display: flex; }
 #tabs em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 600; color: var(--t4); background: #0A0D16; border-radius: 99px; padding: 2px 8px; }
 #tabs em:empty { display: none; }
 #tabs em[data-count="updates"] { color: var(--gold); } #tabs em[data-count="review"] { color: #FF9E7A; }
+#psub { display: flex; flex-direction: column; gap: 1px; margin: 0 0 6px 20px; border-left: 1px solid var(--line); padding-left: 6px; flex: none; }
+#psub[hidden] { display: none; }
+#tabs #psub button { min-height: 28px; font-size: 12.5px; padding: 0 10px; }
+#tabs #psub h6 { padding: 8px 10px 2px; font-size: 9.5px; }
+#prompt pre { white-space: pre-wrap; }
 #tabs .grow { flex: 1 0 12px; }
 @media (max-height: 780px) { #tabs button { min-height: 32px; } #tabs h6 { padding-top: 8px; } #tabs .brand { padding-bottom: 4px; } }
 #col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
