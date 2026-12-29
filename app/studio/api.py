@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from app.config import APP_VERSION, GITHUB_REPO
 from app.premium.client import PremiumError
 from app.studio import accounting, extract, infograph, library, mapping, mindmaps, mathstest, modelchoice, notes, picprompt
-from app.studio import blueprints, markhunter, dashboard, examiner, instructions, quickref, sync, villains, visuals
+from app.studio import blueprints, markhunter, dashboard, examiner, instructions, prompts, quickref, sync, villains, visuals
 from app.studio.store import Store, StoreError, now
 
 ALL = ("upload", "process", "review", "approve", "map", "prompts_edit", "prompts_approve", "persona_edit",
@@ -1503,6 +1503,32 @@ class StudioApi:
             raise ApiError("Not published. The tutor's voice is empty.")
         self._require_live()
         return {"version": self.client.publish_part("persona", {"text": text})["version"]}
+
+    # shared pieces and task pages: one tab each (29 Dec 2026)
+    @needs()
+    def do_prompts(self):
+        self.lib.store.refresh()
+        live, why = self._live()
+        found = prompts.screen(self.lib, live or {})
+        found["offline"] = why
+        return found
+
+    @needs()
+    def do_prompt_today(self, task: str):
+        return prompts.today(self.lib, task)
+
+    @needs("prompts_edit")
+    def do_save_prompt(self, part: str, data: dict):
+        prompts.save(self.lib, part, data)
+        return True
+
+    @needs("publish")
+    def do_publish_prompt(self, part: str):
+        why = prompts.problem(self.lib, part)
+        if why:
+            raise ApiError(f"Not published. {why}")
+        self._require_live()
+        return {"version": self.client.publish_part(part, prompts.draft(self.lib, part))["version"]}
 
     @needs("publish")
     def do_undo_part(self, part: str):

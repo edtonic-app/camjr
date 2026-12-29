@@ -116,7 +116,7 @@ for view, words in (("markhunter", "Students' answers for her to mark"), ("bluep
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
     shot(f"view-{view}")
 js("document.querySelector('[data-view=prompts]').click()")
-check(until(lambda: js("document.querySelectorAll('#psub button').length") == 15), "a sub menu with a page for each task")
+check(until(lambda: js("document.querySelectorAll('#psub button').length") == 50), "a sub menu with a page for each task and each shared piece")
 for page, boxes in (("general", "[data-g]"), ("lesson", "[data-r=teaching]"), ("powerup", "[data-r=power_teaching]"),
                     ("report", "[data-r=report_who]"), ("writer", "[data-q=writer_who]"), ("solver", "#sent-system"),
                     ("game", "[data-q=game_who]")):
@@ -127,6 +127,13 @@ check(js("document.querySelectorAll('[data-q]').length") == 1, "a task page hold
 js("document.querySelector('#psub [data-id=solver]').click()")
 check(until(lambda: "sceptical second examiner" in (js("document.querySelector('#sent-system')?.textContent") or "")), "what the AI receives is shown")
 check((js("document.querySelector('#sent-system').textContent") or "").startswith("You work for CamJr"), "General comes first")
+js("document.querySelector('#psub [data-id=piece_age]').click()")
+check(until(lambda: js("document.querySelectorAll('[data-tick]').length") == 34), "a shared piece lists every task with a tick")
+shot("view-p-piece")
+js("document.querySelector('#psub [data-id=page_lesson]').click()")
+check(until(lambda: "Child safety" in (js("document.querySelector('#joined')?.innerText") or "")), "a task page shows what the AI receives")
+check(until(lambda: len(js("document.querySelector('#today')?.textContent") or "") > 500), "today's wording is there to compare")
+shot("view-p-task")
 js("document.querySelector('[data-view=pictures]').click()")
 check(until(lambda: "Mind maps for the curriculum map" in (js("document.querySelector('#main').innerText") or "")), "Lesson visuals offers the mind maps")
 shot("view-mindmaps")

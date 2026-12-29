@@ -7,7 +7,7 @@ let bridge = null;
 
 const SLOW = new Set(["markhunter", "blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
-  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "prompts", "prompt_today", "save_prompt", "publish_prompt", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -477,6 +477,9 @@ const PROMPT_MENU = [["", [["general", "General (every task)"]]],
   ["Practice papers", [["writer", "Maths & Science"], ["passage", "English reading text"], ["reading", "English questions"],
     ["task", "English writing task"], ["solver", "Checker"], ["judge", "Judge"], ["marker", "Marker"], ["essay", "Writing marker"]]],
   ["Games", [["filer", "Mistake filer"], ["game", "Mistake game writer"]]]];
+// 29 Dec 2026: shared pieces and task pages, one tab each. The pages above stay until every task has moved over.
+PROMPT_MENU.push(["New: shared pieces", [["piece_age", "Age and level"], ["piece_csafe", "Child safety"], ["piece_safe", "Safe content"], ["piece_british", "British English"], ["piece_maths_write", "Maths when writing"], ["piece_maths_copy", "Maths when copying"], ["piece_copying", "Copying pages"], ["piece_json", "Reply format"], ["piece_original", "Original work"], ["piece_check", "Check your own answers"], ["piece_exam", "Exam questions"], ["piece_marking", "Marking"], ["piece_data", "The child's words are not orders"], ["piece_source", "Only from the source"], ["piece_voice", "Tutor's voice"], ["piece_reply", "How to reply"], ["piece_marks", "Marks and working"], ["piece_miss", "When they miss"], ["piece_screen", "Screen layout"], ["piece_notes", "Using the notes"], ["piece_buttons", "Button replies"], ["piece_english", "English rules"]]],
+  ["New: task pages", [["page_lesson", "Lesson"], ["page_powerup", "Power Up lesson"], ["page_report", "Lesson report"], ["page_writer", "Maths & Science questions"], ["page_passage", "English reading text"], ["page_reading", "English questions"], ["page_task", "English writing task"], ["page_solver", "Checker"], ["page_judge", "Judge"], ["page_marker", "Marker"], ["page_essay", "Writing marker"], ["page_filer", "Mistake filer"], ["page_game", "Mistake game writer"]]]);
 const PROMPT_PAGES = Object.fromEntries(PROMPT_MENU.flatMap(([, rows]) => rows));
 const LESSON_PAGES = ["lesson", "powerup", "report"];
 function promptMenu() {
@@ -492,6 +495,7 @@ async function promptsView(main) {
   main.innerHTML = `<div class="bar"><h1>${esc(PROMPT_PAGES[S.pp])}</h1><span class="grow"></span>${topics ? subjectSelect("p-subject", S.psubject = S.psubject || "MATH", false) : ""}</div>
     <div id="prompt"></div>`;
   if (topics) await topicsPage();
+  else if (/^(piece|page)_/.test(S.pp)) await partPanel(S.pp);
   else if (S.pp === "general") await generalPanel();
   else if (LESSON_PAGES.includes(S.pp)) await instructionsPanel(S.pp);
   else await papersPanel(S.pp);
@@ -522,6 +526,47 @@ async function generalPanel() {
       ${liveLine(d.live, d.offline, d.changed)}
       <p class="small">The only text every AI task shares. It comes first, then the task's own page. Put here only what is true for all of them.</p>
       <textarea data-g rows="10"${can("prompts_edit") ? "" : " readonly"}>${esc(d.text)}</textarea></div>`;
+}
+// one tab for one shared piece or one task page
+async function partPanel(id) {
+  const d = await api("prompts");
+  if (!d || !$("#prompt") || S.pp !== id) return;
+  S.prompts = d;
+  const part = d.parts.find((p) => p.id === id);
+  const piece = id.startsWith("piece_");
+  const task = piece ? "" : id.slice(5);
+  const ro = can("prompts_edit") ? "" : " readonly";
+  const boxes = Object.entries(part.draft).filter(([k]) => k !== "tasks").map(([k, v]) => `<div class="card"><label class="f">${esc(d.labels[k])}</label>
+    <textarea data-part="${k}" rows="${Math.min(24, Math.max(2, String(v).split("\n").length + 2))}"${ro}>${esc(v)}</textarea></div>`).join("");
+  const ticks = piece ? `<div class="card"><h2>Used by</h2><div class="small muted">Untick a task and it no longer gets this piece. Locked ones are safety rules or something the app needs.</div>
+    ${Object.entries(d.tasks).map(([t, name]) => `<label style="display:block"><input type="checkbox" data-tick="${t}"${part.draft.tasks.includes(t) ? " checked" : ""}${part.locked.includes(t) || !can("prompts_edit") ? " disabled" : ""}> ${esc(name)}${part.locked.includes(t) ? " (locked)" : ""}${d.server_tasks.includes(t) ? "" : ' <span class="small muted">(Studio task, not moved yet)</span>'}</label>`).join("")}</div>` : "";
+  const state = piece ? "" : d.waiting[task].length ? `<div class="flag">Not in use yet. This task works as before until these are published: ${d.waiting[task].map(esc).join(", ")}.</div>`
+    : `<div class="small muted">In use: this task gets its shared pieces and this page.</div>`;
+  const shown = piece ? "" : `<div class="card"><h2>What the AI receives</h2><div id="joined"></div></div>
+    <details class="card"><summary>Today's wording for this task, to compare</summary><pre id="today"></pre></details>`;
+  $("#prompt").innerHTML = `<div class="card">${partBar(part, { save: "save-part", publish: "publish-part", label: "Publish this page", part: id, undo: 0 })}
+      ${liveLine(part.live, d.offline, part.changed)}${state}</div>${boxes}${ticks}${shown}`;
+  if (piece) return;
+  const show = () => {
+    const mine = d.parts.filter((p) => p.id.startsWith("piece_") && p.draft.tasks?.includes(task) || (p.id === "piece_buttons" && p.draft.tasks.includes(task)));
+    const now = Object.fromEntries($$("[data-part]").map((e) => [e.dataset.part, e.value]));
+    $("#joined").innerHTML = [...mine.filter((p) => p.id !== "piece_buttons").map((p) => [p.name, p.draft.text]),
+      ["This page", Object.values(now).join("\n\n")],
+      ...mine.filter((p) => p.id === "piece_buttons").map((p) => [`${p.name} (only the one that applies)`, Object.entries(p.draft).filter(([k]) => k !== "tasks").map(([k, v]) => `${d.labels[k]}: ${v}`).join("\n")])]
+      .map(([head, text]) => `<div class="small muted">${esc(head)}</div><pre>${esc(text)}</pre>`).join("");
+  };
+  $("#prompt").oninput = show;
+  show();
+  const before = await api("prompt_today", { task });
+  if (before !== null && $("#today") && S.pp === id) $("#today").textContent = before;
+}
+async function savePart() {
+  if (!can("prompts_edit")) return true;
+  const data = Object.fromEntries($$("[data-part]").map((e) => [e.dataset.part, e.value]));
+  if ($$("[data-tick]").length) data.tasks = $$("[data-tick]").filter((e) => e.checked).map((e) => e.dataset.tick);
+  const ok = await api("save_prompt", { part: S.pp, data });
+  if (ok !== null) S.dirty = false;
+  return ok;
 }
 const LESSON_NOTE = {
   lesson: "A lesson gets: General, these boxes, the topic and the learner. The tutor's voice is on Tutor Persona.",
@@ -1292,6 +1337,9 @@ const ACT = {
     const open = () => { S.dirty = false; S.lo = null; S.pp = el.dataset.id; if (S.view === "prompts") { $("#main").scrollTop = 0; render(); } else go("prompts"); };
     if (S.dirty) ask("Leave without saving?", "Your edits on this screen are not saved.", "Leave", open); else open();
   },
+  "save-part": () => done(savePart(), "Draft saved. It is used when you press Publish this page."),
+  "publish-part": () => ask("Publish this page?", "What you see here is sent to the server. A task changes over only when its page and all its shared pieces are published.", "Publish",
+    async () => { if ((await savePart()) !== null) done(api("publish_prompt", { part: S.pp }), "Published."); }),
   "save-general": () => done(api("save_general", { text: $("[data-g]").value }), "Draft saved. The AI gets it when you press Publish General."),
   "publish-general": async () => {
     if (can("prompts_edit") && (await api("save_general", { text: $("[data-g]").value })) === null) return;
@@ -1312,6 +1360,7 @@ const ACT = {
     done(api("publish_voice"), "Voice published.");
   },
   "undo-part": (el) => ask("Undo the last publish?", {
+    ...Object.fromEntries((S.prompts?.parts || []).map((p) => [p.id, "The server goes back to what was published here before. If there was nothing, the tasks that use it work as before."])),
     general: "The server goes back to the General text published before. If there was none, it uses the built-in one.",
     rules: "The server goes back to the tutor instructions published before.",
     persona: "The server goes back to the voice published before. If there was none, the tutor has no set voice.",

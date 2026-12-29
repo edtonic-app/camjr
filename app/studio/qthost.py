@@ -240,7 +240,7 @@ class QtHost:
 SLOW = {"markhunter", "blueprints", "villains", "villains_status", "publish_villains", "exam_reports", "add_exam_report", "updates", "boot", "overview", "gaps", "counts", "quickref_plan", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
         "page", "sync_wait",
         # what the tutor is told (14 Dec 2026): these ask the server what is live
-        "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part",
+        "prompts", "prompt_today", "save_prompt", "publish_prompt", "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part",
         "preview_instructions", "undo_notes", "visuals_status", "publish_visuals"}
 
 
