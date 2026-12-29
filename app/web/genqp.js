@@ -427,8 +427,9 @@ const GenQP = (() => {
   const dropped = () => P.questions.map((q, i) => [q, i]).filter(([q]) => q && q.awarded < q.marks || (q && q.remark)).map(([, i]) => i);
   function scoreHtml() {
     const lost = dropped(), used = P.minutes * 60 - P.left;
+    const care = [...new Set(P.questions.map((q) => q && q.care).filter(Boolean))];
     return `${header("CamJr practice paper", P.name)}
-      <div class="card qp-card qp-score"><div class="qp-big">${P.score}<small> out of ${P.total}</small></div>
+      <div class="card qp-card qp-score">${care.map((c) => `<p role="alert"><strong>${e(c)}</strong></p>`).join("")}<div class="qp-big">${P.score}<small> out of ${P.total}</small></div>
         <p class="subtle">Practice marks, not Cambridge marks. They are estimates and can be wrong. Your levels don't change.</p>
         <p>Thinking ${mins(used)} min · Typing ${mins(P.typing)} min</p>
         <div class="qp-action">${lost.length ? `<button class="btn lg qp-main" data-qp="review">Go through the ${lost.length === 1 ? "question" : `${lost.length} questions`} you dropped marks on</button>` : `<p><strong>You didn't drop a single mark.</strong></p>`}

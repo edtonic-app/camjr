@@ -282,6 +282,7 @@ def public(p: dict) -> dict:
         if done:
             m = p["marks"].get(str(i)) or {}
             item |= {"scheme": q["scheme"], "answer": q["answer"], "awarded": m.get("awarded", 0), "why": m.get("why") or "",
+                     "care": m.get("care") or "",
                      "bad": m.get("bad", -1), "topic": p["slots"][i]["topic"], "remark": p["remarked"].get(str(i)),
                      "power": bool(p.get("power", {}).get(str(i)))}
             if _unwritten(p, i):
@@ -788,6 +789,8 @@ def _marking(raw: dict, p: dict, batch: list[int]) -> dict:
         lines = [ln for ln in (p["work"].get(str(i)) or "").splitlines() if ln.strip()]
         bad = m.get("bad") if type(m.get("bad")) is int and 1 <= m["bad"] <= len(lines) else 0
         out[str(i)] = {"awarded": awarded, "bad": bad - 1, "why": str(m.get("why") or "")[:900]}
+        if isinstance(m.get("care"), str) and m["care"].strip():      # a worry in the answer: shown whatever it scored
+            out[str(i)]["care"] = m["care"].strip()[:600]
     return out
 
 
@@ -851,10 +854,12 @@ def remark(send, paths, key: str, pid: str, i: int, reason: str, sleep=time.slee
         if str(i) in x["remarked"]:
             return
         before = x["marks"][str(i)]["awarded"]
+        if got.get("care"):
+            x["marks"][str(i)]["care"] = got["care"]
         gained = max(0, got["awarded"] - before)
         x["remarked"][str(i)] = {"gained": gained, "why": got["why"] or x["marks"][str(i)]["why"], "reason": reason[:400]}
         if gained:
-            x["marks"][str(i)] = got
+            x["marks"][str(i)] = {**got, **({"care": x["marks"][str(i)]["care"]} if x["marks"][str(i)].get("care") else {})}
     return change(paths, key, pid, fn)
 
 

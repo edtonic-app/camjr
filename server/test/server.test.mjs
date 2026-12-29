@@ -1017,7 +1017,10 @@ test('each task gets its own system text and never the tutor\'s rules', async ()
   };
   for (const use of Object.keys(TASK_WHO)) {
     const body = await ask({ paper: { use, values: {} } });
-    assert.equal(body.messages[0].content, `${TASK_GENERAL}\n\n${TASK_WHO[use]}`, use);
+    const system = body.messages[0].content, own = `${TASK_GENERAL}\n\n${TASK_WHO[use]}`;
+    if (use === 'marker' || use === 'essay') {      // the markers also answer a worry, whatever the score
+      assert.ok(system.startsWith(own) && system.includes('add "care"'), use);
+    } else assert.equal(system, own, use);
     assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['x'], use);
     assert.equal(body.max_tokens, 4000);
   }
