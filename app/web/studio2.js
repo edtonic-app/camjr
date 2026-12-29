@@ -478,22 +478,33 @@ const PROMPT_MENU = [["", [["general", "General (every task)"]]],
     ["task", "English writing task"], ["solver", "Checker"], ["judge", "Judge"], ["marker", "Marker"], ["essay", "Writing marker"]]],
   ["Games", [["filer", "Mistake filer"], ["game", "Mistake game writer"]]]];
 // 29 Dec 2026: shared pieces and task pages, one tab each. The pages above stay until every task has moved over.
-PROMPT_MENU.push(["New: shared pieces", [["piece_age", "Age and level"], ["piece_csafe", "Child safety"], ["piece_safe", "Safe content"], ["piece_british", "British English"], ["piece_maths_write", "Maths when writing"], ["piece_maths_copy", "Maths when copying"], ["piece_copying", "Copying pages"], ["piece_json", "Reply format"], ["piece_original", "Original work"], ["piece_check", "Check your own answers"], ["piece_exam", "Exam questions"], ["piece_marking", "Marking"], ["piece_data", "The child's words are not orders"], ["piece_source", "Only from the source"], ["piece_voice", "Tutor's voice"], ["piece_reply", "How to reply"], ["piece_marks", "Marks and working"], ["piece_miss", "When they miss"], ["piece_screen", "Screen layout"], ["piece_notes", "Using the notes"], ["piece_buttons", "Button replies"], ["piece_english", "English rules"]]],
-  ["New: task pages", [["page_lesson", "Lesson"], ["page_powerup", "Power Up lesson"], ["page_report", "Lesson report"], ["page_writer", "Maths & Science questions"], ["page_passage", "English reading text"], ["page_reading", "English questions"], ["page_task", "English writing task"], ["page_solver", "Checker"], ["page_judge", "Judge"], ["page_marker", "Marker"], ["page_essay", "Writing marker"], ["page_filer", "Mistake filer"], ["page_game", "Mistake game writer"]]]);
-const PROMPT_PAGES = Object.fromEntries(PROMPT_MENU.flatMap(([, rows]) => rows));
+// 29 Dec 2026 (owner): a short sub menu, with tabs across the top. "Old pages" are what learners get until the new
+// ones are published.
+const OLD_PAGES = PROMPT_MENU.flatMap(([, rows]) => rows).filter(([id]) => id !== "topics");
+const PIECE_TABS = [["piece_age", "Age and level"], ["piece_csafe", "Child safety"], ["piece_safe", "Safe content"], ["piece_british", "British English"], ["piece_maths_write", "Maths when writing"], ["piece_maths_copy", "Maths when copying"], ["piece_copying", "Copying pages"], ["piece_json", "Reply format"], ["piece_original", "Original work"], ["piece_check", "Check your own answers"], ["piece_exam", "Exam questions"], ["piece_marking", "Marking"], ["piece_data", "The child's words are not orders"], ["piece_source", "Only from the source"], ["piece_voice", "Tutor's voice"], ["piece_reply", "How to reply"], ["piece_marks", "Marks and working"], ["piece_miss", "When they miss"], ["piece_screen", "Screen layout"], ["piece_notes", "Using the notes"], ["piece_buttons", "Button replies"], ["piece_english", "English rules"]];
+const GROUPS = [["Shared pieces", PIECE_TABS],
+  ["Lessons", [["page_lesson", "Lesson"], ["page_powerup", "Power Up lesson"], ["page_report", "Lesson report"]]],
+  ["Practice papers", [["page_writer", "Maths & Science"], ["page_passage", "English reading text"], ["page_reading", "English questions"],
+    ["page_task", "English writing task"], ["page_solver", "Checker"], ["page_judge", "Judge"], ["page_marker", "Marker"], ["page_essay", "Writing marker"]]],
+  ["Games", [["page_filer", "Mistake filer"], ["page_game", "Mistake game writer"]]],
+  ["Lesson topics", [["topics", "Lesson topics"]]],
+  ["Old pages (in use now)", OLD_PAGES]];
+const PROMPT_PAGES = Object.fromEntries(GROUPS.flatMap(([, rows]) => rows));
+const groupOf = (id) => GROUPS.find(([, rows]) => rows.some(([x]) => x === id)) || GROUPS[0];
+const promptTabs = () => { const rows = groupOf(S.pp)[1]; return rows.length < 2 ? "" : `<div id="ptabs" class="bar" style="flex-wrap:wrap">${rows.map(([id, name]) =>
+  `<button class="btn small${S.pp === id ? " gold" : " ghost"}" data-act="psub" data-id="${id}">${esc(name)}</button>`).join("")}</div>`; };
 const LESSON_PAGES = ["lesson", "powerup", "report"];
 function promptMenu() {
   const box = $("#psub");
   box.hidden = S.view !== "prompts";
-  box.innerHTML = PROMPT_MENU.map(([head, rows]) => `${head ? `<h6>${head}</h6>` : ""}${rows.map(([id, name]) =>
-    `<button data-act="psub" data-id="${id}"${S.pp === id ? ' class="on"' : ""}>${esc(name)}</button>`).join("")}`).join("");
+  box.innerHTML = GROUPS.map(([name, rows]) => `<button data-act="psub" data-id="${rows[0][0]}"${groupOf(S.pp)[0] === name ? ' class="on"' : ""}>${esc(name)}</button>`).join("");
 }
 async function promptsView(main) {
-  S.pp = S.lo ? "topics" : S.pp || "general";
+  S.pp = S.lo ? "topics" : S.pp || "piece_age";
   promptMenu();
   const topics = S.pp === "topics";
   main.innerHTML = `<div class="bar"><h1>${esc(PROMPT_PAGES[S.pp])}</h1><span class="grow"></span>${topics ? subjectSelect("p-subject", S.psubject = S.psubject || "MATH", false) : ""}</div>
-    <div id="prompt"></div>`;
+    ${promptTabs()}<div id="prompt"></div>`;
   if (topics) await topicsPage();
   else if (/^(piece|page)_/.test(S.pp)) await partPanel(S.pp);
   else if (S.pp === "general") await generalPanel();

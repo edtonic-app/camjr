@@ -111,20 +111,23 @@ shot("00c-gaps")
 js("document.querySelector('[data-view=qp]').click()")
 check(until(lambda: "Upload papers" in (js("document.querySelector('#main').innerText") or "")), "Question Papers is ready to upload")
 shot("00-new-studio")
-for view, words in (("markhunter", "Students' answers for her to mark"), ("blueprints", "The shape of each Checkpoint paper"), ("villains", "Villain Cards"), ("reports", "Upload a report"), ("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "General (every task)"), ("persona", "The tutor's voice"), ("review", "Review required"), ("textbook", "Upload a chapter"), ("workbook", "Upload a chapter"), ("money", "AI cost"), ("settings", "Maths test")):
+for view, words in (("markhunter", "Students' answers for her to mark"), ("blueprints", "The shape of each Checkpoint paper"), ("villains", "Villain Cards"), ("reports", "Upload a report"), ("updates", "Nothing is sent to the AI"), ("pictures", "Lesson visuals"), ("prompts", "Age and level"), ("persona", "The tutor's voice"), ("review", "Review required"), ("textbook", "Upload a chapter"), ("workbook", "Upload a chapter"), ("money", "AI cost"), ("settings", "Maths test")):
     js(f"document.querySelector('[data-view={view}]').click()")
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
     shot(f"view-{view}")
 js("document.querySelector('[data-view=prompts]').click()")
-check(until(lambda: js("document.querySelectorAll('#psub button').length") == 50), "a sub menu with a page for each task and each shared piece")
+check(until(lambda: js("document.querySelectorAll('#psub button').length") == 6), "a short sub menu")
+check(js("document.querySelectorAll('#ptabs button').length") == 22, "a tab for each shared piece")
+js("document.querySelector('#psub [data-id=general]').click()")
+check(until(lambda: js("!!document.querySelector('#ptabs [data-id=solver]')")), "the old pages are tabs in one place")
 for page, boxes in (("general", "[data-g]"), ("lesson", "[data-r=teaching]"), ("powerup", "[data-r=power_teaching]"),
                     ("report", "[data-r=report_who]"), ("writer", "[data-q=writer_who]"), ("solver", "#sent-system"),
                     ("game", "[data-q=game_who]")):
-    js(f"document.querySelector('#psub [data-id={page}]').click()")
+    js(f"document.querySelector('#ptabs [data-id={page}]').click()")
     check(until(lambda: js(f"!!document.querySelector('{boxes}')")), f"the {page} page opens")
     shot(f"view-p-{page}")
 check(js("document.querySelectorAll('[data-q]').length") == 1, "a task page holds only its own boxes")
-js("document.querySelector('#psub [data-id=solver]').click()")
+js("document.querySelector('#ptabs [data-id=solver]').click()")
 check(until(lambda: "sceptical second examiner" in (js("document.querySelector('#sent-system')?.textContent") or "")), "what the AI receives is shown")
 check((js("document.querySelector('#sent-system').textContent") or "").startswith("You work for CamJr"), "General comes first")
 js("document.querySelector('#psub [data-id=piece_age]').click()")
