@@ -116,8 +116,8 @@ for view, words in (("markhunter", "Students' answers for her to mark"), ("bluep
     check(until(lambda: words in (js("document.querySelector('#main').innerText") or "")), f"{view} opens")
     shot(f"view-{view}")
 js("document.querySelector('[data-view=prompts]').click()")
-check(until(lambda: js("document.querySelectorAll('#psub button').length") == 6), "a short sub menu")
-check(js("document.querySelectorAll('#ptabs button').length") == 22, "a tab for each shared piece")
+check(until(lambda: js("document.querySelectorAll('#psub button').length") == 7), "a short sub menu")
+check(js("document.querySelectorAll('#ptabs button').length") == 20, "a tab for each shared piece")
 js("document.querySelector('#psub [data-id=general]').click()")
 check(until(lambda: js("!!document.querySelector('#ptabs [data-id=solver]')")), "the old pages are tabs in one place")
 for page, boxes in (("general", "[data-g]"), ("lesson", "[data-r=teaching]"), ("powerup", "[data-r=power_teaching]"),

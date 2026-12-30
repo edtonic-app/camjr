@@ -797,7 +797,7 @@ async function chat(request, env, lessonHook = null) {
     sent = oneMessages(one, body.messages, model);
   } else if (task) {
     prompt = task;
-    const system = (set ? [...pieces.words(set), set.page.who].join('\n\n')
+    const system = (set ? [...pieces.words(set, pieces.notFor(body.subject)), set.page.who].join('\n\n')
       : `${await instructions.general(env.LESSONS)}\n\n${(published && published[`${task}_who`]) || TASK_WHO[task]}`)
       + (task === 'marker' || task === 'essay' ? `\n\n${CARE_LINE}` : '');
     sent = [{ role: 'system', content: system }, ...(filled || body.messages.filter((m) => m && m.role !== 'system'))];

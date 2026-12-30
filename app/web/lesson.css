@@ -496,3 +496,15 @@ body.light .tools button[aria-pressed="true"] { background: var(--cyan); color: 
 .stuck-item span { font-size: 13px; color: var(--text2); }
 .stuck-item:hover, .stuck-item:focus-visible { border-color: var(--cyan); background: var(--tint); }
 .stuck-foot { display: flex; gap: 8px; }
+
+/* maths as it is written */
+.frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; margin: 0 .15em; }
+.frac > span { padding: 0 .2em; }
+.frac > span + span { border-top: 1.5px solid currentColor; }
+/* English: the text on the left, its questions on the right */
+#board.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+#board.two > .col-text { position: sticky; top: 0; max-height: calc(100vh - 220px); overflow-y: auto; }
+@media (max-width: 900px) {
+  #board.two { display: block; }
+  #board.two > .col-text { position: static; max-height: none; }
+}

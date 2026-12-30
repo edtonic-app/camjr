@@ -147,6 +147,21 @@ const Lesson = (() => {
 
   /* ---------------------------------------------------------------- the notebook */
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  // maths as it is written: stacked fractions and raised powers. Units such as m/s and dates are left alone.
+  const MATHS = /\^(\([^()]*\)|-?[0-9a-z]+)|(?<![\w\/.])(\([^()\n]+\)|\d+(?:\.\d+)?[a-z]?)\/(\([^()\n]+\)|\d+(?:\.\d+)?[a-z]?|[a-z](?![\w]))(?![\w\/])/g;
+  const bare = (s) => (s[0] === "(" && s.endsWith(")") ? s.slice(1, -1) : s);
+  function maths(node, text) {
+    node.textContent = "";
+    let from = 0;
+    for (const m of String(text).matchAll(MATHS)) {
+      node.append(String(text).slice(from, m.index));
+      if (m[1] !== undefined) node.append(el("sup", "", bare(m[1])));
+      else { const f = el("span", "frac"); f.setAttribute("aria-label", m[0]); f.append(el("span", "", bare(m[2])), el("span", "", bare(m[3]))); node.append(f); }
+      from = m.index + m[0].length;
+    }
+    node.append(String(text).slice(from));
+    return node;
+  }
   function block(b) {
     const d = el("div", "block b-" + b.type);
     if (b.type === "answer") {
@@ -165,7 +180,7 @@ const Lesson = (() => {
       b.rows.forEach((cells, r) => {
         const tr = el("tr");
         cells.forEach((c, i) => {
-          const td = el(r ? "td" : "th", "", c);
+          const td = maths(el(r ? "td" : "th"), c);
           // a cell the tutor left empty (or marked "?") is for the learner to fill in
           if (r && /^\s*(\?|_+|…)?\s*$/.test(c)) {
             td.textContent = ""; td.dataset.fill = `${b.rows[0].join("|")}#${r},${i}`; td.contentEditable = "plaintext-only";
@@ -184,23 +199,32 @@ const Lesson = (() => {
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
       img.onerror = () => d.remove();
       d.appendChild(img);
-    } else d.textContent = b.text;
+    } else maths(d, b.text);
     return d;
   }
   function drawBoard() {
     const old = viewing === null ? null : (data.earlier || []).find((p) => p.page === viewing);
     const blocks = old ? old.blocks : data.board, fresh = old ? blocks.length : data.fresh || 0;
-    const key = JSON.stringify(blocks) + (old ? "old" : "");
+    // a reading text sits on the left; every question on it, earlier ones too, stays on the right
+    const textOf = (list) => JSON.stringify(list.filter((b) => b.type === "passage").map((b) => b.lines));
+    const passage = textOf(blocks), two = passage !== "[]";
+    const before = two && !old ? (data.earlier || []).filter((p) => p.page !== data.page && textOf(p.blocks) === passage)
+      .flatMap((p) => p.blocks.filter((b) => b.type !== "passage")) : [];
+    const key = JSON.stringify([before, blocks]) + (old ? "old" : "");
     if (key === shownBoard) return;
     const first = shownBoard === "" || shownBoard === "[]";
     shownBoard = key;
     boardEl.textContent = ""; $("sheet").style.height = "";
+    boardEl.classList.toggle("two", two);
+    const left = two ? el("div", "col-text") : boardEl, right = two ? el("div", "col-questions") : boardEl;
+    if (two) boardEl.append(left, right);
+    before.forEach((b) => right.appendChild(block(b)));
     let target = null;
     blocks.forEach((b, i) => {
       const d = block(b);
       if (!old && (i >= fresh || first)) d.classList.add("fresh");
       if (i === fresh || (!old && b.type === "answer" && i === blocks.length - 1)) target = d;
-      boardEl.appendChild(d);
+      (b.type === "passage" ? left : right).appendChild(d);
     });
     // 0.38.0: the question being asked now stands out; the ones before it on this page step back
     const asked = [...boardEl.querySelectorAll(".b-question")];

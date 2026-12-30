@@ -198,7 +198,8 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
     .split('{result}').join(req.reportVersion < 2 ? '' : said(r, 'report_result'));
 
   // 1 safety, 2 teaching rules, 3 persona, 4 screen layout and English rules
-  const same = set ? [...shared.words(set, english ? [] : ['english']), filled(set.page.text)].join('\n\n')
+  const same = set ? [...shared.words(set, shared.notFor(req.subject)),
+    filled(set.page.text).split('{objective}').join(objs.map((o) => o.lo_text || o.lo_code).join('; '))].join('\n\n')
     : (reportAlone ? [general, r.report_who] : [general, box('safety'),
     tagged('teaching', [box('teaching'), ...(r.check_wrong && !(kind === 'powerup' && typeof r.power_teaching === 'string') ? [r.check_wrong_text] : [])]),
     ...(voice ? [tagged('persona', [voice])] : []), box('marks'), box('layout'),

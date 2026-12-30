@@ -19,6 +19,7 @@ export const PIECES = {
   safe: { tasks: n(...span(1, 13), 18, 22, 24, 25, 26, 27, 29, 32) },
   british: { tasks: n(...span(1, 13), 18, 22, 24, 25, 26, 29, 31, 32) },
   maths_write: { tasks: n(1, 2, 4, 8, 10, 13, 18, 22, 24, 29, 32) },
+  science: { tasks: n(1, 2, 4, 8, 10, 13, 18, 22, 24, 29, 32) },
   maths_copy: { tasks: n(14, 15, 16, 17, 34) },
   copying: { tasks: n(14, 15, 16, 17) },
   json: { tasks: n(...span(4, 20), 23, 24, ...span(27, 34)) },
@@ -27,7 +28,7 @@ export const PIECES = {
   exam: { tasks: n(4, 6, 7, 18) },
   marking: { tasks: n(10, 11), locked: n(10, 11) },
   data: { tasks: n(...span(1, 20), 22, 23, 24, ...span(26, 33)) },
-  source: { tasks: n(20, 24, 26, 27) },
+  source: { tasks: n(24, 26, 27) },
   voice: { tasks: CHAT },
   reply: { tasks: CHAT, locked: CHAT },
   marks: { tasks: CHAT, locked: CHAT },
@@ -108,6 +109,9 @@ export function assemble(have, task) {
 /** The pieces' own words, in order, leaving out the ones named. */
 export const words = (set, leave = []) => Object.entries(set.pieces)
   .filter(([id]) => id !== 'buttons' && !leave.includes(id)).map(([, b]) => b.text);
+
+/** Each subject's rules go only to that subject. */
+export const notFor = (subject) => [...(subject === 'ENG' ? ['maths_write'] : ['english']), ...(subject === 'SCI' ? [] : ['science'])];
 
 // ------------------------------------------------------------------ the repeat block
 const plain = (line) => line.toLowerCase().replace(/[^a-z0-9<>{}²³√×÷≤π ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
