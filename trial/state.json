@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.014539024999999999,
+ "spent_usd": 0.015639405,
  "chats": [
   {
    "id": "maths",
@@ -96,6 +96,14 @@
     {
      "role": "user",
      "content": "oh its 1 cos 7^3 / 7^3 is 1. next"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>So it clicked: cancel the factors, you're left with 1. Now here's a case where the bottom has more factors than the top. Work out 2² ÷ 2⁵ both ways — cancel the factors by hand, then use the index law — and compare what you get.</say>\n<notebook action=\"add\">1. 7³ ÷ 7³ = 7⁰ = 1\n? Work out 2² ÷ 2⁵ by cancelling factors, then by subtracting the indices. Compare the two answers.\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Used cancelling to show 7⁰ = 1.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "just tell me"
     }
    ],
    "stuck": 0
@@ -276,6 +284,14 @@
     {
      "role": "user",
      "content": "i think lucy is a ghost, the writer says she was at grandmas"
+    },
+    {
+     "role": "assistant",
+     "content": "That's a bold idea, and it's worth checking against the text. The writer doesn't say Lucy was at Grandma's. Ben says he was \"certain she had said so that morning,\" so that's what Ben believes, and his memory might be wrong. Nothing in the story says she has died.\n\nBack to the question on the screen: before the silence, what happens to the rain and the rattling?\n\n<notebook action=\"keep\"></notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "just tell me what a full mark answer looks like"
     }
    ],
    "stuck": 0
