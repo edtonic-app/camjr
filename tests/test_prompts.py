@@ -42,7 +42,7 @@ class Lib:
 def test_server_accepts_every_starting_text_and_agrees_on_the_ticks():
     bodies = [(part, prompts.default(Lib, part)) for part in prompts.parts()]
     run = subprocess.run(["node", "--input-type=module", "-e", _CHECK], cwd=ROOT, input=json.dumps(bodies),
-                         capture_output=True, text=True, check=True)
+                         capture_output=True, text=True, encoding="utf-8", check=True)
     got = json.loads(run.stdout)
     assert got["bad"] == []
     assert got["tasks"] == list(prompts.TASKS)
@@ -124,7 +124,7 @@ for (const [id, body] of Object.entries(parts)) { const why = p.problem(id, body
 const live = Object.fromEntries(Object.entries(parts).map(([id, b]) => [id, p.clean(id, b)]));
 console.log(JSON.stringify({ out, ready: p.TASKS.filter((x) => p.assemble(live, x)), live }));
 """
-    run = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, input=json.dumps(send), capture_output=True, text=True, check=True)
+    run = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, input=json.dumps(send), capture_output=True, text=True, encoding="utf-8", check=True)
     got = json.loads(run.stdout)
     assert got["out"] == []
     assert got["ready"] == list(prompts.SERVER_TASKS)
