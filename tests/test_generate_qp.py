@@ -518,3 +518,12 @@ def test_an_english_scheme_is_fitted_to_the_marks():
         raw = {"questions": [{"text": "t", "answer": "a", "scheme": lines}]}
         assert len(papers._written(raw, spec, True)[0]["scheme"]) == 2
         assert papers._written(raw, spec)[0] is None
+
+
+def test_a_different_unit_or_letter_is_left_to_the_judge():
+    from app.core.papers import agrees
+    for a, b in (("12", "12.0"), ("5", "5 cm"), ("5cm", "5 cm."), ("-4", "\u22124"), ("30 cm\u00b2", "30 CM\u00b2"), ("1,200", "1200"),
+                 ("x = 3", "x=3"), ("$5", "5")):
+        assert agrees(a, b), (a, b)
+    for a, b in (("5 cm", "5 m"), ("30 cm\u00b2", "30 cm"), ("x = 3", "y = 3"), ("5 cm", "6 cm"), ("1/2", "2")):
+        assert not agrees(a, b), (a, b)

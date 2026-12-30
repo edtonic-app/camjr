@@ -62,3 +62,34 @@ def test_a_practice_paper_job_reports_back_to_the_page(tmp_path):
 
 def test_an_english_paper_is_written_through_the_website_shell_and_the_page_hears_every_step(tmp_path):
     alone(_english_paper_written, tmp_path)
+
+
+def _go_to_the_lesson(tmp_path):
+    """Power Up's "Go to the lesson" on the website: /study/ leaves a request, /app/ opens the whole lesson with it."""
+    shell = headless.start(str(tmp_path), demo=True, name="Mira")
+    from app.core import mistakes, sessions
+    from app.core.scoring import lo_subject
+    from app.premium import lesson
+    db, got = shell.ctx.db, []
+    shell.set_push(lambda name, payload: got.append((name, json.loads(payload) if payload else None)))
+    lo = db.student.execute("SELECT lo_id FROM learning_objectives LIMIT 1").fetchone()[0]
+    first = shell.new_lesson(lo_subject(db, lo), lo)
+    mistakes.seen(db, sessions.get_session(db, first)["student_id"], lo, first,
+                  {"error_type": "test", "kind": "method", "description": "Adds the powers", "item_id": "Q1"}, "2026-12-30T10:00:00+00:00")
+    m = next(x for x in mistakes.every(db) if x["error_type"] == "test")
+    power = lesson.power_up_session(db, shell.ctx.settings, m["error_id"])
+    shell.open_lesson(power)
+    page = got[-1][1]["lesson"]
+    assert page["body"]["power_up"] and page["lo_id"] == m["lo_id"]
+    out = json.loads(shell.call("start", json.dumps({"subject": page["subject"], "lo_id": page["lo_id"], "session_type": "tutoring"})))
+    assert out["ok"], out
+    page = got[-1][1]["lesson"]
+    s = sessions.get_session(db, db.student.execute("SELECT session_id FROM learning_sessions WHERE session_ref=?",
+                                                    (page["body"]["session_ref"],)).fetchone()[0])
+    assert "power_up" not in page["body"] and s["session_type"] == "tutoring" and not s["power_error_id"]
+    assert s["objectives"][0]["lo_id"] == m["lo_id"] and lo_subject(db, m["lo_id"]) == s["subject_code"]
+    assert sessions.get_session(db, power)["status"] in sessions.OPEN_STATUSES
+
+
+def test_go_to_the_lesson_opens_the_whole_lesson_on_the_website(tmp_path):
+    alone(_go_to_the_lesson, tmp_path)

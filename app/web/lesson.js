@@ -304,12 +304,13 @@ const Lesson = (() => {
     $("next").hidden = !(ready && (data.state === "solved" || data.state === "shown"));
     // the learner can always drop a question they find unfair or poor (0.27.0)
     const askedNow = ready && data.state === "open" && viewing === null && data.board.some((b) => b.type === "question");
-    // Power Up's proof question is answered with no help at all
-    const proof = !!(data.power && data.power.proof) && data.state === "open" && viewing === null;
-    $("change").hidden = !askedNow || proof; $("hint").hidden = !askedNow || proof;
+    // Power Up: the learner answers, or goes to the whole lesson. There is nothing in between (owner, 30 Dec 2026).
+    const power = !!data.power;
+    $("toLesson").hidden = !(power && ready && viewing === null && data.state !== "finished");
+    answer.dataset.placeholder = power ? "Type your answer" : "Type an answer, ask a question, or say you are stuck";
+    $("change").hidden = !askedNow || power; $("hint").hidden = !askedNow || power;
     // stuck on an idea or a broken screen can happen with no question up
-    $("dunno").hidden = !(ready && viewing === null && data.state !== "finished") || proof;
-    $("onOwn").hidden = !proof;
+    $("dunno").hidden = !(ready && viewing === null && data.state !== "finished") || power;
     // Power Up: a finished part moves on by itself
     if (data.plan && data.plan.offer) $("next").hidden = true;
     moveOn();
@@ -527,6 +528,7 @@ const Lesson = (() => {
   $("stuckClose").addEventListener("click", stuckShut);
   $("stuck").addEventListener("keydown", (e) => { if (e.key === "Escape") stuckShut(); });
   $("stuck").addEventListener("click", (e) => { if (e.target === $("stuck")) stuckShut(); });
+  $("toLesson").addEventListener("click", () => { Voice.stop(false); post({ type: "lesson" }); });
   $("wrong").addEventListener("click", () => send("Something is wrong with this question."));
   $("later").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });
   $("loadLater").addEventListener("click", () => { Voice.stop(false); post({ type: "later" }); });

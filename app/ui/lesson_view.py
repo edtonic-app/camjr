@@ -84,7 +84,7 @@ class ChatView(QWidget):
         self.tier = ""
         self.subject = ""
         self.levels: dict | None = None
-        self.power: dict | None = None  # Power Up: whether this question is the proof
+        self.power = False              # Power Up: answer, or go to the lesson
         self.plan: dict | None = None   # Power Up: the session's timeline, and whether this part is done
         self.tools: list | None = None  # the lesson tools chosen in Settings
         self.pictures = True            # False: the chosen tutor level cannot see drawings
@@ -282,6 +282,8 @@ class ChatView(QWidget):
             self.chosen.emit(m["action"])
         elif kind == "next_part":
             self.chosen.emit("next_part")
+        elif kind == "lesson":
+            self.chosen.emit("lesson")
         elif kind == "end":
             self.end.emit()
         elif kind == "later":

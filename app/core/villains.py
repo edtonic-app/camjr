@@ -284,13 +284,13 @@ class BadContent(ValueError):
 
 def messages(villain: dict) -> list[dict]:
     job = f"""Write the words for a three-level game for a 12 to 14 year old Cambridge Lower Secondary {SUBJECT_NAMES[villain['subject']]} student.
-The whole game is about ONE mistake that examiners see students make. Every single item must test this mistake and nothing else:
+The whole game is about ONE mistake that examiners see students make. Every item is about this mistake; only one wrong answer in each level 1 set may be wrong another way, as said there:
 Topic: {villain.get('topic') or villain.get('lurks')}
 It comes up in: {villain.get('lurks')}
 The mistake: {villain.get('trap')}
 How examiners explain it: {villain.get('note')}
 
-LEVEL 1, cut the wires. Six students answered the same kind of question. Two are right and four are wrong; the student cuts the wires of the two right ones. Each item is one or two short whole sentences in a student's voice, with the actual answer in it (the working, the word they used, the sentence they wrote), so that the mistake can be SEEN. Under 100 characters each. At least two of the four wrong ones make exactly the examiner's mistake. At least one wrong one over-corrects or is wrong another way, so "pick the one that avoids the obvious trap" does not win. The right ones must not share a giveaway: not longer, not more technical, not always the bigger number.
+LEVEL 1, cut the wires. Six students answered the same kind of question. Two are right and four are wrong; the student cuts the wires of the two right ones. Each item is one or two short whole sentences in a student's voice, with the actual answer in it (the working, the word they used, the sentence they wrote), so that the mistake can be SEEN. Under 100 characters each. At least two of the four wrong ones make exactly the examiner's mistake. One wrong one over-corrects or is wrong another way, so "pick the one that avoids the obvious trap" does not win. The right ones must not share a giveaway: not longer, not more technical, not always the bigger number.
 
 LEVEL 2, drop the bridge. Six short statements or worked claims, under 75 characters each. Between two and four are false, mostly because of the mistake. The student must pick out every false one and no true one. Include true ones that look suspicious. Vary how many are false between the sets.
 

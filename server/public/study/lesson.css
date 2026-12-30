@@ -458,8 +458,6 @@ body.light .notebook::before { display: none; }
 .d-quick { border-radius: 8px; display: block; height: auto; cursor: zoom-in; }
 
 /* Power Up (0.42.0): the same lesson screen, with where the mistake has got to along the top */
-.on-own { margin: 0; font-size: 13px; font-weight: 700; color: var(--amber); }
-.on-own[hidden] { display: none; }
 /* Power Up: the session's timeline */
 .strip { flex: 0 0 auto; list-style: none; margin: 0; padding: 10px 28px 0; display: flex; gap: 6px; }
 .strip[hidden] { display: none; }
@@ -496,3 +494,16 @@ body.light .tools button[aria-pressed="true"] { background: var(--cyan); color: 
 .stuck-item span { font-size: 13px; color: var(--text2); }
 .stuck-item:hover, .stuck-item:focus-visible { border-color: var(--cyan); background: var(--tint); }
 .stuck-foot { display: flex; gap: 8px; }
+
+/* maths as it is written */
+.frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; margin: 0 .15em; }
+.frac > span { padding: 0 .2em; }
+.frac > span + span { border-top: 1.5px solid currentColor; }
+/* English: the text on the left, its questions on the right */
+#board.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+#board.two { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+#board.two > div { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 900px) {
+  #board.two { display: block; }
+  #board.two > div { overflow: visible; }
+}

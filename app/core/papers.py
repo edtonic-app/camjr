@@ -447,12 +447,12 @@ Give the form, the audience and the purpose, and two or three things to think ab
 
 Reply with JSON only: {{"text": "the task as printed for the student", "scheme": ["..."]}}"""
 
-SOLVER = """Answer these {subject} exam questions for 13 to 14 year olds ({calc}). Work each one out carefully. If a question is ambiguous, is missing information, has no correct answer or has more than one, say so in "problem"; otherwise "problem" is "". Before answering, look for a second fair reading of the words or the diagram that gives a different answer; if there is one, that is a problem.
+SOLVER = """Answer these {subject} exam questions for 13 to 14 year olds ({calc}). Work each one out carefully. If a question asks to explain, describe or give reasons, answer with every main point, in one or two sentences; otherwise give the final answer only. If a question is ambiguous, is missing information, has no correct answer or has more than one, say so in "problem"; otherwise "problem" is "". Before answering, look for a second fair reading of the words or the diagram that gives a different answer; if there is one, that is a problem.
 {passage}
 {questions}
 
 Reply with JSON only, one entry per question in order:
-{{"answers": [{{"answer": "the final answer only", "problem": ""}}]}}"""
+{{"answers": [{{"answer": "...", "problem": ""}}]}}"""
 
 JUDGE = """For each question below, two people answered. Say whether answer B is in substance the same answer as A (mathematically, scientifically or in meaning), ignoring wording, units written differently and equivalent forms. For an explanation, say whether B makes the same essential points.
 
@@ -467,9 +467,18 @@ def _number(text: str):
     return float(found[0]) if len(found) == 1 and "/" not in t else None
 
 
+def _around(text: str) -> str:
+    """The unit and letters beside an answer's number."""
+    return re.sub(r"-?\d+(?:\.\d+)?|[\s,.−]", "", str(text).lower())
+
+
 def agrees(a: str, b: str) -> bool:
     if " ".join(str(a).lower().split()) == " ".join(str(b).lower().split()):
         return True
+    # "5 cm" and "5 m", or "x = 3" and "y = 3", are for the judge; "5" and "5 cm" are the same answer
+    u, v = _around(a), _around(b)
+    if u and v and u != v:
+        return False
     x, y = _number(a), _number(b)
     return x is not None and y is not None and abs(x - y) < 1e-9 and len(str(a)) < 40 and len(str(b)) < 40
 

@@ -426,7 +426,7 @@ class WebBridge(Bridge):
         o = curriculum.objective(db, lo_id=first["lo_id"]) or first
         self.send("navigate", {"lesson": {
             "subject": body["subject"], "lo": ",".join(body["lo_codes"]), "title": web_api.short_title(o),
-            "body": body, "chat": chat.messages, "marks": chat.marks, "owner": _owner(self.ctx)}})
+            "lo_id": first["lo_id"], "body": body, "chat": chat.messages, "marks": chat.marks, "owner": _owner(self.ctx)}})
 
     def api_start(self, subject, lo_id, session_type=None):
         self.window.start_session(subject, int(lo_id), session_type)

@@ -458,8 +458,6 @@ body.light .notebook::before { display: none; }
 .d-quick { border-radius: 8px; display: block; height: auto; cursor: zoom-in; }
 
 /* Power Up (0.42.0): the same lesson screen, with where the mistake has got to along the top */
-.on-own { margin: 0; font-size: 13px; font-weight: 700; color: var(--amber); }
-.on-own[hidden] { display: none; }
 /* Power Up: the session's timeline */
 .strip { flex: 0 0 auto; list-style: none; margin: 0; padding: 10px 28px 0; display: flex; gap: 6px; }
 .strip[hidden] { display: none; }

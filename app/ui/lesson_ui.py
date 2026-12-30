@@ -109,7 +109,7 @@ class LessonPanel(QWidget):
         s = sessions.get_session(db, session_id)
         self.session = s
         self.view.ending(None)
-        self.view.power, self.view.plan = None, None
+        self.view.power, self.view.plan = False, None
         title, wording = web_api.lesson_title(db, s)
         self.head.setText(f"{s['subject_name']}: {title}")
         self.view.title = f"{s['subject_name']} · {title}"
@@ -234,13 +234,17 @@ class LessonPanel(QWidget):
             text += f" (that message cost {rupees(charge)})"
         self.balance.setText(text)
 
-    def _power(self) -> dict | None:
-        """For a Power Up session: whether this question is the proof, so the lesson screen gives no help."""
-        error_id = getattr(self, "session", {}).get("power_error_id") if self.chat else None
-        m = mistakes.get(self.ctx.db, error_id) if error_id else None
-        if not m or m["stage"] == mistakes.CLEARED:
-            return None
-        return {"proof": mistakes.phase_now(self.chat.messages) == "proof"}
+    def _to_lesson(self) -> None:
+        """Power Up's one way out for a learner who can't do it: the whole lesson on that objective. The mistake stays
+        on their list."""
+        if not self.chat or not self.session.get("power_error_id"):
+            return
+        window = self.page.window()
+        self.chat.save()
+        window.power_plan = []
+        self.page.session_id = None
+        first = next((o for o in self.session["objectives"] if o["role"] == "primary"), self.session["objectives"][0])
+        window.start_session(self.session["subject_code"], first["lo_id"], "tutoring")
 
     def _plan(self) -> dict | None:
         """A Power Up session's timeline: its parts in order, the one on screen, and whether that one is done."""
@@ -318,7 +322,7 @@ class LessonPanel(QWidget):
         self.page.go(0)
 
     def _render(self, pending: str | None = None, waiting: bool = False, animate: bool = False) -> None:
-        self.view.power = self._power()
+        self.view.power = bool(self.chat and self.session.get("power_error_id"))
         self.view.plan = self._plan()
         self.view.show_chat(self.chat.shown() if self.chat else [], pending, waiting, animate)
 
@@ -487,6 +491,8 @@ class LessonPanel(QWidget):
         self.view.ending(None)
         if action == "next_part":
             self._next_part()
+        elif action == "lesson":
+            self._to_lesson()
         elif action == "retry":
             self._finish()
         elif action == "home":

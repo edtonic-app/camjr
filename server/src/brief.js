@@ -101,6 +101,29 @@ function evidenceLines(req) {
   return out.length ? out : ['No accepted evidence yet for these objectives.'];
 }
 
+/** When the objective doesn't call for one kind of text, the lesson gets one of these at random (owner, 30 Dec 2026). */
+export const TEXT_KINDS = ['a story or story extract', 'a magazine article', 'a news report', 'an autobiography extract', 'a diary entry',
+  'a letter', 'a speech', 'a review', 'travel writing', 'a play scene', 'a biography extract', 'a blog post'];
+
+/** By chance from lesson to lesson, but the same for every message of one lesson. */
+export function textKind(sessionRef) {
+  let h = 2166136261;
+  for (const c of String(sessionRef)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return TEXT_KINDS[((h ^ (h >>> 16)) >>> 0) % TEXT_KINDS.length];
+}
+
+/** Nobody chose a kind of text: the objective decides it, or else chance. A choice made in Studio or for the lesson wins. */
+function suited(spec, sessionRef) {
+  const d = ENGLISH_SPEC_DEFAULT;
+  if (spec.text_type !== d.text_type || spec.purpose !== d.purpose) return spec;
+  return { ...spec,
+    text_type: `the kind the objective calls for (a poem for poetry, a story for stories, an argument for persuasive writing). If it calls for no one kind: ${textKind(sessionRef)}`,
+    purpose: 'whatever suits that kind of text',
+    length: spec.length === d.length ? `${d.length}; a poem can be shorter` : spec.length };
+}
+
 function englishLines(spec) {
   return Object.entries(spec).map(([k, v]) => {
     const name = k.replace(/_/g, ' ');
@@ -158,6 +181,13 @@ function reportExample(req, r) {
   e.session_type = req.sessionType;
   e.objectives_addressed = req.codes;
   e.activities = [];
+  // An example published by an older Studio lacks the learner's two lines and shows a made-up length: 45 minutes.
+  e.duration_minutes = null;
+  e.summary = {
+    ...e.summary,
+    student_well: '<one or two kind sentences to the learner: what went well>',
+    student_next: '<one or two kind sentences to the learner: what to practise next>',
+  };
   for (const x of e.errors_observed || []) x.kind = 'misconception|method|calculation|reading|writing|unsure';
   return e;
 }
@@ -226,7 +256,7 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
   const child = [tagged('student', [`Session type: ${table(said(r, 'session_types'))[req.sessionType] || req.sessionType}`,
     ...(prereq.length ? ['Needed before this:', ...prereq] : []),
     ...evidenceLines(req),
-    ...(english ? englishLines(spec) : [])])];
+    ...(english ? englishLines(suited(spec, req.sessionRef)) : [])])];
   if (req.powerUp) child.push(tagged('power_up', [...(reportAlone || set ? [] : [r.power_up, said(r, 'power_tag')]),
     ...powerUpFacts(req.powerUp, (k) => (set && set.page[k] ? set.page[k] : said(r, k)))]));
 
@@ -238,7 +268,8 @@ export function lessonBrief(lessons, req, parts, turn = {}) {
   } else {
     const b = (set && set.pieces.buttons) || r;
     const line = { new: b.one_new, hint: b.one_hint, dunno: b.one_dunno, wrong: b.one_wrong }[turn.pressed];
-    note = line || (turn.stuck ? b.one_stuck : '');
+    // Power Up on its own page has no hints: the learner answers, or goes to the lesson
+    note = set && req.powerUp ? (turn.pressed === 'wrong' ? line : '') : line || (turn.stuck ? b.one_stuck : '');
   }
   return { kind, blocks: [same, topic.join('\n\n'), child.join('\n\n')], note: note ? `${NOTE_HEAD}\n${note}` : '',
     fix: said(r, 'report_fix') };

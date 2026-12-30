@@ -149,7 +149,11 @@ window.CAMJR_WEB = true;
     start().then(async () => {
       done({ objects: { bridge } });
       document.getElementById("boot")?.remove();
-      if (!DEMO) { await keepLessons(); toWorker("release_orphans", "{}"); }
+      if (!DEMO) {
+        await keepLessons(); toWorker("release_orphans", "{}");
+        const go = sessionStorage.getItem("camjr_go");               // "Go to the lesson" pressed in a Power Up
+        if (go) { sessionStorage.removeItem("camjr_go"); toWorker("start", go); }
+      }
     })
       .catch((e) => {
         if (e && e.code === "signed_out") { location.replace("/"); return; }

@@ -46,7 +46,7 @@ export const REPORT_EXAMPLE = {
     "subject": "MATH",
     "session_type": "{{TYPE}}",
     "model": "<model name/version or unknown>",
-    "duration_minutes": 45,
+    "duration_minutes": null,
     "objectives_addressed": [
       "{{LO}}"
     ],
@@ -95,7 +95,9 @@ export const REPORT_EXAMPLE = {
       "practised": "",
       "strengths": "",
       "gaps": "",
-      "next_step": ""
+      "next_step": "",
+      "student_well": "<one or two kind sentences to the learner: what went well>",
+      "student_next": "<one or two kind sentences to the learner: what to practise next>"
     },
     "uncertainty_notes": []
   },
@@ -106,7 +108,7 @@ export const REPORT_EXAMPLE = {
     "subject": "ENG",
     "session_type": "{{TYPE}}",
     "model": "<model name/version or unknown>",
-    "duration_minutes": 45,
+    "duration_minutes": null,
     "objectives_addressed": [
       "{{LO}}"
     ],
@@ -159,7 +161,9 @@ export const REPORT_EXAMPLE = {
       "practised": "",
       "strengths": "",
       "gaps": "",
-      "next_step": ""
+      "next_step": "",
+      "student_well": "<one or two kind sentences to the learner: what went well>",
+      "student_next": "<one or two kind sentences to the learner: what to practise next>"
     },
     "uncertainty_notes": [],
     "vocabulary": [
@@ -178,7 +182,7 @@ export const REPORT_EXAMPLE = {
     "subject": "SCI",
     "session_type": "{{TYPE}}",
     "model": "<model name/version or unknown>",
-    "duration_minutes": 45,
+    "duration_minutes": null,
     "objectives_addressed": [
       "{{LO}}"
     ],
@@ -233,7 +237,9 @@ export const REPORT_EXAMPLE = {
       "practised": "",
       "strengths": "",
       "gaps": "",
-      "next_step": ""
+      "next_step": "",
+      "student_well": "<one or two kind sentences to the learner: what went well>",
+      "student_next": "<one or two kind sentences to the learner: what to practise next>"
     },
     "uncertainty_notes": []
   }

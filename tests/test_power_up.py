@@ -241,3 +241,23 @@ def test_an_unfinished_power_up_session_is_listed_under_carry_on(env):
     sid = power_up_session(db, settings, m["error_id"])
     got = web_pages.overview(SimpleNamespace(db=db, settings=settings))
     assert sid in [x["session_id"] for x in got["lessons"]]
+
+
+def test_go_to_the_lesson_opens_the_whole_lesson_and_keeps_the_mistake(env):
+    """Power Up: the learner answers, or goes to the whole lesson (owner, 30 Dec 2026)."""
+    from app.ui.lesson_ui import LessonPanel
+    db, _, settings = env
+    m, _ = _spot(db)
+    sid = power_up_session(db, settings, m["error_id"])
+    asked, saved = [], []
+    window = SimpleNamespace(power_plan=[{"id": m["error_id"]}], start_session=lambda *a: asked.append(a))
+    panel = SimpleNamespace(chat=SimpleNamespace(save=lambda: saved.append(1)), session=sessions.get_session(db, sid),
+                            page=SimpleNamespace(window=lambda: window, session_id=sid))
+    LessonPanel._to_lesson(panel)
+    assert asked == [("MATH", _lo(db), "tutoring")] and saved and window.power_plan == [] and panel.page.session_id is None
+    assert power_up_open(db, m["error_id"]) == sid, "the Power Up can be carried on later"
+    assert sessions.open_session_for(db, _lo(db), "practice") != sid, "the lesson is never the Power Up itself"
+    assert mistakes.get(db, m["error_id"])["stage"] == "spotted"
+    panel.session = {**panel.session, "power_error_id": None}
+    LessonPanel._to_lesson(panel)
+    assert len(asked) == 1, "an ordinary lesson has no such way out"

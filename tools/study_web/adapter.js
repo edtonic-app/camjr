@@ -2,7 +2,7 @@
    Python side (app/ui/lesson_view.py, lesson_ui.py, app/premium/lesson.py).
 
    lesson.js talks to its host in two directions, and this file answers both:
-     page -> host  host.post(JSON)   ready, send, end, later, next_part, ending, theme, marks, ink, voice, speak, hush
+     page -> host  host.post(JSON)   ready, send, end, later, next_part, lesson, ending, theme, marks, ink, voice, speak, hush
      host -> page  Lesson.set / controls / ending / loading / restore / hush, and the host signals started/done/silent/read
 
    Signed in by the browser's own cookie (the child's browser link); every request carries X-CamJr-Web: 1.
@@ -60,7 +60,7 @@
   function data(pending, waiting) {
     const msgs = st.messages.concat(pending ? [{ role: "user", content: pending }] : []);
     return { ...Notebook.screen(msgs), title: cfg.title, tier: cfg.tier, maths: cfg.subject === "MATH",
-      subject: cfg.subject, levels: null, power: null, plan: null, tools: TOOLS[cfg.subject] || TOOLS.MATH, pictures: true, quick: false,
+      subject: cfg.subject, levels: null, power: !!brief.body.power_up, plan: null, tools: TOOLS[cfg.subject] || TOOLS.MATH, pictures: true, quick: false,
       waiting: !!waiting, speak: st.voiceOn, canType: !waiting && !!st.ready, canEnd: !waiting && st.messages.length > 2,
       voice: "speechSynthesis" in window, voiceOn: st.voiceOn, voiceNote: st.note, theme: st.theme };
   }
@@ -126,6 +126,9 @@
       case "speak": speak(m); break;
       case "hush": if ("speechSynthesis" in window) speechSynthesis.cancel(); break;
       case "ink": slots.read.forEach((f) => f("", "Reading handwriting is not on the website yet.")); break;
+      case "lesson":                                                  // Power Up: /app/ opens the whole lesson
+        if (brief.lo_id) sessionStorage.setItem("camjr_go", JSON.stringify({ subject: cfg.subject, lo_id: brief.lo_id, session_type: "tutoring" }));
+        home(); break;
       case "end": case "later": case "next_part": case "ending": home(); break;
     }
   }

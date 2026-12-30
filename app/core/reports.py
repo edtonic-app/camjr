@@ -211,13 +211,15 @@ def schema_example(subject: str, provider: str, session_ref: str, session_type: 
     rep = {
         "workflow": WORKFLOWS[provider]["id"], "report_schema": REPORT_SCHEMA_VERSION, "session_ref": session_ref,
         "subject": subject, "session_type": session_type, "model": "<model name/version or unknown>",
-        "duration_minutes": 45, "objectives_addressed": lo_codes or [lo],
+        "duration_minutes": None, "objectives_addressed": lo_codes or [lo],
         "activities": [{"activity_id": a, "status": "|".join(ACTIVITY_STATUS), "note": None} for a in activity_ids],
         "items": [item],
         "errors_observed": [{"item_id": item["item_id"], "lo_code": lo, "error_type": "<short label>",
                              "description": "<what the student did>", "diagnosis_status": "|".join(DIAG_STATUS),
                              "kind": "misconception|method|calculation|reading|writing|unsure"}],
-        "summary": {"practised": "", "strengths": "", "gaps": "", "next_step": ""},
+        "summary": {"practised": "", "strengths": "", "gaps": "", "next_step": "",
+                    "student_well": "<one or two kind sentences to the learner: what went well>",
+                    "student_next": "<one or two kind sentences to the learner: what to practise next>"},
         "uncertainty_notes": [],
     }
     if subject == "ENG":

@@ -75,3 +75,38 @@ def test_nothing_changes_until_all_of_a_tasks_parts_are_published():
     live = {"page_solver": {"body": {}}}
     assert "piece_age" in prompts.waiting(live, "solver")
     assert PIECES and BUTTONS
+
+
+def _sent(task):
+    """Everything one paper job is told: its ticked pieces and its page."""
+    return "\n".join([*(PIECES[k][1] for k in prompts.TICKS if k != "buttons" and task in prompts.TICKS[k]), *PAGES[task].values()])
+
+
+def test_rules_that_were_said_twice_are_still_said_once():
+    """30 Dec 2026: the repeats went; each rule must stay in every job that needs it, and only there once."""
+    once = {
+        "writer": ["no parts (a), (b)", "exactly one string per mark", "full correct final answer",
+                   "always comes with a mark scheme"],
+        "reading": ["asking for one thing", "no parts (a), (b)", "exactly one string per mark",
+                    "a full-mark answer", "always comes with a mark scheme"],
+        "marker": ["Cambridge Checkpoint examiner", "what would have earned the mark", "Subject: {subject}", "never mock",
+                   "exactly the marks the work earns", "method marks that are visible"],
+        "essay": ["Cambridge Checkpoint examiner", "exactly the marks the work earns", "one or two real strengths", "the two changes that would gain the most marks",
+                  "Never rewrite their piece", "never mock"],
+    }
+    for task, rules in once.items():
+        for rule in rules:
+            assert _sent(task).count(rule) == 1, (task, rule)
+    for task in ("task",):
+        assert "always comes with a mark scheme" in _sent(task)
+
+
+def test_the_teacher_is_for_lessons_and_markers_are_cold():
+    """Owner, 30 Dec 2026: a practice paper needs no patient teacher, and an evaluator can be cold."""
+    for task in list(PAGES):
+        if task not in ("lesson", "powerup"):
+            assert not re.search(r"patient teacher|cousin|Socratic", _sent(task)), task
+    for task in ("solver", "judge", "marker", "essay"):
+        assert not re.search(r"\bkind and\b|generous|encouraging", _sent(task)), task
+    for task in ("lesson", "powerup"):
+        assert "personal details" in PIECES["csafe"][1] and task in prompts.TICKS["csafe"]

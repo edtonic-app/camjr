@@ -35,11 +35,11 @@ _CHAT = _n(1, 2)
 # the same ticks and locks as server/src/pieces.js (a test keeps them the same); in the order they are joined
 TICKS = {
     "age": _n(1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13, 18, 22, 23, 24, 25, 26, 27, 29, 31, 32, 33),
-    "csafe": _CHAT, "safe": _n(*range(1, 14), 18, 22, 24, 25, 26, 27, 29, 32),
-    "british": _n(*range(1, 14), 18, 22, 24, 25, 26, 29, 31, 32), "maths_write": _n(1, 2, 4, 8, 10, 13, 18, 22, 24, 29, 32),
+    "csafe": _CHAT, "safe": _n(1, 2, 4, 5, 6, 7, 10, 11, 13, 18, 22, 24, 25, 26, 27, 29, 32),
+    "british": _n(*range(1, 8), *range(10, 14), 18, 21, 22, 24, 25, 26, 29, 31, 32), "maths_write": _n(1, 2, 4, 8, 10, 13, 18, 22, 24, 29, 32),
     "science": _n(1, 2, 4, 8, 10, 13, 18, 22, 24, 29, 32), "maths_copy": _n(14, 15, 16, 17, 34), "copying": _n(14, 15, 16, 17), "json": _n(*range(4, 21), 23, 24, *range(27, 35)),
-    "original": _n(4, 5, 6, 7, 18), "check": _n(4, 13, 18, 22, 26, 29), "exam": _n(4, 6, 7, 18), "marking": _n(10, 11),
-    "data": _n(*range(1, 21), 22, 23, 24, *range(26, 34)), "source": _n(24, 26, 27),
+    "original": _n(4, 5, 6, 7, 18), "check": _n(1, 2, 4, 6, 13, 18, 22, 23, 29, 32), "exam": _n(4, 6, 7, 18), "marking": _n(10, 11),
+    "data": _n(1, 2, 3, *range(10, 13), *range(14, 25), *range(26, 34)), "source": _n(24, 26),
     "voice": _CHAT, "reply": _CHAT, "marks": _CHAT, "miss": _CHAT, "screen": _CHAT, "notes": _CHAT, "buttons": _CHAT,
     "english": _CHAT,
 }
