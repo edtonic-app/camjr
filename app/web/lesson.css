@@ -503,8 +503,9 @@ body.light .tools button[aria-pressed="true"] { background: var(--cyan); color: 
 .frac > span + span { border-top: 1.5px solid currentColor; }
 /* English: the text on the left, its questions on the right */
 #board.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-#board.two > .col-text { position: sticky; top: 0; max-height: calc(100vh - 220px); overflow-y: auto; }
+#board.two { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+#board.two > div { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 900px) {
   #board.two { display: block; }
-  #board.two > .col-text { position: static; max-height: none; }
+  #board.two > div { overflow: visible; }
 }

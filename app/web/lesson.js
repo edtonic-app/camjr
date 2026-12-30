@@ -202,6 +202,7 @@ const Lesson = (() => {
     } else maths(d, b.text);
     return d;
   }
+  let shownText = "";
   function drawBoard() {
     const old = viewing === null ? null : (data.earlier || []).find((p) => p.page === viewing);
     const blocks = old ? old.blocks : data.board, fresh = old ? blocks.length : data.fresh || 0;
@@ -215,7 +216,10 @@ const Lesson = (() => {
     const first = shownBoard === "" || shownBoard === "[]";
     shownBoard = key;
     boardEl.textContent = ""; $("sheet").style.height = "";
+    const at = boardEl.querySelector(".col-text")?.scrollTop || 0, same = passage === shownText;
+    shownText = passage;
     boardEl.classList.toggle("two", two);
+    boardEl.style.height = two && !matchMedia("(max-width: 900px)").matches ? `${Math.max(240, scroller.clientHeight - 90)}px` : "";
     const left = two ? el("div", "col-text") : boardEl, right = two ? el("div", "col-questions") : boardEl;
     if (two) boardEl.append(left, right);
     before.forEach((b) => right.appendChild(block(b)));
@@ -235,7 +239,11 @@ const Lesson = (() => {
     });
     // bring the new part into view; a long passage above a new question scrolls out of the way, not the question
     scroller.scrollTop = 0;
-    if (target && scroller.scrollHeight > scroller.clientHeight)
+    if (two) {                                   // the reader's place in the text is kept; the questions move to the new one
+      left.scrollTop = same ? at : 0;
+      if (target && target.parentElement === right) right.scrollTop = target.offsetTop - right.offsetTop - 16;
+    }
+    if (!two && target && scroller.scrollHeight > scroller.clientHeight)
       scroller.scrollTop = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
   }
   /* earlier questions: nothing the learner wrote is lost when the tutor turns the page */

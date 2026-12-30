@@ -1024,5 +1024,5 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
 .qp .frac > span + span { border-top: 1.5px solid currentColor; }
 /* English practice papers: the text on the left, the question and answer on the right */
 .qp-two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-.qp-two > .qp-passage { max-height: 68vh; }
-@media (max-width: 900px) { .qp-two { display: block; } .qp-two > .qp-passage { max-height: 38vh; } }
+.qp-two > * { max-height: 68vh; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 900px) { .qp-two { display: block; } .qp-two > * { max-height: none; overflow: visible; } .qp-two > .qp-passage { max-height: 38vh; overflow-y: auto; } }

@@ -11,9 +11,29 @@ const Tools = (() => {
   const CM = 38;
   const paper = () => list().find((m) => m.tool === "paper") || { kind: "" };
 
+  /* English: the text and the questions each scroll by themselves; marks made on one move with it */
+  const panes = () => ($("board").classList.contains("two") && !matchMedia("(max-width: 900px)").matches ? [...$("board").children] : []);
+  const paneBox = (el) => {
+    const s = sheet().getBoundingClientRect(), r = el.getBoundingClientRect(), z = s.width / sheet().clientWidth || 1;
+    return { x: (r.left - s.left) / z, y: (r.top - s.top) / z, w: r.width / z, h: r.height / z };
+  };
+  const paneAt = (x) => { const i = panes().findIndex((el) => { const b = paneBox(el); return x >= b.x && x <= b.x + b.w; }); return i < 0 ? undefined : i; };
+  const scrolled = (i) => (i === undefined || !panes()[i] ? 0 : Math.round(panes()[i].scrollTop));
+  function inPane(g, m, k) {
+    const el = m.pane === undefined ? null : panes()[m.pane];
+    if (!el) { paint(g, m, k); return; }
+    const b = paneBox(el);
+    g.save(); g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.clip(); g.translate(0, -el.scrollTop); paint(g, m, k); g.restore();
+  }
+  function ink() {
+    const g = canvas().getContext("2d");
+    g.clearRect(0, 0, canvas().width, canvas().height);
+    list().forEach((m) => inPane(g, m, scaleOf(m)));
+  }
   function size() {
     const c = canvas(), s = sheet(), board = $("board");
-    const w = s.clientWidth, h = Math.max($("scroll").clientHeight, board.offsetHeight + 160, ...list().map(bottom));
+    const w = s.clientWidth, two = panes().length > 0;
+    const h = two ? Math.max($("scroll").clientHeight - 90, board.offsetHeight) : Math.max($("scroll").clientHeight, board.offsetHeight + 160, ...list().map(bottom));
     s.style.height = h + "px";
     const dpr = window.devicePixelRatio || 1;
     [c, $("grid")].forEach((x) => {
@@ -129,7 +149,8 @@ const Tools = (() => {
     ruled($("grid").getContext("2d"), sheet().clientWidth, sheet().clientHeight);
     $("paper").value = paper().kind;
     document.querySelectorAll("[data-paper]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.paper === paper().kind)));
-    list().forEach((m) => paint(g, m, scaleOf(m)));
+    list().forEach((m) => inPane(g, m, scaleOf(m)));
+    panes().forEach((el) => { el.onscroll = ink; });
     const box = $("notes"); box.textContent = "";
     list().filter((m) => m.tool === "type").forEach((m) => box.appendChild(note(m)));
     list().filter((m) => m.tool === "table").forEach((m) => box.appendChild(grid(m)));
@@ -234,7 +255,7 @@ const Tools = (() => {
     });
   }
   function erase(p) {
-    const keep = list().filter((m) => !(m.points && touches(m, p)));
+    const keep = list().filter((m) => !(m.points && touches(m, [p[0], p[1] + scrolled(m.pane)])));
     if (keep.length !== list().length) { marks[page] = keep; redraw(); save(); }
   }
   function choose(next) {
@@ -263,17 +284,18 @@ const Tools = (() => {
     const p = at(e);
     if (tool === "erase" || (e.buttons & 32)) { stroke = { erase: true, id: e.pointerId }; erase(p); return; }   // 32: the pen's eraser end
     const pressure = e.pointerType === "pen" && e.pressure ? Math.round(e.pressure * 100) / 100 : 0.5;
-    stroke = { id: e.pointerId, m: { tool, points: [p], width: sheet().clientWidth, pressure } };
+    const pane = paneAt(p[0]);
+    stroke = { id: e.pointerId, m: { tool, pane, points: [[p[0], p[1] + scrolled(pane)]], width: sheet().clientWidth, pressure } };
     list().push(stroke.m);
   }
   function move(e) {
     if (!stroke || e.pointerId !== stroke.id) return;
     const p = at(e);
     if (stroke.erase) { erase(p); return; }
-    const s = scaleOf(stroke.m), q = [Math.round(p[0] / s), p[1]], last = stroke.m.points[stroke.m.points.length - 1];
+    const s = scaleOf(stroke.m), q = [Math.round(p[0] / s), p[1] + scrolled(stroke.m.pane)], last = stroke.m.points[stroke.m.points.length - 1];
     if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 2) return;
     stroke.m.points.push(q);
-    paint(canvas().getContext("2d"), { ...stroke.m, points: [last, q] }, s);
+    inPane(canvas().getContext("2d"), { ...stroke.m, points: [last, q] }, s);
   }
   function up(e) {
     if (!stroke || e.pointerId !== stroke.id) return;
@@ -380,6 +402,10 @@ const Tools = (() => {
       const d = note(m); $("notes").appendChild(d); d.focus();
       $("undo").disabled = $("clear").disabled = false;
     });
+    canvas().addEventListener("wheel", (e) => {                       // with a pen or highlighter picked, the wheel still scrolls
+      const el = panes()[paneAt(at(e)[0])];
+      if (el) { el.scrollTop += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
     new ResizeObserver(() => requestAnimationFrame(() => { if (!stroke && !document.activeElement.classList.contains("note")) redraw(); })).observe($("scroll"));   // next frame, so opening a panel is not reported as an error
 
     KEYS.forEach(([label, text]) => {

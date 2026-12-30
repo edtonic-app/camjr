@@ -488,7 +488,9 @@ const GenQP = (() => {
   function draw() {
     if (!here()) return;
     const pages = { home: homeHtml, build: buildHtml, exam: examHtml, marking: markingHtml, score: scoreHtml, review: reviewHtml, full: fullHtml };
+    const at = $(".qp-two > .qp-passage")?.scrollTop;          // the reader's place in the text is kept
     put(`<div class="qp">${pages[page]()}</div>`);
+    if (at && $(".qp-two > .qp-passage")) $(".qp-two > .qp-passage").scrollTop = at;
     if (page === "exam") paintClock(false);
   }
   function move(to) { page = to; ask = ""; err = to === "review" || to === "score" || to === "full" ? "" : err; draw(); $("#view").scrollTop = 0; }
