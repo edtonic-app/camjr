@@ -107,6 +107,18 @@ def save(lib, part: str, data: dict) -> dict:
     return body
 
 
+def own(lib) -> list[str]:
+    """Pages where wording saved here differs from Studio's own: the saved wording is what gets published."""
+    return [p for p in parts() if draft(lib, p) != default(lib, p)]
+
+
+def forget(lib) -> int:
+    """Drop the saved wording of every page, so Studio's own is used again."""
+    mine = own(lib)
+    lib.store.write("instructions", "prompts", {"drafts": {}}, action="saved")
+    return len(mine)
+
+
 def problem(lib, part: str) -> str:
     empty = [LABELS[k] for k, v in draft(lib, part).items() if k != "tasks" and not str(v).strip()]
     return f"“{empty[0]}” is empty." if empty else ""
@@ -118,6 +130,19 @@ def waiting(live: dict, task: str) -> list[str]:
     need = [f"page_{task}"] + [f"piece_{k}" for k, ticks in TICKS.items()
                                if task in (have(f"piece_{k}") or {}).get("tasks", ticks)]
     return [p for p in need if not have(p)]
+
+
+def to_publish(lib, live: dict) -> dict:
+    """{part: body} of every piece and page the server's jobs need that is not on the server as it is here."""
+    out = {}
+    for part in parts():
+        body = draft(lib, part)
+        if part.startswith("piece_") and not set(body["tasks"]) & set(SERVER_TASKS):
+            continue                                  # only for Studio's own jobs, which have not moved over yet
+        body = {k: v.strip() if isinstance(v, str) else v for k, v in body.items()}      # as the server keeps it
+        if (live.get(part) or {}).get("body") != body:
+            out[part] = body
+    return out
 
 
 def today(lib, task: str) -> str:
@@ -141,6 +166,7 @@ def screen(lib, live: dict) -> dict:
         have = live.get(part)
         out.append({"id": part, "name": title(part), "draft": body, "locked": LOCKED.get(part[6:], []) if part.startswith("piece_") else [],
                     "live": {k: have[k] for k in ("version", "published_at", "kept")} if have else None,
-                    "changed": bool(have) and have["body"] != body})
+                    "changed": bool(have) and have["body"] != {k: v.strip() if isinstance(v, str) else v for k, v in body.items()}})
     return {"parts": out, "labels": LABELS, "tasks": TASKS, "server_tasks": SERVER_TASKS,
+            "to_publish": list(to_publish(lib, live)), "all": live.get("prompts_all"), "own": own(lib),
             "waiting": {t: [title(p) for p in waiting(live, t)] for t in SERVER_TASKS}}

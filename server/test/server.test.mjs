@@ -1891,6 +1891,36 @@ test('practice papers and the report correction use what Studio published', asyn
   assert.equal((await admin('instructions/undo', 'POST', { part: 'papers' })).data.live, 0);
 });
 
+test('all new prompts at once: all or nothing, and one undo takes every page back', async () => {
+  const { assemble, live } = await import('../src/pieces.js');
+  const mine = Object.fromEntries(Object.entries(PIECES).filter(([, x]) => x.tasks.includes('judge'))
+    .map(([id, x]) => [`piece_${id}`, { text: `TOGETHER-${id}`, tasks: x.tasks }]));
+  const parts = { ...mine, page_judge: { who: 'TOGETHER-WHO', job: ' TOGETHER-JOB ' } };
+  const before = (await admin('instructions')).data;
+  assert.equal(before.prompts_all, null);
+  // one bad page: nothing at all is stored
+  const bad = await admin('prompts', 'PUT', { parts: { ...parts, page_judge: { who: 'x', job: '' } } });
+  assert.equal(bad.status, 400);
+  const line = 'This one line is put in two pages that go to the very same task.';
+  assert.equal((await admin('prompts', 'PUT', { parts: { ...parts, page_judge: { who: line, job: `a\n${line}` }, piece_json: { text: line, tasks: PIECES.json.tasks } } })).status, 400);
+  assert.equal((await admin('prompts', 'PUT', { parts: { rules: {} } })).status, 400);
+  assert.deepEqual((await admin('instructions')).data, before);
+  assert.equal((await admin('prompts', 'PUT', { parts })).data.published, Object.keys(parts).length);
+  let now = (await admin('instructions')).data;
+  assert.equal(now.page_judge.body.job, 'TOGETHER-JOB');
+  assert.equal(now.prompts_all.count, Object.keys(parts).length);
+  assert.ok(assemble(Object.fromEntries(Object.entries(now).filter(([, v]) => v && v.body).map(([k, v]) => [k, v.body])), 'judge'));
+  // a second publish of one page, one by itself after that, then the undo of each "all"
+  assert.equal((await admin('prompts', 'PUT', { parts: { page_judge: { who: 'SECOND', job: 'JOB' } } })).status, 200);
+  assert.equal((await admin('instructions', 'PUT', { part: 'page_judge', body: { who: 'BY-ITSELF', job: 'JOB' } })).status, 200);
+  assert.equal((await admin('prompts/undo', 'POST', {})).data.undone, 1);
+  assert.equal((await admin('instructions')).data.page_judge.body.who, 'TOGETHER-WHO');
+  assert.equal((await admin('prompts/undo', 'POST', {})).status, 200);
+  assert.deepEqual((await admin('instructions')).data, before);
+  assert.equal((await admin('prompts/undo', 'POST', {})).status, 409);
+  assert.ok(live);
+});
+
 test('shared pieces and a task page: published part by part, used only when complete, repeats refused, undo goes back', async () => {
   const put = (part, body) => admin('instructions', 'PUT', { part, body });
   const ids = Object.entries(PIECES).filter(([, x]) => x.tasks.includes('solver'));

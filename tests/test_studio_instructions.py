@@ -139,3 +139,23 @@ def test_the_childs_record_is_fixed_when_the_lesson_starts(monkeypatch):
     chat = lesson.LessonChat(None, None, None, 7)
     first, second = chat.prepare("hello"), chat.prepare("again")
     assert first["snapshot"] == second["snapshot"] == {"evidence": {"n": 1}} and made == [7]
+
+
+def test_all_new_prompts_publish_and_undo_together(studio):
+    from app.studio import prompts
+    server, sent = studio.client, []
+    with pytest.raises(api.ApiError, match="has not been updated"):
+        studio.do_publish_prompts()
+    old = server.instructions
+    server.instructions = lambda: {**old(), "prompts_all": None, **{k: {"body": v, "version": 1, "published_at": 1, "kept": 1} for s in sent for k, v in s.items()}}
+    server.publish_prompts = lambda parts: sent.append(parts) or len(parts)
+    server.undo_prompts = lambda: len(sent.pop())
+    prompts.save(studio.lib, "page_judge", {"job": ""})
+    with pytest.raises(api.ApiError, match="Nothing was published. Judge"):
+        studio.do_publish_prompts()
+    assert not sent
+    studio.do_forget_prompts()
+    assert studio.do_publish_prompts() == {"published": 33}
+    with pytest.raises(api.ApiError, match="already up to date"):
+        studio.do_publish_prompts()
+    assert studio.do_undo_prompts() == {"undone": 33} and studio.do_prompts()["to_publish"]

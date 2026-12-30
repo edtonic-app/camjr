@@ -18,7 +18,7 @@ from app import edition as _edition
 # v0.11.0: two products from one code base; v0.16.0 names: CamJr (Student) and CamJr Studio (app/edition.py)
 APP_NAME = _edition.app_name()
 APP_ID = _edition.app_id()
-APP_VERSION = "0.77.1"
+APP_VERSION = "0.77.2"
 # Does this release change CamJr Studio? Only then is its installer published, so the Studio computer is not asked to
 # update for changes that are only in the learner's app. Set it for every release.
 STUDIO_RELEASE = True
@@ -29,6 +29,9 @@ GITHUB_REPO = "edtonic-app/camjr-releases"
 
 # Shown once after an upgrade and in Settings > About.
 WHATS_NEW = {
+    "0.77.2": [
+        "Studio: Prompt Engineering has Publish all, which sends every new prompt together, with one Undo.",
+    ],
     "0.77.1": [
         "Lessons: your progress is saved the first time more often, without asking the tutor again.",
         "Power Up: a mistake is only judged after you have answered.",

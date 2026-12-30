@@ -110,3 +110,34 @@ def test_the_teacher_is_for_lessons_and_markers_are_cold():
         assert not re.search(r"\bkind and\b|generous|encouraging", _sent(task)), task
     for task in ("lesson", "powerup"):
         assert "personal details" in PIECES["csafe"][1] and task in prompts.TICKS["csafe"]
+
+
+def test_all_new_prompts_can_go_together():
+    """What "Publish all new prompts" sends passes the server's own checks, the repeat check included."""
+    Lib.store.data.clear()
+    send = prompts.to_publish(Lib, {})
+    code = """
+const p = await import("./server/src/pieces.js");
+let t = ""; for await (const c of process.stdin) t += c;
+const parts = JSON.parse(t), out = [];
+for (const [id, body] of Object.entries(parts)) { const why = p.problem(id, body) || p.repeatProblem(parts, id, body); if (why) out.push(id + ": " + why); }
+const live = Object.fromEntries(Object.entries(parts).map(([id, b]) => [id, p.clean(id, b)]));
+console.log(JSON.stringify({ out, ready: p.TASKS.filter((x) => p.assemble(live, x)), live }));
+"""
+    run = subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, input=json.dumps(send), capture_output=True, text=True, check=True)
+    got = json.loads(run.stdout)
+    assert got["out"] == []
+    assert got["ready"] == list(prompts.SERVER_TASKS)
+    live = {k: {"body": v, "version": 1, "published_at": 1, "kept": 1} for k, v in got["live"].items()}
+    assert prompts.to_publish(Lib, live) == {}
+    assert not any(prompts.waiting(live, x) for x in prompts.SERVER_TASKS)
+    assert len(send) == 33
+
+
+def test_wording_saved_here_is_shown_and_can_be_dropped():
+    Lib.store.data.clear()
+    assert prompts.own(Lib) == []
+    prompts.save(Lib, "piece_age", {"text": "Mine"})
+    assert prompts.own(Lib) == ["piece_age"] and prompts.to_publish(Lib, {})["piece_age"]["text"] == "Mine"
+    assert prompts.forget(Lib) == 1 and prompts.own(Lib) == []
+    assert prompts.to_publish(Lib, {})["piece_age"]["text"] == PIECES["age"][1]

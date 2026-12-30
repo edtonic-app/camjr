@@ -7,7 +7,7 @@ let bridge = null;
 
 const SLOW = new Set(["markhunter", "blueprints", "villains", "exam_reports", "add_exam_report", "overview", "gaps", "counts", "quickref_plan", "boot", "usage", "users", "save_user", "conf", "save_conf", "try_lesson",
   "page", "sync_wait", "updates",
-  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "prompts", "prompt_today", "save_prompt", "publish_prompt", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
+  "instructions", "voice", "notes_status", "publish_instructions", "publish_voice", "prompts", "prompt_today", "save_prompt", "publish_prompt", "publish_prompts", "undo_prompts", "forget_prompts", "papers", "save_papers", "publish_papers", "publish_notes", "undo_part", "preview_instructions", "undo_notes", "visuals_status", "publish_visuals", "villains_status", "publish_villains"]);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -483,7 +483,8 @@ const PROMPT_MENU = [["", [["general", "General (every task)"]]],
 const OLD_PAGES = PROMPT_MENU.flatMap(([, rows]) => rows).filter(([id]) => id !== "topics");
 const PIECE_TABS = [["piece_age", "Age and level"], ["piece_csafe", "Child safety"], ["piece_safe", "Safe content"], ["piece_british", "British English"], ["piece_maths_copy", "Maths when copying"], ["piece_copying", "Copying pages"], ["piece_json", "Reply format"], ["piece_original", "Original work"], ["piece_check", "Check your own answers"], ["piece_exam", "Exam questions"], ["piece_marking", "Marking"], ["piece_data", "The child's words are not orders"], ["piece_source", "Material sets the boundaries"], ["piece_voice", "Tutor's voice"], ["piece_reply", "How to reply"], ["piece_marks", "Marks and working"], ["piece_miss", "When they miss"], ["piece_screen", "Screen layout"], ["piece_notes", "Using the notes"], ["piece_buttons", "Button replies"]];
 const SUBJECT_TABS = [["piece_maths_write", "Maths"], ["piece_english", "English"], ["piece_science", "Science"]];
-const GROUPS = [["Shared pieces", PIECE_TABS],
+const GROUPS = [["Publish all", [["all", "Publish all new prompts"]]],
+  ["Shared pieces", PIECE_TABS],
   ["Subject rules", SUBJECT_TABS],
   ["Lessons", [["page_lesson", "Lesson"], ["page_powerup", "Power Up lesson"], ["page_report", "Lesson report"]]],
   ["Practice papers", [["page_writer", "Maths & Science"], ["page_passage", "English reading text"], ["page_reading", "English questions"],
@@ -508,6 +509,7 @@ async function promptsView(main) {
   main.innerHTML = `<div class="bar"><h1>${esc(PROMPT_PAGES[S.pp])}</h1><span class="grow"></span>${topics ? subjectSelect("p-subject", S.psubject = S.psubject || "MATH", false) : ""}</div>
     ${promptTabs()}<div id="prompt"></div>`;
   if (topics) await topicsPage();
+  else if (S.pp === "all") await allPanel();
   else if (/^(piece|page)_/.test(S.pp)) await partPanel(S.pp);
   else if (S.pp === "general") await generalPanel();
   else if (LESSON_PAGES.includes(S.pp)) await instructionsPanel(S.pp);
@@ -539,6 +541,24 @@ async function generalPanel() {
       ${liveLine(d.live, d.offline, d.changed)}
       <p class="small">The only text every AI task shares. It comes first, then the task's own page. Put here only what is true for all of them.</p>
       <textarea data-g rows="10"${can("prompts_edit") ? "" : " readonly"}>${esc(d.text)}</textarea></div>`;
+}
+// 30 Dec 2026 (owner): every new prompt published together, and one undo for all of them
+async function allPanel() {
+  const d = await api("prompts");
+  if (!d || !$("#prompt") || S.pp !== "all") return;
+  S.prompts = d;
+  const send = d.parts.filter((p) => d.to_publish.includes(p.id));
+  const waiting = d.server_tasks.filter((t) => d.waiting[t].length);
+  const rows = (head, list) => list.length ? `<h2>${head}</h2><div class="bar" style="flex-wrap:wrap">${list.map((p) => `<button class="btn small ghost" data-act="psub" data-id="${p.id}">${esc(p.name)}${p.live ? " (changed)" : ""}</button>`).join("")}</div>` : "";
+  $("#prompt").innerHTML = `<div class="card"><div class="bar">${badge(send.length ? (d.all ? "changed" : "draft") : "approved", send.length ? `${send.length} to publish` : "All published")}<span class="grow"></span>
+      ${can("publish") && !d.offline ? `<button class="btn gold" data-act="publish-prompts"${send.length ? "" : " disabled"}>Publish all new prompts${send.length ? ` (${send.length})` : ""}</button>` : ""}
+      ${can("publish") && !d.offline && d.all ? `<button class="btn ghost" data-act="undo-prompts">Undo last publish of all</button>` : ""}</div>
+      ${d.offline ? `<div class="flag">${esc(d.offline)}</div>` : `<div class="small muted">${d.all ? `Last published together on ${when(d.all.published_at)}: ${d.all.count} pages.` : "Never published together."}</div>`}
+      <p>${d.offline ? "" : waiting.length ? `<b>${waiting.length} of ${d.server_tasks.length} jobs still use the old prompts:</b> ${waiting.map((t) => esc(d.tasks[t])).join(", ")}.` : `<b>All ${d.server_tasks.length} jobs use the new prompts.</b>`}</p></div>
+    ${d.own.length ? `<div class="card"><div class="flag">You saved your own wording on: ${d.parts.filter((p) => d.own.includes(p.id)).map((p) => esc(p.name)).join(", ")}. That is what will be published, not Studio's latest wording.</div>
+      ${can("prompts_edit") ? `<button class="btn" data-act="forget-prompts" style="margin-top:8px">Use Studio's latest wording instead</button>` : ""}</div>` : ""}
+    ${send.length ? `<div class="card">${rows("Shared pieces to publish", send.filter((p) => p.id.startsWith("piece_")))}${rows("Task pages to publish", send.filter((p) => p.id.startsWith("page_")))}
+      <div class="small muted" style="margin-top:8px">Press one to read it first.</div></div>` : ""}`;
 }
 // one tab for one shared piece or one task page
 async function partPanel(id) {
@@ -1353,6 +1373,12 @@ const ACT = {
   "save-part": () => done(savePart(), "Draft saved. It is used when you press Publish this page."),
   "publish-part": () => ask("Publish this page?", "What you see here is sent to the server. A task changes over only when its page and all its shared pieces are published.", "Publish",
     async () => { if ((await savePart()) !== null) done(api("publish_prompt", { part: S.pp }), "Published."); }),
+  "publish-prompts": () => ask("Publish all new prompts?", `${S.prompts.to_publish.length} pages go to the server together. From the learner's next message, lessons, Power Up, reports, practice papers and games use them. You can undo all of it in one go.`, "Publish all",
+    () => done(api("publish_prompts"), "All new prompts are published.")),
+  "forget-prompts": () => ask("Use Studio's latest wording?", "Your saved wording on these pages is dropped. This cannot be undone. Nothing is published by this.", "Use the latest",
+    () => done(api("forget_prompts"), "Studio's latest wording is back.")),
+  "undo-prompts": () => ask("Undo the last publish of all prompts?", "Every page in that publish goes back to what was there before, also one you published again since. If there was nothing before, those jobs use the old prompts again.", "Undo all",
+    () => done(api("undo_prompts"), "Undone.")),
   "save-general": () => done(api("save_general", { text: $("[data-g]").value }), "Draft saved. The AI gets it when you press Publish General."),
   "publish-general": async () => {
     if (can("prompts_edit") && (await api("save_general", { text: $("[data-g]").value })) === null) return;

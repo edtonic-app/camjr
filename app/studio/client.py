@@ -198,6 +198,13 @@ class StudioClient(AdminClient):
     def publish_part(self, part: str, body: dict) -> dict:
         return self._admin("PUT", "/v1/admin/lessons/instructions", {"part": part, "body": body})
 
+    def publish_prompts(self, parts: dict) -> int:
+        """All these shared pieces and task pages in one go: every one is stored, or none."""
+        return self._admin("PUT", "/v1/admin/lessons/prompts", {"parts": parts})["published"]
+
+    def undo_prompts(self) -> int:
+        return self._admin("POST", "/v1/admin/lessons/prompts/undo", {})["undone"]
+
     def undo_part(self, part: str) -> dict:
         return self._admin("POST", "/v1/admin/lessons/instructions/undo", {"part": part})
 

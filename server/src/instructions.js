@@ -177,8 +177,61 @@ export async function publishedParts(db, codes) {
 
 export const kept = async (db, part) => (await db.prepare('SELECT COUNT(*) AS n FROM instruction_part WHERE part = ?').bind(part).first()).n;
 
+/** Every new prompt in one go (30 Dec 2026). One batch: all of it is stored, or none. A marker remembers what was sent. */
+const TOGETHER = 'prompts_all';
+
+/** A plain-words problem with a set of pieces and pages about to be published together, or ''. */
+export async function togetherProblem(db, parts) {
+  const ids = parts && typeof parts === 'object' && !Array.isArray(parts) ? Object.keys(parts) : [];
+  if (!ids.length) return 'There is nothing to publish.';
+  const other = ids.find((id) => !pieces.isPart(id));
+  if (other) return `Unknown page "${other.slice(0, 40)}".`;
+  for (const id of ids) {
+    const why = pieces.problem(id, parts[id]);
+    if (why) return `${id.replace('_', ' ')}: ${why}`;
+  }
+  const after = { ...(await pieces.live(db)), ...parts };
+  for (const id of ids) {
+    const why = pieces.repeatProblem(after, id, parts[id]);
+    if (why) return why;
+  }
+  return '';
+}
+
+export async function publishTogether(db, parts, t) {
+  const rows = await db.prepare('SELECT part, MAX(version) AS v FROM instruction_part GROUP BY part').all();
+  const last = Object.fromEntries(rows.results.map((r) => [r.part, r.v]));
+  const sent = {};
+  const stmts = [];
+  const add = (part, body) => {
+    const version = (last[part] || 0) + 1;
+    stmts.push(db.prepare('INSERT INTO instruction_part (part, version, body, published_at) VALUES (?, ?, ?, ?)')
+      .bind(part, version, JSON.stringify(body), t));
+    stmts.push(db.prepare('DELETE FROM instruction_part WHERE part = ? AND version <= ?').bind(part, version - KEEP));
+    return version;
+  };
+  for (const [part, body] of Object.entries(parts)) sent[part] = add(part, pieces.clean(part, body));
+  add(TOGETHER, { sent });
+  await db.batch(stmts);
+  return Object.keys(sent).length;
+}
+
+/** Back to how it was before the last "publish all": those pages, and anything published on them since, go. */
+export async function undoTogether(db) {
+  const have = await latest(db, TOGETHER);
+  if (!have) return null;
+  const sent = Object.entries(have.body.sent);
+  await db.batch([
+    ...sent.map(([part, version]) => db.prepare('DELETE FROM instruction_part WHERE part = ? AND version >= ?').bind(part, version)),
+    db.prepare('DELETE FROM instruction_part WHERE part = ? AND version = ?').bind(TOGETHER, have.version),
+  ]);
+  return sent.length;
+}
+
 export async function status(db) {
   const out = {};
+  const together = await latest(db, TOGETHER);
+  out.prompts_all = together ? { published_at: together.published_at, count: Object.keys(together.body.sent).length } : null;
   for (const part of PARTS.filter((x) => !pieces.isPart(x))) {
     const have = await latest(db, part);
     out[part] = have ? { ...have, kept: await kept(db, part) } : null;

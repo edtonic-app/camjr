@@ -1530,6 +1530,30 @@ class StudioApi:
         self._require_live()
         return {"version": self.client.publish_part(part, prompts.draft(self.lib, part))["version"]}
 
+    @needs("prompts_edit")
+    def do_forget_prompts(self):
+        return {"dropped": prompts.forget(self.lib)}
+
+    @needs("publish")
+    def do_publish_prompts(self):
+        """Every new prompt in one go. Nothing is sent when any of them has a fault."""
+        self.lib.store.refresh()
+        live = self._require_live()
+        if "prompts_all" not in live:
+            raise ApiError("The server has not been updated yet. Run “Deploy credits server”, then try again.")
+        send = prompts.to_publish(self.lib, live)
+        if not send:
+            raise ApiError("The new prompts on the server are already up to date.")
+        for part in send:
+            why = prompts.problem(self.lib, part)
+            if why:
+                raise ApiError(f"Nothing was published. {prompts.title(part)}: {why}")
+        return {"published": self.client.publish_prompts(send)}
+
+    @needs("publish")
+    def do_undo_prompts(self):
+        return {"undone": self.client.undo_prompts()}
+
     @needs("publish")
     def do_undo_part(self, part: str):
         return self.client.undo_part(part)

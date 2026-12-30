@@ -1145,6 +1145,18 @@ async function lessonAdmin(request, env, path) {
     if (problem) throw new HttpError(400, 'bad_part', problem);
     return reply({ ok: true, part, version: await instructions.publishPart(db, part, body.body, now()) });
   }
+  // 30 Dec 2026: all the new pieces and pages at once, and one undo for all of them
+  if (path === '/v1/admin/lessons/prompts' && m === 'PUT') {
+    const { parts } = await readJson(request);
+    const problem = await instructions.togetherProblem(db, parts);
+    if (problem) throw new HttpError(400, 'bad_part', problem);
+    return reply({ ok: true, published: await instructions.publishTogether(db, parts, now()) });
+  }
+  if (path === '/v1/admin/lessons/prompts/undo' && m === 'POST') {
+    const undone = await instructions.undoTogether(db);
+    if (undone === null) throw new HttpError(409, 'nothing_published', 'There is no publish of all prompts to undo.');
+    return reply({ ok: true, undone });
+  }
   if (path === '/v1/admin/lessons/instructions/undo' && m === 'POST') {
     const body = await readJson(request);
     const part = String(body.part || '');
