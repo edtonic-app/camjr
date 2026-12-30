@@ -21,6 +21,8 @@ SVG = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
 LEARNED = re.compile(r"<learned([^>]*)>(.*?)(?:</learned>|(?=<)|\Z)", re.S | re.I)
 HEARD = re.compile(r"<heard>\s*(\w*)\s*(?:</heard>)?", re.I)
 POWERUP = re.compile(r"</?powerup\b[^>]*>", re.I)     # 0.42.0: Power Up's own mark, never shown (core/mistakes)
+# 0.77.3: a model's own control marks, which it sometimes writes into a reply (seen: </｜DSML｜ parameter>)
+CONTROL = re.compile(r"</?\s*[|｜]+\s*DSML\s*[|｜]+[^<>\n]*>?|<｜[^<>\n]{0,60}｜>", re.I)
 ACTIONS = ("new", "next", "add", "keep")
 STATES = ("open", "solved", "shown", "finished")
 HEARD_WORDS = ("attempt", "other", "right", "wrong")      # 0.38.0: right / wrong say how the try went
@@ -116,6 +118,37 @@ _PAGE_LINE = re.compile(r"^(#|\?|\d+[.)]\s|=|\||\( ?\)|\[|<)")
 LOOSE_SPEECH_WORDS = 90
 
 
+SAME_WORDS = 0.6                       # this much of a line already said aloud: it is the same speech again
+
+
+def _repeats(line: str, spoken: str) -> bool:
+    """A sentence on the page that only says again, in nearly the same words, what the tutor is saying."""
+    words = re.findall(r"[^\W_]+", line.lower())
+    said = set(re.findall(r"[^\W_]+", spoken.lower()))
+    return len(words) >= 8 and sum(w in said for w in words) >= SAME_WORDS * len(words)
+
+
+def _is_row(line: str) -> bool:
+    line = line.strip()
+    return len(line) > 2 and line.startswith("|") and line.endswith("|") and line.count("|") >= 3
+
+
+def _number_steps(found: list[dict]) -> list[dict]:
+    """Steps one after another count 1, 2, 3, also when the model wrote "1." on each."""
+    last = None
+    for b in found:
+        if b["type"] != "step":
+            last = None
+            continue
+        m = re.match(r"(\d{1,2})([.)]\s+)(.*)$", b["text"], re.S)
+        if not m:
+            continue
+        n = int(m.group(1)) if last is None else last + 1
+        b["text"] = f"{n}{m.group(2)}{m.group(3)}"
+        last = n
+    return found
+
+
 def _untagged_speech(rest: str) -> tuple[str, str]:
     """(what to say, what stays for the screen). Short ordinary sentences outside the tags are what the tutor meant to say."""
     if "<svg" in rest.lower() or "[passage]" in rest.lower():
@@ -130,7 +163,7 @@ def _untagged_speech(rest: str) -> tuple[str, str]:
 
 def _read(content: str) -> dict:
     """{say: str, action: str, blocks: [...], state: str|None} for one tutor reply (the report is left out)."""
-    text = POWERUP.sub("", REPORT.sub("", content or "")).strip()
+    text = CONTROL.sub("", POWERUP.sub("", REPORT.sub("", content or ""))).strip()
     h = HEARD.search(text)
     heard = h.group(1).lower() if h and h.group(1).lower() in HEARD_WORDS else None
     text = HEARD.sub("", text).strip()                 # whatever it holds, it is never shown
@@ -142,19 +175,29 @@ def _read(content: str) -> dict:
             m = re.search(r"action\s*=\s*[\"']?(\w+)", board.group(1))
             action = m.group(1).lower() if m and m.group(1).lower() in ACTIONS else "next"
         rest = STATE.sub("", BOARD.sub("", SAY.sub("", text))).strip()
-        spoken = _plain(say.group(1)) if say else ""
+        spoken, rows = say.group(1) if say else "", []
+        if any(_is_row(x) for x in spoken.split("\n")):      # a table cannot be said: it belongs on the page
+            rows = [x for x in spoken.split("\n") if _is_row(x)]
+            spoken = "\n".join(x for x in spoken.split("\n") if not _is_row(x))
+        spoken = _plain(spoken)
         if not spoken:                               # the words were written without <say>: they are still heard
             spoken, rest = _untagged_speech(rest)
         # some replies repeat the spoken words outside the tags: that copy must not land on the page
         bare = lambda s: re.sub(r"[\W_]+", "", s.lower())
         said = bare(spoken)
         rest = "\n".join(line for line in rest.split("\n")
-                         if _PAGE_LINE.match(line.strip()) or len(bare(line)) < 20 or bare(line) not in said)
+                         if _PAGE_LINE.match(line.strip()) or (not _repeats(line, spoken) and (len(bare(line)) < 20 or bare(line) not in said)))
         extra = blocks(rest)                         # anything written outside the marks still reaches the learner
         found = blocks(board.group(2)) if board else []
+        while found and found[-1]["type"] == "text" and _repeats(found[-1]["text"], spoken):
+            found.pop()
+        if rows and not any(b["type"] == "table" for b in found + extra):
+            found = blocks("\n".join(rows)) + found
         if extra and action == "keep":
             action = "add"
-        return {"say": spoken, "action": action, "blocks": found + extra,
+        if found and action == "keep" and rows:
+            action = "add"
+        return {"say": spoken, "action": action, "blocks": _number_steps(found + extra),
                 "state": state_word, "heard": heard}
     # no marks at all (an older reply, or the model ignored the format)
     m = re.match(r"([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$", text)

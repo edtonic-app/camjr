@@ -274,3 +274,27 @@ def test_a_finding_before_the_child_has_answered_is_not_counted(env):
     mistakes.follow(db, m["error_id"], chat)
     now = mistakes.get(db, m["error_id"])
     assert now["kind"] == "method" and now["stage"] == "training"
+
+
+def test_only_time_spent_counts_not_days_the_lesson_was_paused(env, monkeypatch):
+    """A lesson paused for days was saved as 180 minutes (live test, 30 Dec 2026)."""
+    from datetime import datetime, timedelta, timezone
+    db, _, settings = env
+    m, _ = _spot(db)
+    sid = power_up_session(db, settings, m["error_id"])
+    clock = [datetime.fromisoformat(db.student.execute("SELECT COALESCE(started_at, created_at) FROM learning_sessions WHERE session_id=?", (sid,)).fetchone()[0])]
+    monkeypatch.setattr(sessions, "now_iso", lambda: clock[0].isoformat())
+    chat = []
+
+    def turn(after):
+        clock[0] += after
+        chat.extend([_you("x"), _say("check")])
+        sessions.save_draft(db, sid, {"chat": list(chat)})
+    turn(timedelta(minutes=1))
+    turn(timedelta(minutes=2))
+    turn(timedelta(days=11))                                     # back after a long pause: counted as five minutes
+    sessions.save_draft(db, sid, {"marks": {}})                  # saving something else adds nothing
+    clock[0] += timedelta(hours=1)
+    sessions.save_draft(db, sid, {"chat": list(chat)})
+    assert sessions._active_seconds(db, sid) == 8 * 60
+    assert timezone

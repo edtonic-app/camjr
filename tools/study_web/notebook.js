@@ -14,6 +14,8 @@ const Notebook = (() => {
   const HEARD = /<heard>\s*(\w*)\s*(?:<\/heard>)?/i;
   const HEARD_G = new RegExp(HEARD.source, "gi");
   const POWERUP = /<\/?powerup\b[^>]*>/gi;
+  const CONTROL = /<\/?\s*[|｜]+\s*DSML\s*[|｜]+[^<>\n]*>?|<｜[^<>\n]{0,60}｜>/gi;
+  const SAME_WORDS = 0.6;
   const ACTIONS = ["new", "next", "add", "keep"];
   const STATES = ["open", "solved", "shown", "finished"];
   const HEARD_WORDS = ["attempt", "other", "right", "wrong"];
@@ -89,6 +91,24 @@ const Notebook = (() => {
     return { ...p, say, blocks: found };
   }
 
+  const wordsOf = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  function repeats(line, spoken) {
+    const words = wordsOf(line), said = new Set(wordsOf(spoken));
+    return words.length >= 8 && words.filter((w) => said.has(w)).length >= SAME_WORDS * words.length;
+  }
+  const isRow = (x) => { const l = x.trim(); return l.length > 2 && l.startsWith("|") && l.endsWith("|") && l.split("|").length - 1 >= 3; };
+  function numberSteps(found) {
+    let last = null;
+    for (const b of found) {
+      if (b.type !== "step") { last = null; continue; }
+      const m = /^(\d{1,2})([.)]\s+)([\s\S]*)$/.exec(b.text);
+      if (!m) continue;
+      const n = last === null ? parseInt(m[1], 10) : last + 1;
+      b.text = `${n}${m[2]}${m[3]}`; last = n;
+    }
+    return found;
+  }
+
   function untaggedSpeech(rest) {
     if (rest.toLowerCase().includes("<svg") || rest.toLowerCase().includes("[passage]")) return ["", rest];
     const lines = rest.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -99,7 +119,7 @@ const Notebook = (() => {
   }
 
   function read(content) {
-    let text = (content || "").replace(REPORT, "").replace(POWERUP, "").trim();
+    let text = (content || "").replace(REPORT, "").replace(POWERUP, "").replace(CONTROL, "").trim();
     const h = HEARD.exec(text);
     const heard = h && HEARD_WORDS.includes(h[1].toLowerCase()) ? h[1].toLowerCase() : null;
     text = text.replace(HEARD_G, "").trim();
@@ -112,16 +132,24 @@ const Notebook = (() => {
         action = m && ACTIONS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : "next";
       }
       let rest = text.replace(SAY_G, "").replace(BOARD_G, "").replace(STATE_G, "").trim();
-      let spoken = say ? plain(say[1]) : "";
+      let spoken = say ? say[1] : "", rows = [];
+      if (spoken.split("\n").some(isRow)) {                // a table cannot be said: it belongs on the page
+        rows = spoken.split("\n").filter(isRow);
+        spoken = spoken.split("\n").filter((x) => !isRow(x)).join("\n");
+      }
+      spoken = plain(spoken);
       if (!spoken) [spoken, rest] = untaggedSpeech(rest);
       // some replies repeat the spoken words outside the tags: that copy must not land on the page
       const bare = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
       const heardAlready = bare(spoken);
-      rest = rest.split("\n").filter((l) => PAGE_LINE.test(l.trim()) || bare(l).length < 20 || !heardAlready.includes(bare(l))).join("\n");
+      rest = rest.split("\n").filter((l) => PAGE_LINE.test(l.trim()) || (!repeats(l, spoken) && (bare(l).length < 20 || !heardAlready.includes(bare(l))))).join("\n");
       const extra = blocks(rest);
-      const found = board ? blocks(board[2]) : [];
+      let found = board ? blocks(board[2]) : [];
+      while (found.length && found[found.length - 1].type === "text" && repeats(found[found.length - 1].text, spoken)) found.pop();
+      if (rows.length && !found.concat(extra).some((b) => b.type === "table")) found = blocks(rows.join("\n")).concat(found);
       if (extra.length && action === "keep") action = "add";
-      return { say: spoken, action, blocks: found.concat(extra), state: stateWord, heard };
+      if (found.length && action === "keep" && rows.length) action = "add";
+      return { say: spoken, action, blocks: numberSteps(found.concat(extra)), state: stateWord, heard };
     }
     const m = /^([\s\S]*?)\n\s*-{3,}\s*\n([\s\S]*)$/.exec(text);
     if (m && m[1].trim().length > 0 && m[1].trim().length <= 220 && m[2].trim()) {

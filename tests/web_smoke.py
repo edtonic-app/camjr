@@ -548,6 +548,14 @@ view.show_chat(reading, animate=True)
 view.set_controls(True, True)
 check(until(lambda: run_js("document.querySelectorAll('.b-passage .line').length === 18")), "the passage has numbered lines")
 lesson_shot("12-lesson-reading")
+# the reader's place in the text stays when an answer goes in and when the tutor replies (it jumped to the top, 30 Dec 2026)
+run_js("document.querySelector('.col-text').style.maxHeight = '120px'; document.querySelector('.col-text').scrollTop = 60")
+moved = run_js("document.querySelector('.col-text').scrollTop")
+later = reading + [{"role": "user", "content": "the word slow"},
+                   {"role": "assistant", "content": '<heard>right</heard><say>Yes.</say><notebook action="next">\n? And the next one?\n</notebook><state>open</state>'}]
+view.show_chat(later, animate=False)
+check(until(lambda: "And the next one" in (run_js("document.getElementById('board').innerText") or "")), "the next question on the text shows")
+check(moved and moved > 0 and run_js("document.querySelector('.col-text').scrollTop") > 0, "the reader's place in the text is kept")
 # Power Up uses the same lesson screen, with the session's timeline on top
 view.title, view.levels = "Mathematics · Power Up: Index laws", None
 view.power = True

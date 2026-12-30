@@ -215,8 +215,8 @@ const Lesson = (() => {
     if (key === shownBoard) return;
     const first = shownBoard === "" || shownBoard === "[]";
     shownBoard = key;
+    const at = boardEl.querySelector(".col-text")?.scrollTop || 0, same = passage === shownText;      // before the page is cleared
     boardEl.textContent = ""; $("sheet").style.height = "";
-    const at = boardEl.querySelector(".col-text")?.scrollTop || 0, same = passage === shownText;
     shownText = passage;
     boardEl.classList.toggle("two", two);
     boardEl.style.height = two && !matchMedia("(max-width: 900px)").matches ? `${Math.max(240, scroller.clientHeight - 90)}px` : "";

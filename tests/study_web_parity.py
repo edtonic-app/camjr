@@ -31,6 +31,11 @@ REPLIES = [
     "Plain words with no marks at all and no layout.",
     "<say>unterminated say <notebook action=\"new\">\n? Open question [3 marks]",
     "Short talk outside the tags.\n? A question line\n# A title line",
+    # 30 Dec 2026, from a real lesson: stray control marks, a table inside <say>, every step "1.", speech said twice
+    "<say>Not zero.</say>\n<notebook action=\"add\">\n1. 10⁻³ = 0.001\n1. 10² = 100\n2. Check\n? What is 10⁻⁴?\n</｜DSML｜ parameter>\n</notebook><state>open</state>",
+    "<say>Place the 3 in the ones column:\n| Ones | Tenths |\n|---|---|\n| 3 | |\nMove it one place right.</say><notebook action=\"add\">\n1. Move it\n= 0.3\n1. Again\n</notebook><state>shown</state>",
+    "<say>Yes, you can. Here is a council statement to read, followed by a question. Take your time with it.</say>\n<notebook action=\"new\">\n[passage]\nThe council has a plan.\n[/passage]\n? Which phrase?\n</notebook>\nYes, you can. Here is a council statement to read. Take your time, then answer the first question on the screen.",
+    "<say>Look at |x| when x is less than zero.</say><notebook action=\"keep\"></notebook>",
 ]
 CHATS = [
     [{"role": "user", "content": "Hello, I am ready to start."}, {"role": "assistant", "content": REPLIES[0]}, {"role": "user", "content": "3/8"},

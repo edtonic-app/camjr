@@ -275,6 +275,34 @@ def mark_started(db: Database, session_id: int) -> None:
                        (now_iso(), now_iso(), session_id))
 
 
+ACTIVE_PER_ANSWER = 300        # a longer pause than this is not study time
+
+
+def _active(db: Database, session_id: int, prior: dict, chat: list) -> int:
+    """Seconds spent on a lesson inside CamJr so far: the time between messages, long pauses cut short (0.77.3)."""
+    told = lambda c: sum(1 for m in c or [] if isinstance(m, dict) and m.get("role") == "user")     # noqa: E731
+    before = prior.get("chat") if isinstance(prior.get("chat"), list) else []
+    so_far = prior.get("active")
+    if not isinstance(so_far, int):
+        so_far = 60 * told(before)                    # a lesson begun in an older version: about a minute an answer
+    new = told(chat) - told(before)
+    row = db.student.execute("SELECT COALESCE((SELECT updated_at FROM session_drafts WHERE session_id=?), "
+                             "(SELECT COALESCE(started_at, created_at) FROM learning_sessions WHERE session_id=?))", (session_id, session_id)).fetchone()
+    if new <= 0 or not row or not row[0]:
+        return so_far
+    gap = (datetime.fromisoformat(now_iso()) - datetime.fromisoformat(row[0])).total_seconds()
+    return so_far + int(min(max(0, gap), ACTIVE_PER_ANSWER * new))
+
+
+def _active_seconds(db: Database, session_id: int) -> int:
+    d = get_draft(db, session_id)
+    try:
+        found = json.loads(d["state_json"]).get("active") if d and d.get("state_json") else 0
+    except (TypeError, ValueError, AttributeError):
+        found = 0
+    return found if isinstance(found, int) else 0
+
+
 def save_draft(db: Database, session_id: int, state: dict | None = None, report_text: str | None = None) -> None:
     if state is not None:        # 0.18.0: keys are merged, so the step being saved never wipes a lesson's saved chat
         old = db.student.execute("SELECT state_json FROM session_drafts WHERE session_id=?", (session_id,)).fetchone()
@@ -282,7 +310,10 @@ def save_draft(db: Database, session_id: int, state: dict | None = None, report_
             prior = json.loads(old[0]) if old and old[0] else {}
         except (TypeError, ValueError):
             prior = {}
-        state = {**(prior if isinstance(prior, dict) else {}), **state}
+        prior = prior if isinstance(prior, dict) else {}
+        if isinstance(state.get("chat"), list):
+            state = {**state, "active": _active(db, session_id, prior, state["chat"])}
+        state = {**prior, **state}
     db.student.execute(
         "INSERT INTO session_drafts(session_id, state_json, report_text, updated_at) VALUES (?,?,?,?) "
         "ON CONFLICT(session_id) DO UPDATE SET state_json=COALESCE(excluded.state_json, state_json), "
@@ -713,7 +744,10 @@ def accept(db: Database, session_id: int, res: ValidationResult, submission_id: 
         late = bool(s.get("ended_without_report")) or s["status"] == "abandoned"
         end_ts = s["ended_at"] if (late and s.get("ended_at")) else ts
         # Time: reported active minutes preferred; otherwise capped wall clock, labelled as an estimate.
-        if rep.get("duration_minutes") is not None:
+        counted = _active_seconds(db, session_id)
+        if counted:                                   # a lesson inside CamJr: the app's own count, pauses left out
+            secs, basis = counted, "active"
+        elif rep.get("duration_minutes") is not None:
             secs, basis = int(rep["duration_minutes"] * 60), "reported"
         elif s.get("started_at"):
             secs = int(min(max(0, (datetime.fromisoformat(end_ts) - datetime.fromisoformat(s["started_at"])).total_seconds()),
