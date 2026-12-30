@@ -1,0 +1,159 @@
+{
+ "spent_usd": 0,
+ "chats": [
+  {
+   "id": "maths",
+   "req": {
+    "subject": "MATH",
+    "lo_codes": [
+     "9Ni.03"
+    ],
+    "session_ref": "S9-TRIAL-M1",
+    "report_version": 2
+   },
+   "lesson": {
+    "lo_code": "9Ni.03",
+    "subject": "MATH",
+    "lo_text": "Use positive, negative and zero indices, and the index laws for multiplication and division.",
+    "topic_name": "Indices",
+    "before": [
+     "Squares, cubes and roots"
+    ],
+    "after": [
+     "Standard form"
+    ],
+    "prerequisites": []
+   },
+   "topic": {
+    "notes": "What to teach\n1. A power counts repeated factors: 2⁴ = 2 × 2 × 2 × 2.\n2. Multiplying powers of the same base: add the indices, because the factors are joined together.\n3. Dividing powers of the same base: subtract the indices, because factors cancel.\n4. a⁰ = 1, because a³ ÷ a³ = 1.\n5. A negative index means one over: 2⁻³ = 1/2³ = 1/8.\nHow it is asked\nSimplify and leave as a single power; find a missing index; explain why a⁰ = 1.\nCommon mistakes\nMultiplying the indices; multiplying the bases (2³ × 2² = 4⁵); thinking 2⁻³ is −8.",
+    "top": "Analyse"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hello, I am ready to start."
+    }
+   ]
+  },
+  {
+   "id": "power",
+   "req": {
+    "subject": "MATH",
+    "lo_codes": [
+     "9Ni.03"
+    ],
+    "session_type": "practice",
+    "session_ref": "S9-TRIAL-P1",
+    "report_version": 2,
+    "power_up": {
+     "kind": "misconception",
+     "stage": "spotted",
+     "description": "Multiplies the indices when multiplying powers",
+     "question": "Simplify y² × y⁵.",
+     "answer": "y¹⁰",
+     "used": []
+    }
+   },
+   "lesson": {
+    "lo_code": "9Ni.03",
+    "subject": "MATH",
+    "lo_text": "Use positive, negative and zero indices, and the index laws for multiplication and division.",
+    "topic_name": "Indices",
+    "before": [
+     "Squares, cubes and roots"
+    ],
+    "after": [
+     "Standard form"
+    ],
+    "prerequisites": []
+   },
+   "topic": {
+    "notes": "What to teach\n1. A power counts repeated factors: 2⁴ = 2 × 2 × 2 × 2.\n2. Multiplying powers of the same base: add the indices, because the factors are joined together.\n3. Dividing powers of the same base: subtract the indices, because factors cancel.\n4. a⁰ = 1, because a³ ÷ a³ = 1.\n5. A negative index means one over: 2⁻³ = 1/2³ = 1/8.\nHow it is asked\nSimplify and leave as a single power; find a missing index; explain why a⁰ = 1.\nCommon mistakes\nMultiplying the indices; multiplying the bases (2³ × 2² = 4⁵); thinking 2⁻³ is −8.",
+    "top": "Analyse"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hello, I am ready to start."
+    }
+   ]
+  },
+  {
+   "id": "english",
+   "req": {
+    "subject": "ENG",
+    "lo_codes": [
+     "9Ri.04"
+    ],
+    "session_ref": "S9-TRIAL-E1",
+    "report_version": 2
+   },
+   "lesson": {
+    "lo_code": "9Ri.04",
+    "subject": "ENG",
+    "lo_text": "Explain how a writer's choices of language and structure build tension in a story.",
+    "topic_name": "Fiction reading",
+    "before": [
+     "Finding evidence in a text"
+    ],
+    "after": [
+     "Comparing how two writers create effects"
+    ],
+    "prerequisites": []
+   },
+   "topic": {
+    "notes": "What to teach\n1. Short sentences speed the reader up or make a moment feel sudden.\n2. Holding information back makes the reader ask questions.\n3. Sensory detail and verb choice make a place feel threatening.\n4. An answer names the choice, quotes it briefly and says what it does to the reader.\nHow it is asked\nHow does the writer create tension in paragraph 3? Give one quotation and explain its effect.\nCommon mistakes\nNaming a technique with no effect; retelling the story.",
+    "top": "Evaluate"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hello, I am ready to start."
+    }
+   ]
+  }
+ ],
+ "jobs": [
+  {
+   "id": "checker",
+   "task": "solver",
+   "subject": "SCI",
+   "fill": {
+    "subject": "Science",
+    "calc": "calculator allowed",
+    "passage": "",
+    "questions": "1. Explain why ice floats on water.\n2. A car travels 150 m in 6 s at a steady speed. Work out its speed.\n(Answer in: m/s)\n3. A plant is given more light. What happens to it?"
+   }
+  },
+  {
+   "id": "judge",
+   "task": "judge",
+   "subject": "SCI",
+   "fill": {
+    "items": "1. Question: Explain why ice floats on water.\nA: Ice is less dense than water, because water expands when it freezes.\nB: Water spreads out when it turns to ice, so ice has a lower density.\n\n2. Question: Work out the length of the side.\nA: 5 cm\nB: 5 m\n\n3. Question: Write the fraction as a decimal.\nA: 1/2\nB: 0.5"
+   }
+  },
+  {
+   "id": "marker",
+   "task": "marker",
+   "subject": "MATH",
+   "fill": {
+    "subject": "Mathematics",
+    "extra": "",
+    "items": "1. (2 marks) Simplify 3⁴ × 3². Leave your answer as a single power.\nMark scheme:\n- M1 adds the indices: 4 + 2\n- A1 3⁶\nWorking: 4 x 2 = 8\nAnswer: 3^8\n\n2. (3 marks) A rectangle has length 8 cm and area 40 cm². Work out its perimeter.\nMark scheme:\n- M1 40 ÷ 8\n- M1 2 × (8 + their width)\n- A1 26\nWorking: 40/8 = 5\n8+5 = 13\nAnswer: 13 cm\n\n3. (1 mark) Write 2⁻³ as a fraction.\nMark scheme:\n- B1 1/8\nWorking:\nAnswer: 1/8"
+   }
+  },
+  {
+   "id": "essay",
+   "task": "essay",
+   "subject": "ENG",
+   "fill": {
+    "marks": "16",
+    "extra": "",
+    "task": "Write the opening of a story in which someone hears a noise in an empty house.",
+    "criteria": "- Content and ideas: 6 marks\n- Organisation: 4 marks\n- Vocabulary and sentence variety: 4 marks\n- Spelling and punctuation: 2 marks",
+    "writing": "It was dark. The house was empty. I herd a noise. It was realy scary and I was scared. The floorbords creaked like an old man getting up. I went to see and it was a cat. Then I went to bed."
+   }
+  }
+ ]
+}

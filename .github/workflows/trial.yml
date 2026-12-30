@@ -1,0 +1,16 @@
+name: Prompt trial
+on:
+  push:
+    branches: [trial/prompts]
+permissions:
+  contents: read
+concurrency: prompt-trial
+jobs:
+  turn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node trial/run.mjs
+        env:
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
