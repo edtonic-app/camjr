@@ -28,7 +28,7 @@ for (const c of state.chats) {
   const one = lessonBrief({ [c.lesson.lo_code]: c.lesson }, req, { rules: parts.rules, persona: null, general: '', topics: { [c.lesson.lo_code]: c.topic }, pieces: parts.pieces },
     { pressed, reporting, stuck: !pressed && (c.stuck || 0) >= 2 });
   const msgs = [{ role: 'system', content: one.blocks.join('\n\n') }, ...c.messages.slice(0, -1), { role: 'user', content: one.note ? `${last.content}\n\n${one.note}` : last.content }];
-  out[c.id] = await ask(msgs, c.req.subject, reporting ? 4000 : 2000);
+  out[c.id] = await ask(msgs, c.req.subject, reporting || c.req.subject === 'ENG' ? 4000 : 2000);
 }
 for (const j of state.jobs) {
   if (j.done) continue;
