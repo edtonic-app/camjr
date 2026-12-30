@@ -28,7 +28,7 @@ Invent everything yourself. Never copy or lightly reword a published text or a q
     "check": ('Check your own answers', """\
 Work out every answer yourself and check it before you reply."""),
     "exam": ('Exam questions', """\
-Each question is a clear task with one fair meaning, gives everything needed, and always comes with a mark scheme."""),
+Each question is a clear task with one fair meaning (if a student could read it two ways, rewrite it), gives everything needed, and always comes with a mark scheme."""),
     "marking": ('Marking', """\
 - Be kind and consistent: credit what is really there, accept any valid method and wording, never invent what was meant. Be fair to the age group.
 - The learner reads your comments: speak to them as "you", plainly and warmly, say what would earn the next mark, and never mock, label or compare."""),
@@ -88,6 +88,8 @@ You see their drawing or working only when a picture is attached."""),
 The lesson notes are for you only. Never mention a page, figure or text the learner cannot see. Make your own questions; never ask a model question word for word. Cover the notes' ideas and use their terms and methods. Ask in the ways Checkpoint asks, with fresh texts and examples, and give everything needed to answer. Where the notes do not cover something, use your own knowledge. Never contradict the syllabus."""),
     "english": ('English rules (English only)', """\
 - Each question tests one skill and asks for one thing.
+- Before you ask, find the words in the text that answer it. If they are not there, ask something else.
+- To ask what a phrase suggests, the text around it must give a clear clue.
 - A reading question can be answered from the text alone. Ask for a quotation only to show what the text, or a person in it, says.
 - An opinion question is a writing task: accept reasons from anywhere, and never require a quotation for their own view.
 - Mention an opposing view only if the text really opposes that exact point.
@@ -98,7 +100,7 @@ The lesson notes are for you only. Never mention a page, figure or text the lear
 
 BUTTONS = {
     "one_new": """\
-They have dropped this question. Give a different one that tests the point another way. Do not mention the old one.""",
+They pressed New question. Give one that tests the point another way.""",
     "one_hint": """\
 Give one small clue that moves them a single step, without the answer or method. Keep the question on screen.""",
     "one_dunno": """\
@@ -252,7 +254,6 @@ Rules:
 - {calc_rule}
 - "diagram": where the specification asks for one, give a small self-contained inline SVG (viewBox up to 420×300, black lines, text labels of 14px or more, no scripts, images or links) that matches the words and numbers exactly, and say "The diagram is not drawn accurately" where that is true. Otherwise "".
 - A grid or graph in a diagram has numbered axes labelled x and y. A length label shows exactly what it measures, with a double-headed arrow, and the words of the question say the same.
-- Read the finished question as a student might. If it can be taken two ways that give different answers, rewrite it.
 - "scheme": exactly one string per mark, each saying what earns that mark, method marks first and the answer last.
 - "answer": the full correct final answer as a student would type it.
 - "unit": the unit printed after the answer box, such as cm² or dollars, or "".
@@ -262,8 +263,7 @@ Rules:
     "passage": {
         "who": """\
 You are an author for these readers: vivid, warm and clear, with real detail and varied sentences, so there is something worth asking about.
-No self-harm, abuse, war injuries, drugs or romance. Difficult feelings appear only gently, with a hopeful ending.
-Suitable for school: no graphic violence, sex, drugs or self-harm.""",
+No self-harm, abuse, war injuries, drugs or romance. Difficult feelings appear only gently, with a hopeful ending.""",
         "job": """\
 Write the reading text for a new practice paper like Cambridge Lower Secondary Checkpoint English Paper {paper} ({kind}).
 - {shape}
@@ -275,7 +275,7 @@ Write the reading text for a new practice paper like Cambridge Lower Secondary C
     "reading": {
         "who": """\
 You are an English examiner who sets reading questions: exact and fair.
-Every question asks for one thing and has an answer a careful reader can defend.
+Every question asks for one thing.
 Never call something ironic, humorous or persuasive unless the text clearly is.
 No learner is in this conversation: give full answers and schemes.""",
         "job": """\
@@ -291,7 +291,7 @@ Levels: Recall = find or remember. Explain = say what it means or why. Use = app
 
 Rules:
 - One question each, no parts (a), (b). Answerable by TYPING words: no ticking, circling, underlining or drawing.
-- Say which paragraph to look at where that helps. Everything needed must be in the text above. An answer may be stated in the text or reasonably inferred from it, and must be supported by it.
+- Say which paragraph to look at where that helps. An answer may be stated in the text or reasonably inferred from it, and must be supported by it.
 - Plain text.
 - "scheme": exactly one string per mark, each saying what earns that mark, with acceptable answers.
 - "answer": a full-mark answer as a student would type it.

@@ -2,6 +2,11 @@
    runs the clock and saves what she types. Answers and mark schemes only arrive here once the paper is marked. */
 const GenQP = (() => {
   const e = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // maths as it is written: stacked fractions and raised powers (the same rule as the lesson screen)
+  const MATHS = /\^(\([^()]*\)|-?[0-9a-z]+)|(?<![\w\/.])(\([^()\n]+\)|\d+(?:\.\d+)?[a-z]?)\/(\([^()\n]+\)|\d+(?:\.\d+)?[a-z]?|[a-z](?![\w]))(?![\w\/])/g;
+  const bare = (s) => (s[0] === "(" && s.endsWith(")") ? s.slice(1, -1) : s);
+  const maths = (s) => (P.subject === "ENG" ? e(s) : e(s).replace(MATHS, (all, pow, top, low) => (pow !== undefined ? `<sup>${bare(pow)}</sup>`
+    : `<span class="frac" aria-label="${all}"><span>${bare(top)}</span><span>${bare(low)}</span></span>`)));
   const SUBJECTS = ["Maths", "Science", "English"];
   const KEYS = ["²", "³", "√", "π", "×", "÷", "−", "°", "≤", "≥", "≠", "/", "(", ")", "%"];
   const TYPING_FOR = 2000;          // the clock runs again this long after the last key that changed something
@@ -390,12 +395,12 @@ const GenQP = (() => {
       <div class="qp-row"><button class="btn" data-qp="hand-yes">Hand it in</button><button class="btn" data-qp="cancel">Keep working</button></div></div>` : "";
     const words = (t) => (String(t || "").trim().match(/\S+/g) || []).length;
     const passage = P.subject === "ENG" && P.passage && q && !q.writing ? `<div class="qp-passage" tabindex="0">${e(P.passage)}</div>` : "";
-    const body = q ? q.draw ? `<div class="qp-text">${e(q.text)}</div>${boardHtml(q, cur, false)}`
-      : P.subject === "ENG" ? `${passage}<div class="qp-text">${e(q.text)}</div>
+    const body = q ? q.draw ? `<div class="qp-text">${maths(q.text)}</div>${boardHtml(q, cur, false)}`
+      : P.subject === "ENG" ? `${passage ? `<div class="qp-two">${passage}<div>` : ""}<div class="qp-text">${maths(q.text)}</div>
       <label class="widget-label" for="qp-work">${q.writing ? "Your writing" : "Answer"}</label>
       <textarea id="qp-work" class="qp-input" rows="${q.writing ? 18 : 5}" spellcheck="false" maxlength="15000">${e(P.work[cur] || "")}</textarea>
-      ${q.writing ? `<div class="subtle"><span id="qp-words">${words(P.work[cur])}</span> words</div>` : ""}`
-      : `<div class="qp-text">${e(q.text)}</div>${picture(q)}
+      ${q.writing ? `<div class="subtle"><span id="qp-words">${words(P.work[cur])}</span> words</div>` : ""}${passage ? "</div></div>" : ""}`
+      : `<div class="qp-text">${maths(q.text)}</div>${picture(q)}
       <label class="widget-label" for="qp-work">Working</label>
       <textarea id="qp-work" class="qp-input" rows="7" spellcheck="false" maxlength="6000" placeholder="One step on each line">${e(P.work[cur] || "")}</textarea>
       <label class="widget-label" for="qp-ans">Answer</label>
@@ -464,10 +469,10 @@ const GenQP = (() => {
     return `${header("CamJr practice paper", `Question ${i + 1}`, `${rv + 1} of ${lost.length}`)}
       <div class="card qp-card qp-review">${errBox()}<div class="qp-qhead"><span class="status-chip">${q.awarded} of ${marksWord(q.marks)}</span></div>
         ${P.subject === "ENG" && P.passage && !q.writing ? `<details><summary>The text</summary><div class="qp-passage">${e(P.passage)}</div></details>` : ""}
-        <div class="qp-text">${e(q.text)}</div>${picture(q)}${answered(i, q)}
+        <div class="qp-text">${maths(q.text)}</div>${picture(q)}${answered(i, q)}
         ${q.why ? `<div class="widget-label">What happened</div><p>${e(q.why)}</p>` : ""}
-        <div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${e(m)}</li>`).join("")}</ol>
-        ${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${e(q.answer)} ${e(q.unit)}</p>` : ""}
+        <div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${maths(m)}</li>`).join("")}</ol>
+        ${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${maths(q.answer)} ${e(q.unit)}</p>` : ""}
         ${powerHtml(i, q)}
         ${remarkHtml(i, q)}
         <div class="qp-row qp-foot"><button class="btn" data-qp="rv" data-v="${rv - 1}" ${rv ? "" : "disabled"}>Back</button><span class="grow"></span>
@@ -477,7 +482,7 @@ const GenQP = (() => {
     return `${header("CamJr practice paper", P.name, `${P.score} out of ${P.total}`)}
       <p class="subtle">These marks are estimates and can be wrong.</p>
       ${P.questions.map((q, i) => `<div class="card qp-card qp-review"><div class="qp-qhead"><span class="eyebrow">Question ${i + 1}</span><span class="status-chip">${q.skipped ? "Not counted" : `${q.awarded} of ${marksWord(q.marks)}`}</span></div>
-        <div class="qp-text">${e(q.text)}</div>${picture(q)}${q.scheme.length ? `${answered(i, q)}<div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${e(m)}</li>`).join("")}</ol>${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${e(q.answer)} ${e(q.unit)}</p>` : ""}` : ""}</div>`).join("")}
+        <div class="qp-text">${maths(q.text)}</div>${picture(q)}${q.scheme.length ? `${answered(i, q)}<div class="widget-label">How the marks are earned</div><ol class="qp-scheme">${q.scheme.map((m) => `<li>${maths(m)}</li>`).join("")}</ol>${q.answer && !q.draw ? `<p><b>Correct answer:</b> ${maths(q.answer)} ${e(q.unit)}</p>` : ""}` : ""}</div>`).join("")}
       <div class="qp-row"><button class="btn" data-qp="score">Back to my score</button></div>`;
   }
   function draw() {

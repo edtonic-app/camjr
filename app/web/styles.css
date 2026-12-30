@@ -1017,3 +1017,12 @@ body .mh-cols aside { border-radius: var(--radius-lg); }
 .tp-receipt dt { color: var(--text-muted); }
 .tp-receipt dd { margin: 0; font-weight: 700; text-align: right; word-break: break-all; }
 @media (max-height: 980px) { .tp-card { padding: 24px 28px; gap: 10px; } .tp-qr img { width: 190px; height: 190px; } }
+
+/* maths as it is written */
+.qp .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; line-height: 1.15; margin: 0 .15em; }
+.qp .frac > span { padding: 0 .2em; }
+.qp .frac > span + span { border-top: 1.5px solid currentColor; }
+/* English practice papers: the text on the left, the question and answer on the right */
+.qp-two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.qp-two > .qp-passage { max-height: 68vh; }
+@media (max-width: 900px) { .qp-two { display: block; } .qp-two > .qp-passage { max-height: 38vh; } }
