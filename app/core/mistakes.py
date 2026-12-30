@@ -282,7 +282,8 @@ def follow(db: Database, error_id: int, messages: list[dict], today: str | None 
 
     if m["stage"] == "cracked":
         return "cracked"
-    if found and m["stage"] == "spotted":
+    # a finding needs an answer to rest on: the AI sometimes writes "none" beside its first question (30 Dec 2026)
+    if found and before and (attempt or found != "none") and m["stage"] == "spotted":
         if found == "none":                       # got the check right: one good day, not yet a release
             m["stage"] = "checked"
             if whole and _unaided(before):

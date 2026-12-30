@@ -261,3 +261,16 @@ def test_go_to_the_lesson_opens_the_whole_lesson_and_keeps_the_mistake(env):
     panel.session = {**panel.session, "power_error_id": None}
     LessonPanel._to_lesson(panel)
     assert len(asked) == 1, "an ordinary lesson has no such way out"
+
+
+def test_a_finding_before_the_child_has_answered_is_not_counted(env):
+    """A real AI wrote found="none" beside its first question (trial, 30 Dec 2026)."""
+    db, _, settings = env
+    m, _ = _spot(db)
+    power_up_session(db, settings, m["error_id"])
+    chat = [_you("Hello, I am ready to start."), _say("check", found="none")]
+    assert mistakes.follow(db, m["error_id"], chat) == "spotted"
+    chat += [_you("m^12"), _say("train", found="method", heard="wrong")]
+    mistakes.follow(db, m["error_id"], chat)
+    now = mistakes.get(db, m["error_id"])
+    assert now["kind"] == "method" and now["stage"] == "training"
