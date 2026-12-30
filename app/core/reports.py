@@ -475,9 +475,41 @@ def _check_new_question(it: dict, ctx: SessionContext, path: str, issues: list, 
                                                              f"({hit[1]:.0%} of its wording)"))
 
 
+def _tidy_blanks(data: dict, ctx: SessionContext) -> tuple[dict, list[str]]:
+    """What the AI left blank and the app can settle by itself, so the report is not asked (and paid) for again: the
+    session's own details, and a question that was never answered, which is no evidence of anything (30 Dec 2026)."""
+    data, notes = dict(data), []
+    for name, value in (("workflow", WORKFLOWS[ctx.provider]["id"]), ("report_schema", REPORT_SCHEMA_VERSION),
+                        ("session_ref", ctx.session_ref), ("subject", ctx.subject), ("session_type", ctx.session_type)):
+        if name in data and data[name] in (None, ""):
+            data[name] = value
+    if not isinstance(data.get("items"), list):
+        return data, notes
+    answer = "student_answer" if ctx.subject == "MATH" else "student_response"
+    items, dropped = [], set()
+    for it in data["items"]:
+        if isinstance(it, dict) and answer in it and (it[answer] is None or not str(it[answer]).strip()):
+            dropped.add(it.get("item_id"))
+            notes.append(f"question {it.get('item_id') or ''} was not answered, so it is left out".replace("  ", " "))
+            continue
+        if isinstance(it, dict) and isinstance(it.get("criteria"), list):
+            it = {**it, "criteria": [{**c, "evidence": ""} if isinstance(c, dict) and "evidence" in c and c["evidence"] is None
+                                     else c for c in it["criteria"]]}
+        items.append(it)
+    data["items"] = items
+    if dropped and isinstance(data.get("errors_observed"), list):
+        kept = {i.get("item_id") for i in items if isinstance(i, dict)}
+        data["errors_observed"] = [e for e in data["errors_observed"] if not (
+            isinstance(e, dict) and e.get("item_id") in dropped - kept)]
+    return data, notes
+
+
 def validate(data: dict, ctx: SessionContext, parse_notes: list[str] | None = None) -> ValidationResult:
     res = ValidationResult()
     issues = res.issues
+    if isinstance(data, dict):
+        data, left_out = _tidy_blanks(data, ctx)
+        parse_notes = [*(parse_notes or []), *left_out]
     for n in parse_notes or []:
         issues.append(Issue("warning", "", n))
     if not isinstance(data, dict):

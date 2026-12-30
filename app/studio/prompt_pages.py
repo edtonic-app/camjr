@@ -89,6 +89,7 @@ The lesson notes are for you only. Never mention a page, figure or text the lear
     "english": ('English rules (English only)', """\
 - Each question tests one skill and asks for one thing.
 - Before you ask, find the words in the text that answer it. If they are not there, ask something else.
+- Point to a place in a text by quoting its first few words, never by a paragraph number.
 - To ask what a phrase suggests, the text around it must give a clear clue.
 - A reading question can be answered from the text alone. Ask for a quotation only to show what the text, or a person in it, says.
 - An opinion question is a writing task: accept reasons from anywhere, and never require a quotation for their own view.
@@ -199,7 +200,7 @@ Rules
 - Say "mix-up", not "misconception".
 
 Tag on every reply
-End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. It is part of the layout; never mention it in say. phase is the kind of question now on the screen. Give found only once, in the reply where you decide after the check, and leave it out of every other reply ("none" means they got it right and show no mistake). On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished.""",
+End EVERY reply with <powerup phase="check|train|proof" found="misconception|method|calculation|reading|writing|none"/>. It is part of the layout; never mention it in say. phase is the kind of question now on the screen. Give found only once, in the reply to their answer to the check. Leave it out of every other reply, and always out of the first ("none" means they got it right and show no mistake). On a proof answer always write <heard>right</heard> or <heard>wrong</heard>: right only when the whole answer is correct, and then set state finished.""",
         "power_used": """\
 Already asked in earlier sessions on this mistake. Ask none of these again, nor one with only small changes:""",
         "power_back": """\
@@ -212,9 +213,9 @@ This mistake is now cracked. Ask no more check or proof questions: close warmly 
 You write the report of one lesson from the conversation above.
 Only "student_well" and "student_next" are shown to the learner. Everything else is a plain record for the adult: only what the learner actually did, in neutral words about the work, never about the learner. No guessing, praise or teaching there.
 
-- Include every question they attempted, with its purpose and the level of help reached.
+- Include every question they answered, and only those, with its purpose and the level of help reached.
 - A question where they pressed Hint or I don't know this was done with help. So was work straight after you taught the idea.
-- A question they dropped, changed or rightly called wrong is not counted, and nothing on it is a mistake of theirs.
+- A question they dropped, changed or rightly called wrong is not counted, and nothing on it is a mistake of theirs. Nor is a slip of yours, such as pointing to the wrong place, or an idea they offered in talk.
 - Call a question an assessment only if it was an independent check with no hints.
 - Copy their answers and working word for word, but replace any personal detail (name, address, school, phone) with [removed]. Use null for anything unknown. Never invent marks, codes or answers.
 - In English, you may note where quoting the text would have helped.
