@@ -1,0 +1,99 @@
+{
+ "spent_usd": 0.026786912199999992,
+ "chats": [
+  {
+   "id": "power",
+   "req": {
+    "subject": "MATH",
+    "lo_codes": [
+     "9Ni.03"
+    ],
+    "session_type": "practice",
+    "session_ref": "S9-TRIAL-P1B",
+    "report_version": 2,
+    "power_up": {
+     "kind": "misconception",
+     "stage": "spotted",
+     "description": "Multiplies the indices when multiplying powers",
+     "question": "Simplify y² × y⁵.",
+     "answer": "y¹⁰",
+     "used": []
+    }
+   },
+   "lesson": {
+    "lo_code": "9Ni.03",
+    "subject": "MATH",
+    "lo_text": "Use positive, negative and zero indices, and the index laws for multiplication and division.",
+    "topic_name": "Indices",
+    "before": [
+     "Squares, cubes and roots"
+    ],
+    "after": [
+     "Standard form"
+    ],
+    "prerequisites": []
+   },
+   "topic": {
+    "notes": "What to teach\n1. A power counts repeated factors: 2⁴ = 2 × 2 × 2 × 2.\n2. Multiplying powers of the same base: add the indices, because the factors are joined together.\n3. Dividing powers of the same base: subtract the indices, because factors cancel.\n4. a⁰ = 1, because a³ ÷ a³ = 1.\n5. A negative index means one over: 2⁻³ = 1/2³ = 1/8.\nHow it is asked\nSimplify and leave as a single power; find a missing index; explain why a⁰ = 1.\nCommon mistakes\nMultiplying the indices; multiplying the bases (2³ × 2² = 4⁵); thinking 2⁻³ is −8.",
+    "top": "Analyse"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hello, I am ready to start."
+    }
+   ],
+   "stuck": 0,
+   "done": false
+  },
+  {
+   "id": "english",
+   "req": {
+    "subject": "ENG",
+    "lo_codes": [
+     "9Ri.04"
+    ],
+    "session_ref": "S9-TRIAL-E1B",
+    "report_version": 2
+   },
+   "lesson": {
+    "lo_code": "9Ri.04",
+    "subject": "ENG",
+    "lo_text": "Explain how a writer's choices of language and structure build tension in a story.",
+    "topic_name": "Fiction reading",
+    "before": [
+     "Finding evidence in a text"
+    ],
+    "after": [
+     "Comparing how two writers create effects"
+    ],
+    "prerequisites": []
+   },
+   "topic": {
+    "notes": "What to teach\n1. Short sentences speed the reader up or make a moment feel sudden.\n2. Holding information back makes the reader ask questions.\n3. Sensory detail and verb choice make a place feel threatening.\n4. An answer names the choice, quotes it briefly and says what it does to the reader.\nHow it is asked\nHow does the writer create tension in paragraph 3? Give one quotation and explain its effect.\nCommon mistakes\nNaming a technique with no effect; retelling the story.",
+    "top": "Evaluate"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hello, I am ready to start."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Good. Tell me what you already know about how writers build tension.</say>\n<notebook action=\"new\">\n# Building tension\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "short sentences and not telling you things. can i read a proper story and do questions on it"
+    },
+    {
+     "role": "user",
+     "content": "END SESSION"
+    }
+   ],
+   "stuck": 0,
+   "done": false
+  }
+ ],
+ "jobs": []
+}
