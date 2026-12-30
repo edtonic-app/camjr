@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.02794350419999999,
+ "spent_usd": 0.03017880419999999,
  "chats": [
   {
    "id": "power",
@@ -49,6 +49,14 @@
     {
      "role": "user",
      "content": "m^12"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>That's the same mix-up — you multiplied the indices: 3 × 4. Let's test that idea on something small enough to count.\n\n2³ × 2² means (2 × 2 × 2) × (2 × 2). Write that out and you can see five 2s joined together, so it's 2⁵, which is 32 — the same as 8 × 4. Multiplying the indices would have given 2⁶ = 64, which is double. Too big.\n\nSo: how many 2s are multiplied together in 2⁴ × 2², and what is it as a single power of 2?</say>\n<notebook action=\"new\"># Indices\n1. 2³ × 2² = (2 × 2 × 2) × (2 × 2)\n1. Five 2s joined: 2³ × 2² = 2⁵ = 32 ✓\n= 8 × 4 = 32, and 2⁶ = 64 is too big\n? How many 2s are in 2⁴ × 2²? Write it as a single power of 2.</notebook>\n<state>open</state>\n<heard>wrong</heard>\n<powerup phase=\"train\" found=\"misconception\"/>"
+    },
+    {
+     "role": "user",
+     "content": "oh you add. m^7"
     }
    ],
    "stuck": 0,
@@ -93,6 +101,14 @@
     {
      "role": "user",
      "content": "short sentences and not telling you things. can i read a proper story and do questions on it"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes, a story is a good way to practise. Read the whole thing, then answer the question on the screen.</say>\n<notebook action=\"add\">\n# The Last Bus\n[passage]\nThe bus stop sat at the end of Hollow Lane, where the streetlamp had been broken since spring. Nobody fixed things out here. Nobody came out here at all.\nPriya pulled her coat tighter and checked the timetable again. The last bus was due at 9.40. It was now 9.52.\nShe told herself buses were often late. She told herself the rain was only rain. She did not believe either thing.\nThe wind moved through the hedge across the road. It made a long, dry rustle, like someone breathing through their teeth. Priya stopped looking at the hedge.\nHer phone had one bar of signal. She typed a message to her mum, then deleted it. Her mum would only ask why she had missed the bus in the first place.\nHeadlights appeared at the far end of the lane. Priya's heart lifted. Then the lights swung wide, and she saw they were not moving the way a bus moves. They wobbled. They stopped.\nA car door opened. Nothing came out.\nThen it closed.\nPriya stepped back under the shelter. The metal roof dripped on her hood. Somewhere behind the hedge, a branch cracked. She did not turn round.\n\"Hello?\" she said. Her voice came out smaller than she meant.\nNo answer. Only the rain, steady and heavy on the tin roof, and the slow tick of the car engine cooling in the dark.\nShe counted her breaths the way Dad had taught her. Four in. Four out. At seven she heard footsteps on the wet road, slow and deliberate, coming from the direction of the car.\nThey stopped beside the bus shelter.\nPriya kept her eyes on the timetable. The printed words blurred. Nine forty. Still nine forty, though the clock on her phone now said ten past ten.\nSomething tapped the glass of the shelter, twice. Then a third time, softer.\nPriya finally looked up.\nA figure stood just outside the light. Tall. Wet. Holding something long in one hand.\n\"Bus is late,\" it said. The voice was calm and friendly, which was somehow worse.\nPriya's thumb hovered over the emergency call button. She pressed it. Nothing happened. There was no signal at all now.\n\"Don't be scared,\" the figure said. \"I only came to help you wait.\"\nThen, from far down the lane, real headlights appeared. Yellow. Round. Moving steadily towards them.\nThe figure turned its head. Slowly. Towards the light.\nPriya did not wait to see what it would do. She ran.\n[/passage]\n? Why do you think the writer gives \"Then it closed.\" a line on its own?\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "the start bit where it goes quiet. it feels like something is about to happen"
     }
    ],
    "stuck": 0,
