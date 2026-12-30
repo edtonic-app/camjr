@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.0047182149999999996,
+ "spent_usd": 0.005719624999999999,
  "chats": [
   {
    "id": "maths",
@@ -48,6 +48,14 @@
     {
      "role": "user",
      "content": "2x2x2 x 2x2 = 32"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>That's right, and there's something hiding in it. You've got five 2s multiplied together — 2×2×2×2×2 — which is 2⁵. So 2³ × 2² came out as 2⁵. Look at the indices 3 and 2, and at the 5 you ended up with. What happened to them?</say>\n<notebook action=\"add\">1. 2³ × 2² = 2 × 2 × 2 × 2 × 2 = 2⁵ = 32\n? What happens to the indices 3 and 2 to give 5?\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Wrote 2³ × 2² as five repeated factors and evaluated it as 32.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "you add them. so 3^4 x 3^2 would be 9^6 yeah?"
     }
    ],
    "stuck": 0
@@ -108,6 +116,14 @@
     {
      "role": "user",
      "content": "mmmm mmm so its m^7"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Good — seven m's, so m⁷. That's the rule: multiplying powers of the same base adds the indices.\n\nLast one, and no help from me this time. A learner writes:\n\n3⁵ × 3² = 3¹⁰\n\nTell me what went wrong, and what the answer should be.</say>\n<notebook action=\"new\"># Why is this wrong?\nA learner simplifies 3⁵ × 3² and writes the answer as 3¹⁰.\n? What has gone wrong, and what is the correct answer?\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Adding the indices when powers of the same base are multiplied.</learned>\n<powerup phase=\"proof\" found=\"misconception\"/>"
+    },
+    {
+     "role": "user",
+     "content": "idk can i have a hint"
     }
    ],
    "stuck": 0
@@ -159,6 +175,14 @@
     {
      "role": "user",
      "content": "\"something\" because it doesnt say what it is so you want to know"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes, that is exactly it. \"Something\" hides the answer, so the reader's mind races to fill the gap. That is holding information back, and it builds tension.\n\nNow try a short sentence. Here is a line from a different story:\n\n\"She heard footsteps. Then silence. Then the stairs groaned.\"\n\nWhy do you think the writer uses such short sentences here?</say>\n<notebook action=\"add\">\nShe heard footsteps. Then silence. Then the stairs groaned.\n? Why do the short sentences make the moment feel tense?\n</notebook>\n<state>open</state>\n<heard>right</heard>"
+    },
+    {
+     "role": "user",
+     "content": "idk. this is boring why do i even need this"
     }
    ],
    "stuck": 0
