@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.0068510049999999986,
+ "spent_usd": 0.007824024999999998,
  "chats": [
   {
    "id": "maths",
@@ -64,6 +64,14 @@
     {
      "role": "user",
      "content": "3. ohh so 3^6. wait then what is 3^0, is it 0?"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes — 3⁴ × 3² = 3⁶, base stays 3. Now for your 3⁰ question, here's a way to see it. Take 3³ ÷ 3³. Cancel the factors: you get 1. But using the index law, 3 − 3 = 0, so it's 3⁰. So what must 3⁰ be worth?</say>\n<notebook action=\"add\">1. 3³ ÷ 3³ = (3 × 3 × 3) ÷ (3 × 3 × 3) = 1, and 3 − 3 = 0, so 3³ ÷ 3³ = 3⁰\n? So what is 3⁰?\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Used the index law: same base, add the indices, keep the base.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "1?"
     }
    ],
    "stuck": 0
@@ -140,6 +148,14 @@
     {
      "role": "user",
      "content": "they timesed 5 and 2 but you add so its 3^7"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>That's it — they multiplied the indices instead of adding them. 3⁵ × 3² is 3⁷. Hold on to that one: same base, multiply, add the indices.</say>\n<notebook action=\"add\">= 3⁵ × 3² = 3⁷ — the indices add, they never multiply.</notebook>\n<state>finished</state>\n<heard>right</heard>\n<learned how=\"got\">Spots that multiplying indices is the mix-up, and corrects it by adding.</learned>\n<powerup phase=\"proof\"/>"
+    },
+    {
+     "role": "user",
+     "content": "END SESSION"
     }
    ],
    "stuck": 0
@@ -207,6 +223,14 @@
     {
      "role": "user",
      "content": "fast. like its happening quick and ur panicking with her"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes, fast is right, and you have put your finger on why: the short bursts make time feel quick, so the reader pants along with her. Now the next step is to say what the writer chose and what it does, in one go.\n\nHere is the same idea in a new line: \"He turned the key. Click. Nothing. Then the lights went out.\"\n\nWhich choice is doing the work here, and what does it do to the reader?</say>\n<notebook action=\"add\">\nHe turned the key. Click. Nothing. Then the lights went out.\n? Which choice builds tension here, and what does it do to the reader?\n</notebook>\n<state>open</state>\n<heard>right</heard>"
+    },
+    {
+     "role": "user",
+     "content": "the short sentences like Click. can i read a proper longer story and do questions on that"
     }
    ],
    "stuck": 0
