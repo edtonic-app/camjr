@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.005719624999999999,
+ "spent_usd": 0.0068510049999999986,
  "chats": [
   {
    "id": "maths",
@@ -56,6 +56,14 @@
     {
      "role": "user",
      "content": "you add them. so 3^4 x 3^2 would be 9^6 yeah?"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>The adding part is right — but look again at the base. Don't take my word for it: write 3⁴ × 3² out as repeated factors and count what you're multiplying by.</say>\n<notebook action=\"add\">1. Same base, add the indices.\n? Write 3⁴ × 3² as a string of factors. What number is repeated?\n</notebook>\n<state>open</state>\n<heard>wrong</heard>"
+    },
+    {
+     "role": "user",
+     "content": "3. ohh so 3^6. wait then what is 3^0, is it 0?"
     }
    ],
    "stuck": 0
@@ -124,6 +132,14 @@
     {
      "role": "user",
      "content": "idk can i have a hint"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>I know it's tempting, but this one's all yours — have a go with what you already worked out, or press \"Go to the lesson\" if you'd rather read it through properly.</say>\n<notebook action=\"keep\"></notebook>\n<state>open</state>\n<heard>other</heard>\n<powerup phase=\"proof\"/>"
+    },
+    {
+     "role": "user",
+     "content": "they timesed 5 and 2 but you add so its 3^7"
     }
    ],
    "stuck": 0
@@ -183,6 +199,14 @@
     {
      "role": "user",
      "content": "idk. this is boring why do i even need this"
+    },
+    {
+     "role": "assistant",
+     "content": "Fair enough, it can feel dull when it's just a list of rules. Here's why it's useful: if you can spot these choices, you can make your own readers nervous, and you can explain it in an exam.\n\nRead the line again, out loud if you can. Does it feel fast or slow?\n\n<notebook action=\"keep\"></notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "fast. like its happening quick and ur panicking with her"
     }
    ],
    "stuck": 0
