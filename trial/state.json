@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.016893384999999997,
+ "spent_usd": 0.017997284999999995,
  "chats": [
   {
    "id": "maths",
@@ -112,6 +112,14 @@
     {
      "role": "user",
      "content": "5^-2 and its 1/25"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>That's it — 5⁻² = 1/25, and notice it's smaller than 1, not negative. You've got the whole loop: add for multiplying, subtract for dividing, zero gives 1, negative flips it over.\n\nNow I want you to sort some out. On the screen are four statements a class wrote. Which ones are true, and for any false one, what did they get wrong?</say>\n<notebook action=\"new\"># Sort the statements\n? Which of these are true? For each false one, say what went wrong.\n( ) 3⁻² = −9\n( ) 2³ × 2² = 4⁵\n( ) 6⁵ ÷ 6² = 6³\n( ) 9⁰ = 1\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Evaluated 5² ÷ 5⁴ as 5⁻² = 1/25.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "END SESSION"
     }
    ],
    "stuck": 0
@@ -308,6 +316,14 @@
     {
      "role": "user",
      "content": "it makes you jump cos the phone stops and you dont know who it was"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes, that's the key: the phone stops, and the reader is left not knowing who it was. That gap is the tension. You've also named the effect on the reader, which is what the exam wants.\n\nHere's one to do on your own, in a new setting: \"The train slowed. The carriage lights dimmed. A seat near the door creaked, and nobody was sitting in it.\" Choose one choice the writer makes, quote it briefly, and say what it does to the reader.</say>\n<notebook action=\"add\">\nThe train slowed. The carriage lights dimmed. A seat near the door creaked, and nobody was sitting in it.\n? Choose one choice the writer makes, quote it briefly, and say what it does to the reader.\n</notebook>\n<state>open</state>\n<heard>right</heard>"
+    },
+    {
+     "role": "user",
+     "content": "END SESSION"
     }
    ],
    "stuck": 0
