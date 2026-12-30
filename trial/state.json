@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.010766324999999998,
+ "spent_usd": 0.012976164999999998,
  "chats": [
   {
    "id": "maths",
@@ -80,6 +80,14 @@
     {
      "role": "user",
      "content": "5^3 and 7^0 = 0"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>5⁷ ÷ 5⁴ = 5³ — that's it, subtract the indices. But 7⁰ has slipped back to 0. Go back to what you worked out a moment ago: what did 3⁰ come out as, and why? Have another go at 7⁰.</say>\n<notebook action=\"add\">1. 5⁷ ÷ 5⁴ = 5⁷⁻⁴ = 5³\n? What is 7⁰?\n</notebook>\n<state>open</state>\n<heard>wrong</heard>"
+    },
+    {
+     "role": "user",
+     "content": "Give me a hint."
     }
    ],
    "stuck": 0
@@ -244,6 +252,14 @@
     {
      "role": "user",
      "content": "the short sentences like Click. can i read a proper longer story and do questions on that"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Here is a longer story for you. Read it all, then I'll ask one question. Paragraphs are counted from the top.</say>\n<notebook action=\"new\">\n# The Power Cut\n[passage]\nThe storm arrived before the dark did.\nBy seven o'clock, rain was hammering the kitchen window,\nand the lights had given up with a dull, final hum.\nBen stood still in the hallway. He listened.\nThe house had always creaked. Old houses did that,\nhis mum said, when the wind pushed against them.\nBut tonight the creaks sounded different.\nThey came in pairs, slow and deliberate,\nas if someone was testing each floorboard before stepping on it.\nHe found the torch in the drawer under the phone.\nIts beam was weak and yellow. He clicked it on. Nothing.\nHe shook it. Click.\nA thin circle of light shivered across the wallpaper.\nThe stairs rose into shadow. At the top, the landing was black.\nSomething had moved up there, he was almost sure of it.\nOr the curtain had. Or the wind had.\nHe told himself this three times,\nand each time it sounded less convincing.\nHis phone was in his pocket, but the battery had died at four.\nHe had meant to charge it.\nThe landing light had been on this morning, he remembered,\nand he had switched it off himself. Hadn't he?\nThe memory was blurred, like a photograph taken in a hurry.\nHe swallowed. His throat was dry.\nThe back door rattled. Ben froze.\nThe handle turned, stopped, turned again.\nRain drummed harder. Then the rattling stopped completely,\nand the silence was worse.\nHe could hear his own breath, quick and shallow,\nand the slow tick of the cooling boiler.\nNothing else. Nothing at all.\n\"Mum?\" he whispered. He hated how small his voice sounded.\nNobody answered. He took one step towards the kitchen, then another.\nThe torch beam wobbled.\nOn the tiled floor, a dark shape lay near the mat.\nHe lifted the light slowly.\nIt was a muddy trainer, lying on its side, still wet.\nBen's heart thudded. Whose trainer was it?\nHe had not heard the door open.\nHe had not heard anyone come in.\nSomewhere above him, a floorboard groaned, once, then was still.\nFor a moment the kitchen light flicked on, then died again.\nIn that flash he saw the back door was open a crack,\nand rain was blowing across the floor in a grey, glittering line.\nThen a voice spoke from the stairs.\n\"Ben? Don't be scared. It's only me.\"\nIt was his sister, Lucy. But Lucy was at Grandma's.\nHe was certain she had said so that morning.\nHe did not move. He did not breathe.\nHe waited for the next sound.\n[/passage]\n? Look at paragraph 5. Which short sentence makes the silence feel worse, and what does it do to the reader?\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "\"Nothing at all.\" it makes it feel empty like something is about to happen. but i cant see which is paragraph 5"
     }
    ],
    "stuck": 0
