@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.03017880419999999,
+ "spent_usd": 0.03112141419999999,
  "chats": [
   {
    "id": "power",
@@ -57,6 +57,14 @@
     {
      "role": "user",
      "content": "oh you add. m^7"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Yes — you add the indices. So m³ × m⁴ is m⁷, and 2⁴ × 2² is 2⁶. The base stays put; only the indices add.\n\nOne more, no help this time: n⁵ × n⁶.</say>\n<notebook action=\"new\"># Indices\n1. Same base, factors join: add the indices\n= m³ × m⁴ = m⁷, 2⁴ × 2² = 2⁶\n? Simplify n⁵ × n⁶.</notebook>\n<state>open</state>\n<heard>wrong</heard>\n<learned how=\"got\">Adding indices, not multiplying them, when multiplying powers.</learned>\n<powerup phase=\"proof\"/>"
+    },
+    {
+     "role": "user",
+     "content": "n^11"
     }
    ],
    "stuck": 0,
@@ -109,6 +117,14 @@
     {
      "role": "user",
      "content": "the start bit where it goes quiet. it feels like something is about to happen"
+    },
+    {
+     "role": "assistant",
+     "content": "You've noticed the feeling of something about to happen, and that's the right place to look. Now look at the lines starting \"A car door opened.\" What do you notice about how long those sentences are, and what effect does that have on the reader?\n\n<notebook action=\"keep\"></notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "theyre short. it makes it feel like you are counting whats happening. i bet the figure is her dad"
     }
    ],
    "stuck": 0,
