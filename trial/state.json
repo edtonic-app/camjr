@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.012976164999999998,
+ "spent_usd": 0.014539024999999999,
  "chats": [
   {
    "id": "maths",
@@ -88,6 +88,14 @@
     {
      "role": "user",
      "content": "Give me a hint."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Different base, same trick. Forget the index law for a second and just cancel factors: what does 7³ ÷ 7³ equal?</say>\n<notebook action=\"add\">( ) Take a different base and cancel the factors to see what the zero power must be.\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "oh its 1 cos 7^3 / 7^3 is 1. next"
     }
    ],
    "stuck": 0
@@ -260,6 +268,14 @@
     {
      "role": "user",
      "content": "\"Nothing at all.\" it makes it feel empty like something is about to happen. but i cant see which is paragraph 5"
+    },
+    {
+     "role": "assistant",
+     "content": "You're right about the effect. \"Nothing else. Nothing at all.\" leaves the reader waiting for the next sound. I should have numbered the paragraphs in the passage, so I'm sorry for the confusion. The paragraph you need starts \"The back door rattled.\"\n\nIn that paragraph, what happens to the rain and the rattling just before the silence, and why does that make the silence feel worse?\n\n<notebook action=\"add\">\n(Paragraph starting \"The back door rattled.\")\n? Before the silence, what happens to the rain and the rattling, and why does that make the silence feel worse?\n</notebook>\n<state>open</state>\n<heard>right</heard>"
+    },
+    {
+     "role": "user",
+     "content": "i think lucy is a ghost, the writer says she was at grandmas"
     }
    ],
    "stuck": 0
