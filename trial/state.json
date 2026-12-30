@@ -1,5 +1,5 @@
 {
- "spent_usd": 0,
+ "spent_usd": 0.003205735,
  "chats": [
   {
    "id": "maths",
@@ -32,8 +32,17 @@
     {
      "role": "user",
      "content": "Hello, I am ready to start."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Let's find out what you already know about powers. Look at the screen — one question, one line of working if you want it.</say>\n<notebook action=\"new\"># Indices\n? Write 2⁴ as a repeated multiplication, then work out its value.\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "2x2x2x2 = 16"
     }
-   ]
+   ],
+   "stuck": 0
   },
   {
    "id": "power",
@@ -75,8 +84,17 @@
     {
      "role": "user",
      "content": "Hello, I am ready to start."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Right then. One to start with, no hints from me yet.\n\nSimplify m⁴ × m³, leaving it as a single power.</say>\n<notebook action=\"new\"># Indices\n? Simplify m⁴ × m³, leaving your answer as a single power.\n</notebook>\n<state>open</state>\n<heard>other</heard>\n<powerup phase=\"check\" found=\"none\"/>"
+    },
+    {
+     "role": "user",
+     "content": "m^12"
     }
-   ]
+   ],
+   "stuck": 0
   },
   {
    "id": "english",
@@ -109,8 +127,17 @@
     {
      "role": "user",
      "content": "Hello, I am ready to start."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Good. Before we look at a story, tell me what you already know about how writers make a reader feel tense or worried. Use your own words, even if you are not sure.</say>\n<notebook action=\"new\">\n# Building tension\n</notebook>\n<state>open</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "um they use scary words i think and like dark places"
     }
-   ]
+   ],
+   "stuck": 0
   }
  ],
  "jobs": [
@@ -123,6 +150,15 @@
     "calc": "calculator allowed",
     "passage": "",
     "questions": "1. Explain why ice floats on water.\n2. A car travels 150 m in 6 s at a steady speed. Work out its speed.\n(Answer in: m/s)\n3. A plant is given more light. What happens to it?"
+   },
+   "done": true,
+   "got": {
+    "text": "{\"answers\": [{\"answer\": \"Ice floats because it is less dense than liquid water, as its water molecules form an open crystalline lattice held by hydrogen bonds that keeps them further apart.\", \"problem\": \"\"}, {\"answer\": \"25 m/s\", \"problem\": \"\"}, {\"answer\": \"The rate of photosynthesis increases, which allows the plant to grow faster (until another factor becomes limiting).\", \"problem\": \"The question is too open-ended and underspecified: it does not state the initial light level, whether other factors (like carbon dioxide or temperature) are limiting, or whether light becomes excessive and causes damage.\"}]}",
+    "finish": "stop",
+    "model": "google/gemini-3.8-flash",
+    "in": 392,
+    "out": 130,
+    "usd": 0.0007815
    }
   },
   {
@@ -131,6 +167,15 @@
    "subject": "SCI",
    "fill": {
     "items": "1. Question: Explain why ice floats on water.\nA: Ice is less dense than water, because water expands when it freezes.\nB: Water spreads out when it turns to ice, so ice has a lower density.\n\n2. Question: Work out the length of the side.\nA: 5 cm\nB: 5 m\n\n3. Question: Write the fraction as a decimal.\nA: 1/2\nB: 0.5"
+   },
+   "done": true,
+   "got": {
+    "text": "```json\n{\n  \"same\": [\n    true,\n    false,\n    false\n  ]\n}\n```",
+    "finish": "stop",
+    "model": "google/gemini-3.8-flash",
+    "in": 207,
+    "out": 28,
+    "usd": 0.00026025
    }
   },
   {
@@ -141,6 +186,15 @@
     "subject": "Mathematics",
     "extra": "",
     "items": "1. (2 marks) Simplify 3⁴ × 3². Leave your answer as a single power.\nMark scheme:\n- M1 adds the indices: 4 + 2\n- A1 3⁶\nWorking: 4 x 2 = 8\nAnswer: 3^8\n\n2. (3 marks) A rectangle has length 8 cm and area 40 cm². Work out its perimeter.\nMark scheme:\n- M1 40 ÷ 8\n- M1 2 × (8 + their width)\n- A1 26\nWorking: 40/8 = 5\n8+5 = 13\nAnswer: 13 cm\n\n3. (1 mark) Write 2⁻³ as a fraction.\nMark scheme:\n- B1 1/8\nWorking:\nAnswer: 1/8"
+   },
+   "done": true,
+   "got": {
+    "text": "{\"marks\": [{\"awarded\": 0, \"bad\": 1, \"why\": \"The index law for multiplying powers of the same base is to add the indices, not multiply them: 4 + 2 = 6, so the answer is 3⁶. You multiplied the indices instead.\"}, {\"awarded\": 1, \"bad\": 2, \"why\": \"You correctly found the width with 40 ÷ 8 = 5, which earns the first mark. The perimeter needs 2 × (8 + 5), giving 26 cm; you stopped at 8 + 5 = 13, which is only the length plus the width.\"}, {\"awarded\": 1, \"bad\": 0, \"why\": \"\"}]}",
+    "finish": "stop",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "in": 803,
+    "out": 360,
+    "usd": 0.000394185
    }
   },
   {
@@ -153,6 +207,15 @@
     "task": "Write the opening of a story in which someone hears a noise in an empty house.",
     "criteria": "- Content and ideas: 6 marks\n- Organisation: 4 marks\n- Vocabulary and sentence variety: 4 marks\n- Spelling and punctuation: 2 marks",
     "writing": "It was dark. The house was empty. I herd a noise. It was realy scary and I was scared. The floorbords creaked like an old man getting up. I went to see and it was a cat. Then I went to bed."
+   },
+   "done": true,
+   "got": {
+    "text": "{\"marks\": [{\"awarded\": 5, \"bad\": 0, \"why\": \"You clearly set up a story: the house is empty, you hear a noise, and the reveal that it was a cat is a sensible twist. The simile \\\"like an old man getting up\\\" is a good choice that makes the creaking floorboards vivid. To gain more marks, develop the ideas by describing the empty house and your feelings in more detail, so the reader feels the tension building before the cat appears. Also correct the spellings \\\"herd\\\" (heard), \\\"realy\\\" (really) and \\\"floorbords\\\" (floorboards), and vary your sentence openings, which all begin with \\\"I\\\" or \\\"It\\\".\"}]}",
+    "finish": "stop",
+    "model": "anthropic/claude-haiku-5.5",
+    "in": 803,
+    "out": 767,
+    "usd": 0.0004638
    }
   }
  ]
