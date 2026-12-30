@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.026786912199999992,
+ "spent_usd": 0.02794350419999999,
  "chats": [
   {
    "id": "power",
@@ -41,6 +41,14 @@
     {
      "role": "user",
      "content": "Hello, I am ready to start."
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Here's one to start with. Simplify m³ × m⁴, leaving it as a single power. Write what you get on the screen.</say>\n<notebook action=\"new\"># Indices\n? Simplify m³ × m⁴. Leave your answer as a single power.</notebook>\n<state>open</state>\n<heard>other</heard>\n<powerup phase=\"check\"/>"
+    },
+    {
+     "role": "user",
+     "content": "m^12"
     }
    ],
    "stuck": 0,
@@ -85,10 +93,6 @@
     {
      "role": "user",
      "content": "short sentences and not telling you things. can i read a proper story and do questions on it"
-    },
-    {
-     "role": "user",
-     "content": "END SESSION"
     }
    ],
    "stuck": 0,
