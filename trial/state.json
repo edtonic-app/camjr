@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.003205735,
+ "spent_usd": 0.0047182149999999996,
  "chats": [
   {
    "id": "maths",
@@ -40,6 +40,14 @@
     {
      "role": "user",
      "content": "2x2x2x2 = 16"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Good — four factors of 2, and 16 is right. Now watch the same idea stretched: 2³ × 2². Don't rush the multiplication; write both as repeated factors and count how many 2s you actually have.</say>\n<notebook action=\"add\">1. 2⁴ = 2 × 2 × 2 × 2 = 16\n? Write 2³ × 2² as a string of factors, then work out its value.\n</notebook>\n<state>open</state>\n<heard>right</heard>\n<learned how=\"got\">Wrote 2⁴ as four repeated factors and evaluated it as 16.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "2x2x2 x 2x2 = 32"
     }
    ],
    "stuck": 0
@@ -92,6 +100,14 @@
     {
      "role": "user",
      "content": "m^12"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Not quite. m¹² comes from multiplying the indices 4 and 3 — but the indices don't multiply here. Look at the screen and count the m's yourself.</say>\n<notebook action=\"add\"># Multiplying powers, the right way\n1. 2² × 2³ = (2 × 2) × (2 × 2 × 2) → five 2s → 2⁵ = 32\n2. Multiplying the indices gives 2⁶ = 64, but 2² = 4 and 2³ = 8, and 4 × 8 = 32\n? Write m⁴ × m³ as repeated factors, then count the m's to get one single power.\n</notebook>\n<state>open</state>\n<heard>wrong</heard>\n<learned how=\"shown\">Multiplying powers adds the indices; it never doubles the index by multiplying.</learned>\n<powerup phase=\"train\" found=\"misconception\"/>"
+    },
+    {
+     "role": "user",
+     "content": "mmmm mmm so its m^7"
     }
    ],
    "stuck": 0
@@ -135,6 +151,14 @@
     {
      "role": "user",
      "content": "um they use scary words i think and like dark places"
+    },
+    {
+     "role": "assistant",
+     "content": "You're on the right track. Scary words and dark places both matter. Let's test that on one line:\n\n\"The door creaked open. Something moved in the dark.\"\n\nWhich word or detail makes you feel uneasy, and why do you think it does?\n\n<notebook action=\"add\">\nThe door creaked open. Something moved in the dark.\n? Which word or detail makes you feel uneasy, and why?\n</notebook>\n<state>open</state>\n<heard>right</heard>"
+    },
+    {
+     "role": "user",
+     "content": "\"something\" because it doesnt say what it is so you want to know"
     }
    ],
    "stuck": 0
