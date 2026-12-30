@@ -1,5 +1,5 @@
 {
- "spent_usd": 0.015639405,
+ "spent_usd": 0.016893384999999997,
  "chats": [
   {
    "id": "maths",
@@ -104,6 +104,14 @@
     {
      "role": "user",
      "content": "just tell me"
+    },
+    {
+     "role": "assistant",
+     "content": "<say>Here it is, all of it.\n\nBy cancelling: 2² ÷ 2⁵ = (2 × 2) ÷ (2 × 2 × 2 × 2 × 2). The two 2s on top cancel with two of the 2s below, leaving 2 × 2 × 2 = 8 on the bottom and nothing on top. So the answer is 1/8.\n\nBy the index law: 2 − 5 = −3, so 2² ÷ 2⁵ = 2⁻³.\n\nBoth must give the same thing, so 2⁻³ = 1/2³ = 1/8. That is the whole meaning of a negative index: it says \"one over\", and it is not a negative number. 2⁻³ is a small positive fraction, not −8.\n\nSimilar one, whenever you want it: work out 5² ÷ 5⁴ both ways.</say>\n<notebook action=\"add\"># Negative indices\n1. 2² ÷ 2⁵ = (2 × 2) ÷ (2 × 2 × 2 × 2 × 2) = 1/8\n2. 2² ÷ 2⁵ = 2²⁻⁵ = 2⁻³\n3. So 2⁻³ = 1/2³ = 1/8\n= A negative index means one over: a⁻ⁿ = 1/aⁿ. It is not a negative number.\n? Try it: work out 5² ÷ 5⁴ both ways.\n</notebook>\n<state>shown</state>\n<heard>other</heard>\n<learned how=\"shown\">Shown that a negative index means one over, giving 1/2³ = 1/8.</learned>"
+    },
+    {
+     "role": "user",
+     "content": "5^-2 and its 1/25"
     }
    ],
    "stuck": 0
@@ -292,6 +300,14 @@
     {
      "role": "user",
      "content": "just tell me what a full mark answer looks like"
+    },
+    {
+     "role": "assistant",
+     "content": "Here is a full answer to the question on the screen:\n\n\"Before the silence, the rain drummed harder and the handle turned, stopped, turned again. The writer quotes this to show that the noise was building. Then 'the rattling stopped completely', which is a sudden change. The reader expects the rattling to carry on, so the emptiness feels more threatening than the noise did. The short sentence 'Nothing else. Nothing at all.' adds to this by holding the reader in that empty moment.\"\n\nEach part does a job: the build-up sets an expectation, the sudden stop breaks it, and the short sentences slow the reader down so they feel the emptiness.\n\nTry the same method on a new line: \"The lights flickered. Then the phone rang, once, twice, and stopped.\" What does the writer's choice of detail do here?\n\n<notebook action=\"add\">\n= Model answer: the build-up of rain and rattling sets an expectation; the sudden stop breaks it, so the silence feels worse.\n? The lights flickered. Then the phone rang, once, twice, and stopped. What does the writer's choice of detail do here?\n</notebook>\n<state>shown</state>\n<heard>other</heard>"
+    },
+    {
+     "role": "user",
+     "content": "it makes you jump cos the phone stops and you dont know who it was"
     }
    ],
    "stuck": 0
