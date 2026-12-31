@@ -58,8 +58,8 @@ const DEFAULTS = {
   level_min: 3, level_pass: 70, level_keep: 60, level_half_days: 90,   // how the app works out a level
   progress_auto: 15,
   // Owner, 5 Dec 2026: three levels named Lite / Standard / Premium, and one model per subject in each level.
-  // thinking is sent to OpenRouter as reasoning.effort. max_tokens is no longer a limit on replies (see RUNAWAY_TOKENS);
-  // it only sizes the thinking of Anthropic's models (reasoningFor).
+  // thinking is sent to OpenRouter as reasoning.effort. max_tokens is kept in the saved
+  // settings but no longer limits replies (see RUNAWAY_TOKENS).
   levels: [
     { id: 'lite', name: 'Lite', models: { MATH: '', ENG: '', SCI: '' }, images: false, thinking: 'low',
       max_tokens: 2000, reserve_paise: 300, estimate_paise: 50 },
@@ -95,16 +95,6 @@ const SAFETY_PROMPT = [
 // far above anything a normal reply needs (the longest, a session report, stays under 12000), so only a reply that has gone
 // wrong meets it. The thinking counts too. A reply that takes too long is stopped by the time limit on the request.
 const RUNAWAY_TOKENS = 16000;
-
-// The thinking a level asks for. OpenRouter gives Anthropic's models a share of the request's limit to think with, so with
-// the high stop above they would think (and cost) several times more: they are given the same allowance as before instead.
-const THINK_SHARE = { low: 0.2, medium: 0.5, high: 0.8 };
-function reasoningFor(level, model, body, report) {
-  if (level.thinking === 'off') return { enabled: false };
-  if (!/^~?anthropic\//i.test(model)) return { effort: level.thinking, exclude: true };
-  const room = Math.max(level.max_tokens, report ? 12000 : body.paper || body.subject === 'ENG' ? 4000 : 0);
-  return { max_tokens: Math.min(RUNAWAY_TOKENS / 2, Math.max(1024, Math.round(room * THINK_SHARE[level.thinking]))), exclude: true };
-}
 
 // The app's buttons send exactly these; the published line for the button is added to that message.
 const CHANGE_TEXT = 'Give me a different question.';
@@ -834,7 +824,9 @@ async function chat(request, env, lessonHook = null) {
         // keeps one lesson on the same provider machine, so the unchanged start of the prompt can be reused
         ...(one && ref ? { session_id: `${acc.id}:${String(body.session_ref)}` } : {}),
         max_tokens: RUNAWAY_TOKENS,
-        reasoning: reasoningFor(level, model, body, !!lessonHook && isReport(body)),
+        // always as an effort: OpenRouter ignores a thinking size (reasoning.max_tokens) for the Claude 5.5 models and
+        // lets them think at their own default instead (31 Dec 2026: a Lite game ran on to the stop)
+        reasoning: level.thinking === 'off' ? { enabled: false } : { effort: level.thinking, exclude: true },
         user: acc.id,
       }),
       signal: AbortSignal.timeout(140000),   // the app waits 150 s

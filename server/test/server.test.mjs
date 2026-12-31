@@ -298,9 +298,9 @@ test('each subject has its own model in each level; the subject must be given', 
   ai.cost = 0.0001; ai.calls.length = 0;
   assert.equal((await say(a.data.token, 'premium', 'Explain a metaphor', 'ENG')).status, 200);
   assert.equal(ai.calls[0].body.model, 'anthropic/claude-opus-5.5');
-  // one emergency stop for every reply; Claude models keep the thinking they had, so they do not cost more for it
+  // one emergency stop for every reply; thinking always goes as an effort
   assert.equal(ai.calls[0].body.max_tokens, 16000);
-  assert.deepEqual(ai.calls[0].body.reasoning, { max_tokens: 6400, exclude: true });
+  assert.deepEqual(ai.calls[0].body.reasoning, { effort: 'high', exclude: true });
   assert.equal((await say(a.data.token, 'premium', 'Solve 2x = 6', 'MATH')).status, 200);
   assert.deepEqual(ai.calls[1].body.reasoning, { effort: 'high', exclude: true });
   assert.equal(ai.calls[1].body.model, 'openai/gpt-6.2-astra');

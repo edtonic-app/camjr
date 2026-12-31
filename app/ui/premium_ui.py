@@ -194,7 +194,7 @@ THINKING = ["off", "low", "medium", "high"]
 
 
 class LevelsDialog(QDialog):
-    LEVEL_COLS = ["Level", "Sees pictures", "Thinking", "Thinking size, Claude models (tokens)",
+    LEVEL_COLS = ["Level", "Sees pictures", "Thinking", "Old reply limit (not used)",
                   "Hold per message (₹)", "Shown estimate (₹)"]
 
     def __init__(self, parent, settings: dict):
