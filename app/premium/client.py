@@ -26,7 +26,7 @@ from app.core import protect
 from app.logging_setup import get_logger
 from app.premium import device
 
-TIMEOUT = 150   # the server waits up to 120 s for the AI
+TIMEOUT = 150   # the server waits up to 140 s for the AI
 
 
 class PremiumError(Exception):

@@ -298,8 +298,11 @@ test('each subject has its own model in each level; the subject must be given', 
   ai.cost = 0.0001; ai.calls.length = 0;
   assert.equal((await say(a.data.token, 'premium', 'Explain a metaphor', 'ENG')).status, 200);
   assert.equal(ai.calls[0].body.model, 'anthropic/claude-opus-5.5');
-  assert.deepEqual(ai.calls[0].body.reasoning, { effort: 'high', exclude: true });
+  // one emergency stop for every reply; Claude models keep the thinking they had, so they do not cost more for it
+  assert.equal(ai.calls[0].body.max_tokens, 16000);
+  assert.deepEqual(ai.calls[0].body.reasoning, { max_tokens: 6400, exclude: true });
   assert.equal((await say(a.data.token, 'premium', 'Solve 2x = 6', 'MATH')).status, 200);
+  assert.deepEqual(ai.calls[1].body.reasoning, { effort: 'high', exclude: true });
   assert.equal(ai.calls[1].body.model, 'openai/gpt-6.2-astra');
   const sci = await say(a.data.token, 'premium', 'What is a cell?', 'SCI');
   assert.equal(sci.status, 503);
@@ -988,13 +991,13 @@ test('lessons: button lines and the report go on the latest message, and the rep
     const body = await a.send({ messages: followed(text), stuck: 3 });
     assert.ok(said(body).startsWith(text) && said(body).includes(line) && !said(body).includes('STUCK-LINE'), line);
     assert.ok(!system(body).includes(line));
-    assert.ok(body.max_tokens < 12000);
+    assert.equal(body.max_tokens, 16000);
   }
   assert.ok(said(await a.send({ messages: followed('is it 5'), stuck: 2 })).includes('STUCK-LINE'));
   assert.equal(said(await a.send({ messages: followed('is it 5'), stuck: 1 })), 'is it 5');
   for (const over of [{ report: true }, { messages: followed('END SESSION') }]) {
     const body = await a.send(over);
-    assert.equal(body.max_tokens, 12000);
+    assert.equal(body.max_tokens, 16000);
     for (const has of ['REPORT-WORDS', '<session_report>', '"activities": []', 'student_well', '"session_ref": "S9-MATH-TEST"', 'Label items']) assert.ok(said(body).includes(has), has);
     assert.ok(!system(body).includes('REPORT-WORDS'));
   }
@@ -1005,7 +1008,7 @@ test('lessons: English gets its rules, text settings and room for a full passage
   const a = await child('LS7');
   const body = await a.send({ subject: 'ENG', level: 'lite', lo_codes: ['E1.1'], english_spec: { text_type: 'a letter', hacker: 'x' } });
   assert.ok(system(body).includes('ENGLISH-WORDS') && system(body).includes('Text type: a letter') && !system(body).includes('hacker'));
-  assert.equal(body.max_tokens, 4000);
+  assert.equal(body.max_tokens, 16000);
 });
 
 test('each task gets its own system text and never the tutor\'s rules', async () => {
@@ -1023,7 +1026,7 @@ test('each task gets its own system text and never the tutor\'s rules', async ()
       assert.ok(system.startsWith(own) && system.includes('add "care"'), use);
     } else assert.equal(system, own, use);
     assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['x'], use);
-    assert.equal(body.max_tokens, 8000);
+    assert.equal(body.max_tokens, 16000);
   }
   assert.match((await ask({})).messages[0].content, /Coach rather/);        // only an app that names no task
   const unknown = await call('/v1/chat', { method: 'POST', token: a.data.token,

@@ -194,7 +194,7 @@ THINKING = ["off", "low", "medium", "high"]
 
 
 class LevelsDialog(QDialog):
-    LEVEL_COLS = ["Level", "Sees pictures", "Thinking", "Longest reply incl. thinking (tokens)",
+    LEVEL_COLS = ["Level", "Sees pictures", "Thinking", "Thinking size, Claude models (tokens)",
                   "Hold per message (₹)", "Shown estimate (₹)"]
 
     def __init__(self, parent, settings: dict):
@@ -245,8 +245,8 @@ class LevelsDialog(QDialog):
         v.addLayout(hrow(None, button("Fill in suggested models", None, self._suggest)))
 
         # How each level behaves.
-        v.addWidget(label("<b>Levels</b> - thinking makes answers better and dearer; the longest reply counts the "
-                          "thinking too. The hold is set aside while the tutor answers; the real cost is charged "
+        v.addWidget(label("<b>Levels</b> - thinking makes answers better and dearer; replies have no "
+                          "everyday limit, only an emergency stop on the server. The hold is set aside while the tutor answers; the real cost is charged "
                           "afterwards (never more than the balance).", "Small"))
         self.table = QTableWidget(len(self.levels), len(self.LEVEL_COLS))
         self.table.setHorizontalHeaderLabels(self.LEVEL_COLS)

@@ -373,7 +373,7 @@ def write_battle(client, villain: dict, level: str) -> tuple[str, dict]:
     """Background thread: asks the AI for all three levels. One more try if the first answer cannot be played,
     but not if it ran out of room: the same request would cost the same again."""
     for attempt in (1, 2):
-        reply = client.send(level, villain["subject"], messages(villain), max_tokens=8000)
+        reply = client.send(level, villain["subject"], messages(villain))
         try:
             return read_game(reply.text)
         except BadContent:
