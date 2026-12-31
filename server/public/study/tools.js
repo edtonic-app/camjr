@@ -33,7 +33,7 @@ const Tools = (() => {
   function size() {
     const c = canvas(), s = sheet(), board = $("board");
     const w = s.clientWidth, two = panes().length > 0;
-    const h = two ? Math.max($("scroll").clientHeight - 90, board.offsetHeight) : Math.max($("scroll").clientHeight, board.offsetHeight + 160, ...list().map(bottom));
+    const h = two ? Math.max($("scroll").clientHeight - pads(), board.offsetHeight) : Math.max($("scroll").clientHeight, board.offsetHeight + 160, ...list().map(bottom));
     s.style.height = h + "px";
     const dpr = window.devicePixelRatio || 1;
     [c, $("grid")].forEach((x) => {
@@ -79,6 +79,7 @@ const Tools = (() => {
     for (let y = top; y <= h; y += CM) { const n = Math.round((m.oy - y) / CM); if (n) g.fillText(String(n), m.ox - 6, y + 4); }
     g.fillText("0", m.ox - 6, m.oy + 14); g.textAlign = "left"; g.fillText("x", w - 12, m.oy - 6); g.fillText("y", m.ox + 8, top + 12);
   }
+  function pads() { const c = getComputedStyle($("scroll")); return parseFloat(c.paddingTop) + parseFloat(c.paddingBottom) + 4; }
   function setPaper(kind) {
     remember();
     marks[page] = list().filter((m) => m.tool !== "paper");

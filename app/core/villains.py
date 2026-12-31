@@ -365,13 +365,20 @@ def read_game(text: str) -> tuple[str, dict]:
         raise BadContent(str(exc)) from None
 
 
+class CutShort(BadContent):
+    """The reply ran out of room."""
+
+
 def write_battle(client, villain: dict, level: str) -> tuple[str, dict]:
-    """Background thread: asks the AI for all three levels. One more try if the first answer cannot be played."""
+    """Background thread: asks the AI for all three levels. One more try if the first answer cannot be played,
+    but not if it ran out of room: the same request would cost the same again."""
     for attempt in (1, 2):
         reply = client.send(level, villain["subject"], messages(villain), max_tokens=8000)
         try:
             return read_game(reply.text)
         except BadContent:
+            if getattr(reply, "finish", None) == "length":
+                raise CutShort("the reply was cut short") from None
             if attempt == 2:
                 raise
     raise BadContent("no reply")

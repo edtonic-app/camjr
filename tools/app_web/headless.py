@@ -359,6 +359,9 @@ class WebBridge(Bridge):
                 pass
             except PremiumError as exc:
                 error = "Your credits are used up. Top up and press Try again. Nothing you typed is lost." if exc.code == "no_credits" else str(exc)
+            except papers.CutShort:
+                error = ("Some questions were too long to finish, so CamJr stopped to save your credits. Press Try again for the rest." if job == "write"
+                         else "The marking was too long to finish, so CamJr stopped to save your credits. Press Try again. Your answers are safe.")
             except papers.BadReply:
                 error = "Some questions didn't come out right. Press Try again." if job == "write" else "The marking didn't come out right. Press Try again. Your answers are safe."
             except Exception as exc:  # noqa: BLE001

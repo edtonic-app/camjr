@@ -33,6 +33,7 @@ TRIES = 3
 REDO = " Your last try was not accepted: {why} Write a different question that does not have this fault."
 WHERE = " Ask mainly about paragraph {n}, and about words and details that no earlier question has used."
 IN_WORDS = " No diagram: say everything in words, and do not mention a diagram, graph or picture."
+TOO_LONG = "it took too much room. Make it simpler: a short question with easy numbers."
 NO_PICTURE = "its picture was missing, or its grid had no numbers."
 SUBJECT_NAMES = {"MATH": "Mathematics", "SCI": "Science", "ENG": "English"}
 NAMES = {"MATH": "Maths", "SCI": "Science", "ENG": "English"}
@@ -42,6 +43,10 @@ _KEY = re.compile(r"^(MATH|SCI|ENG)-[12]$")
 
 class BadReply(ValueError):
     pass
+
+
+class CutShort(BadReply):
+    """The reply ran out of room. Asking for the same thing again costs the same and mostly ends the same way."""
 
 
 class Stopped(Exception):
@@ -325,6 +330,8 @@ def _ask(send, paths, p: dict, prompt: str, sleep=time.sleep) -> dict:
         except BadReply:
             start = " ".join(str(reply.text or "").split())[:120]
             _note(paths, p, [f"unreadable reply to {getattr(prompt, 'paper', {}).get('use', 'request')}, {len(reply.text or '')} characters (ended: {getattr(reply, 'finish', None)}, tokens: {getattr(reply, 'tokens_out', None)}): {start}"])
+            if getattr(reply, "finish", None) == "length":
+                raise CutShort("the reply was cut short") from None
             raise
     raise BadReply("the server stayed busy")
 
@@ -576,11 +583,12 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
     if not todo:
         return
     why_not = {}            # position -> what was wrong with the last try, so the writer can put it right
+    cut = False
     for attempt in range(TRIES):
         spec = [p["slots"][i] for i in todo]
         specs = [Ask("spec_line", SPEC_LINE, n=n, marks=f"{s['marks']} mark{'s' if s['marks'] > 1 else ''}", strand=s["strand"],
                      topic=s["topic"], level=s["level"], thinking=f" Kind of thinking: {s['thinking']}." if s["thinking"] else "",
-                     diagram=(IN_WORDS if attempt == TRIES - 1 and why_not.get(i) == NO_PICTURE
+                     diagram=(IN_WORDS if why_not.get(i) == TOO_LONG or attempt == TRIES - 1 and why_not.get(i) == NO_PICTURE
                              else " With a diagram." if s["diagram"] else " No diagram.") + (_where(p, i) if english else "")
                      + (REDO.format(why=why_not[i]) if i in why_not else ""), gap=" " if s["trap"] else "",
                      trap=Ask("trap_line", TRAP_LINE, trap=s["trap"]) if s["trap"] else "")
@@ -643,6 +651,12 @@ def write_some(send, paths, p: dict, wanted: list[int], sleep=time.sleep) -> Non
                     for (i, _, b), ok in zip(unsure, same):
                         if ok is not True:
                             why_not[i] = f"the checker answered it differently: {b[:200]}"
+        except CutShort:
+            if cut:                 # a simpler one was cut short as well: stop here rather than pay a third time
+                raise
+            cut = True
+            why_not.update({i: TOO_LONG for i in todo})
+            continue
         except BadReply as exc:
             _note(paths, p, [f"reply could not be read: {exc}"])
             continue
@@ -661,6 +675,8 @@ def _write_task(send, paths, p: dict, i: int, sleep) -> None:
             got = _ask(send, paths, p, Ask("task", TASK, marks=marks, paper=p["paper"], kind=SHAPES[p["paper"]][0], passage=p["passage"][:1500]), sleep)
             text = str(got["text"]).strip()
             scheme = [" ".join(str(x).split()) for x in got["scheme"]]
+        except CutShort:
+            raise
         except (BadReply, KeyError, TypeError):
             continue
         if not text or len(text) > 2500 or not 3 <= len(scheme) <= 9 or not all(scheme):
@@ -684,6 +700,8 @@ def _passage(send, paths, p: dict, sleep) -> None:
             text = str(_ask(send, paths, p, Ask("passage", PASSAGE, paper=p["paper"], kind=kind,
                        shape=Ask(f"shape_{p['paper']}", shape),
                        ideas=Ask("idea_line", IDEA_LINE, ideas=ideas)), sleep).get("passage") or "").strip()
+        except CutShort:
+            raise
         except BadReply:
             continue
         if 1200 <= len(text) <= 8000:
@@ -825,14 +843,22 @@ def mark_paper(send, paths, key: str, sleep=time.sleep) -> None:
     essay = [i for i in todo if p["slots"][i]["strand"] == "Writing"]
     rest = [i for i in todo if i not in essay]
     batches = [rest[n:n + step] for n in range(0, len(rest), step)] + [[i] for i in essay]
-    for batch in batches:
+    while batches:
+        batch, got = batches.pop(0), None
         for attempt in range(TRIES):
             try:
                 got = _marking(_ask(send, paths, p, _marker(p, batch), sleep), p, batch)
                 break
+            except CutShort:
+                if len(batch) == 1:
+                    raise
+                batches[:0] = [[i] for i in batch]      # too much for one reply: one answer at a time
+                break
             except BadReply:
                 if attempt == TRIES - 1:
                     raise
+        if got is None:
+            continue
         change(paths, key, p["id"], lambda x, got=got: x["marks"].update(got))
 
     def fn(x):

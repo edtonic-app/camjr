@@ -1023,7 +1023,7 @@ test('each task gets its own system text and never the tutor\'s rules', async ()
       assert.ok(system.startsWith(own) && system.includes('add "care"'), use);
     } else assert.equal(system, own, use);
     assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['x'], use);
-    assert.equal(body.max_tokens, 4000);
+    assert.equal(body.max_tokens, 8000);
   }
   assert.match((await ask({})).messages[0].content, /Coach rather/);        // only an app that names no task
   const unknown = await call('/v1/chat', { method: 'POST', token: a.data.token,

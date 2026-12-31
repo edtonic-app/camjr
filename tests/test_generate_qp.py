@@ -527,3 +527,41 @@ def test_a_different_unit_or_letter_is_left_to_the_judge():
         assert agrees(a, b), (a, b)
     for a, b in (("5 cm", "5 m"), ("30 cm\u00b2", "30 cm"), ("x = 3", "y = 3"), ("5 cm", "6 cm"), ("1/2", "2")):
         assert not agrees(a, b), (a, b)
+
+
+CUT = SimpleNamespace(text="", charge_paise=100, finish="length")
+
+
+def test_a_cut_off_question_is_asked_again_in_words_and_then_left_alone(paths):
+    ai = FakeAI()
+
+    def once(*a):
+        if not ai.asked:
+            ai(*a)
+            return CUT
+        return ai(*a)
+    p = papers.create(paths, BP, "lite", random.Random(8))
+    papers.write_some(once, paths, p, [0])
+    writers = [t for t in ai.asked if t.startswith("Write ")]
+    assert len(writers) == 2 and "No diagram: say everything in words" in writers[1] and papers.TOO_LONG in writers[1]
+    assert p["questions"][0]
+
+    calls = []
+    with pytest.raises(papers.CutShort):
+        papers.write_some(lambda *a: calls.append(1) or CUT, paths, p, [1])
+    assert len(calls) == 2                      # never a third time
+
+
+def test_marking_that_is_cut_off_is_split_instead_of_repeated(paths):
+    ai = FakeAI()
+    p = papers.create(paths, BP, "standard", random.Random(8))
+    papers.write_some(ai, paths, p, [0, 1, 2])
+    papers.change(paths, "MATH-2", p["id"], lambda x: (x["ans"].update({"0": "42", "1": "42", "2": "42"}), x.update(status="marking")))
+    sizes = []
+
+    def cut_when_many(level, subject, messages):
+        n = messages[0]["content"].count("QUESTION ")
+        sizes.append(n)
+        return CUT if n > 1 else ai(level, subject, messages)
+    papers.mark_paper(cut_when_many, paths, "MATH-2")
+    assert sizes == [3, 1, 1, 1] and papers.load(paths, "MATH-2")["status"] == "done"

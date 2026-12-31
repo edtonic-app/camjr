@@ -126,6 +126,14 @@ def test_a_bad_answer_is_asked_for_once_more():
     assert V.write_battle(client, v, "lite")[0] == "levels"
 
 
+def test_a_game_that_ran_out_of_room_is_not_paid_for_twice():
+    calls = []
+    client = SimpleNamespace(send=lambda *a, **k: calls.append(1) or SimpleNamespace(text="", finish="length"))
+    with pytest.raises(V.CutShort):
+        V.write_battle(client, {"subject": "MATH", "trap": "t", "note": "n", "topic": "x", "lurks": "x"}, "lite")
+    assert len(calls) == 1
+
+
 def test_the_prompt_is_built_around_the_villains_mistake():
     for subject in ("MATH", "SCI", "ENG"):
         text = V.messages({"subject": subject, "trap": "Describes it instead of naming it", "note": "Name it.", "topic": "Separating", "lurks": "Methods"})[0]["content"]

@@ -219,7 +219,7 @@ const Lesson = (() => {
     boardEl.textContent = ""; $("sheet").style.height = "";
     shownText = passage;
     boardEl.classList.toggle("two", two);
-    boardEl.style.height = two && !matchMedia("(max-width: 900px)").matches ? `${Math.max(240, scroller.clientHeight - 90)}px` : "";
+    boardEl.style.height = two && !matchMedia("(max-width: 900px)").matches ? `${Math.max(240, scroller.clientHeight - pads())}px` : "";
     const left = two ? el("div", "col-text") : boardEl, right = two ? el("div", "col-questions") : boardEl;
     if (two) boardEl.append(left, right);
     before.forEach((b) => right.appendChild(block(b)));
@@ -246,6 +246,7 @@ const Lesson = (() => {
     if (!two && target && scroller.scrollHeight > scroller.clientHeight)
       scroller.scrollTop = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
   }
+  function pads() { const c = getComputedStyle(scroller); return parseFloat(c.paddingTop) + parseFloat(c.paddingBottom) + 4; }
   /* earlier questions: nothing the learner wrote is lost when the tutor turns the page */
   function drawEarlier() {
     const list = data.earlier || [], ul = $("earlierList");

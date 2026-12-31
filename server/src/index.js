@@ -92,6 +92,9 @@ const SAFETY_PROMPT = [
 
 // A full passage plus the model's thinking needs more room than the smallest level gives; only what is used is charged.
 const ENGLISH_MIN_TOKENS = 4000;
+// Practice papers, their marking and villain games: a diagram or a whole game, after the model's thinking, does not fit in
+// 4000 (31 Dec 2026: Lite papers stalled on replies cut off before the first word). Only what is written is charged.
+const PAPER_MIN_TOKENS = 8000;
 
 // The app's buttons send exactly these; the published line for the button is added to that message.
 const CHANGE_TEXT = 'Give me a different question.';
@@ -810,7 +813,8 @@ async function chat(request, env, lessonHook = null) {
   const maxTokens = lessonHook && isReport(body) ? Math.max(level.max_tokens, REPORT_MAX_TOKENS)
     // A practice paper's requests carry the whole reading text (English) or a diagram, and the model's thinking
     // counts too: at the smallest level replies were cut off part way (owner's English paper, 28 Dec).
-    : (lessonHook && body.subject === 'ENG') || body.paper ? Math.max(asked, ENGLISH_MIN_TOKENS) : asked;
+    : body.paper ? Math.max(asked, PAPER_MIN_TOKENS)
+    : lessonHook && body.subject === 'ENG' ? Math.max(asked, ENGLISH_MIN_TOKENS) : asked;
   let data;
   const asking = Date.now();      // 0.27.0: how long the model took, so a slow reply can be traced
   try {
@@ -831,7 +835,7 @@ async function chat(request, env, lessonHook = null) {
         reasoning: level.thinking === 'off' ? { enabled: false } : { effort: level.thinking, exclude: true },
         user: acc.id,
       }),
-      signal: AbortSignal.timeout(lessonHook && isReport(body) ? 140000 : 120000),   // the app waits 150 s
+      signal: AbortSignal.timeout(body.paper || (lessonHook && isReport(body)) ? 140000 : 120000),   // the app waits 150 s
     });
     data = await res.json().catch(() => null);
     if (!res.ok || !data || !Array.isArray(data.choices) || !data.choices.length) {
